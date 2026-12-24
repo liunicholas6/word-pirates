@@ -24,8 +24,6 @@ pub enum ClientMsg {
     Ready,
     /// In a lesson: done reading.
     Next,
-    /// In a lesson: help me find a word, or tell me more about the one I'm looking for.
-    Hint,
     Leave,
     /// After the game: how could this word have been stolen?
     Steals { word: WordId },
@@ -111,7 +109,7 @@ pub struct GameView<'a> {
     pub claims: &'a [Claim],
     /// Cursed tiles this player knows about, and whether each is active: their own, or all of
     /// them once the game is over.
-    pub marks: Vec<(u16, Hex, bool)>,
+    pub marks: Vec<(u16, Hex)>,
     /// Curses and blessings this player holds, and what those show. Nobody else is told.
     pub effects: Vec<EffectView>,
     pub blessings: Vec<BlessingView>,
@@ -136,9 +134,6 @@ pub struct CoachView {
     pub lesson: Lesson,
     /// What the clock is waiting for, if it stands still.
     pub step: Option<StepView>,
-    pub hint: Option<HintView>,
-    /// There's something to find, and the player hasn't found anything for a while.
-    pub nudge: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -147,6 +142,8 @@ pub struct StepView {
     pub id: &'static str,
     /// The curse or blessing it's about.
     pub hex: Option<Hex>,
+    /// A word that would do, for whoever can't find one.
+    pub word: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -161,25 +158,12 @@ pub enum StepKind {
     Call,
 }
 
-/// Help with finding a word. The more they ask, the more there is.
-#[derive(Debug, Serialize)]
-pub struct HintView {
-    pub tiles: Vec<u16>,
-    pub words: Vec<WordId>,
-    pub length: usize,
-    pub first: Option<char>,
-    pub word: Option<String>,
-}
-
 /// A curse or blessing a player holds, with whatever its description needs.
 #[derive(Debug, Serialize)]
 pub struct EffectView {
     pub hex: Hex,
-    /// Active tiles of this curse. More make it stronger, and none means it does nothing for now.
-    /// Always 1 for a blessing.
+    /// Tiles of this curse. More make it stronger. Always 1 for a blessing.
     pub stacks: usize,
-    /// Tiles of this curse that are dormant, because the player built on them.
-    pub dormant: usize,
     /// The next tile (Spyglass).
     pub next: Option<char>,
     /// The shortest word that can be called (Ballast), or how many more treasures there are (Treasure
@@ -194,7 +178,7 @@ pub struct EffectView {
 
 impl EffectView {
     pub fn of(hex: Hex) -> Self {
-        Self { hex, stacks: 0, dormant: 0, next: None, count: None, tiles: None, map: None, posters: vec![] }
+        Self { hex, stacks: 0, next: None, count: None, tiles: None, map: None, posters: vec![] }
     }
 }
 

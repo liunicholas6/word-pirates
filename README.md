@@ -24,7 +24,7 @@ someone straight to one, add this to the game's address:
 - `/?learn=basics` for the normal game
 - `/?learn=party` for party mode, once they know the basics
 
-The first few tiles are guided, with the clock stopped. After that it's a real game with a hint button.
+The first few tiles are guided, with the clock stopped. After that it's a real game.
 The tiles always come in the same order, so nobody's first game is short of vowels.
 
 ### Friends who aren't on your Wi-Fi
@@ -78,7 +78,7 @@ some help.
 ### Curses
 
 Some tiles secretly carry a curse. Whoever holds a word with that tile is cursed, and nobody else is
-told. The more active tiles of one curse you hold, the worse it gets:
+told. The more tiles of one curse you hold, the worse it gets:
 
 | Curse | 1 tile | 2 | 3 | 4 or more |
 | --- | --- | --- | --- | --- |
@@ -86,8 +86,7 @@ told. The more active tiles of one curse you hold, the worse it gets:
 | Fog: how much of your opponents' words is hidden, oldest first. You can still steal them | A quarter | Half | Three quarters | All |
 | Rum: after taking a word, how many tiles must be flipped before you can call another. You don't see those until you wake up. Last call wakes everyone | 1 tile | 2 | 3 | 1 for each |
 
-There are two ways to get rid of a curse. Somebody steals your word, and the curse goes with it. Or you
-build on the word yourself, which lifts the curse until somebody else takes it.
+There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 
 Out of 144 tiles, 6 are cursed on "A few", 10 on "Some" and 16 on "Lots".
 
@@ -107,9 +106,9 @@ The game stops to announce a blessing. It goes on once everyone has tapped "Got 
 
 Each blessing turns up once a game, in any order. A bot with a blessing plays like the next level up.
 
-On your own screen, cursed tiles are black and red, and turn dull once you've lifted the curse. An icon
-for each thing you hold sits above the words on a phone, or in the sidebar on a laptop. Tap it or point
-at it to read what it does. If you're playing in one room, mind who can see your screen.
+On your own screen, cursed tiles are black and red. An icon for each thing you hold sits above the words
+on a phone, or in the sidebar on a laptop. Tap it or point at it to read what it does. If you're playing
+in one room, mind who can see your screen.
 
 The host can choose how many tiles are cursed, and which curses and blessings can turn up. To change the
 numbers, edit the top of `src/party.rs`, and the matching text in `web/src/party.tsx`.
@@ -151,7 +150,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
 | `src/dict.rs` | Word list and word forms |
 | `src/party.rs` | Party mode |
-| `src/advice.rs` | What the Treasure Map, the Wanted Poster and hints show |
+| `src/advice.rs` | What the Treasure Map and the Wanted Poster show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |
 | `src/hindsight.rs` | How a word could have been stolen, for the results screen |
 | `src/bot.rs` | Bots, and the words nobody spotted |

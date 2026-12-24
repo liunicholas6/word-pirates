@@ -1,9 +1,8 @@
 //! Party mode: curses for whoever holds them, and blessings for whoever is behind.
 //!
 //! Some tiles secretly carry a curse. Whoever holds a word with that tile is cursed, and only they
-//! know. The more active tiles of one curse a player holds, the stronger it gets. The curse moves
-//! with the tile when the word is stolen. Building on your own word makes the cursed tiles in it
-//! dormant, until they change hands.
+//! know. The more tiles of one curse a player holds, the stronger it gets. The curse moves with the
+//! tile when the word is stolen, and that's the only way to be rid of it.
 //!
 //! Blessings belong to players, not tiles. Every quarter of the game but the first starts with
 //! one for whoever is last, and everybody is told. It lends a skill that good players have, until
@@ -13,11 +12,11 @@ use crate::dict::{Counts, FormRule};
 use crate::game::{Board, BoardWord, Config, Event, Game, Phase, PlayerId, Tile, WordId};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------- the numbers
 //
-// How strong each curse is, by its number of stacks: the active tiles of that curse a player holds.
+// How strong each curse is, by its number of stacks: the tiles of that curse a player holds.
 // Tables start at one stack, and their last entry also covers everything above it.
 
 /// Ballast: the shortest word that can be called.
@@ -134,8 +133,6 @@ pub struct Blessing {
 pub struct Party {
     /// The curse on each cursed tile, by tile id.
     pub tiles: HashMap<u16, Hex>,
-    /// Cursed tiles whose holder has built on them. Kept up to date whenever tiles move.
-    dormant: HashSet<u16>,
     pub blessings: HashMap<PlayerId, Vec<Blessing>>,
     /// Blessings still to come, and when, in tiles drawn. In a close game one waits until somebody is
     /// far enough behind, or goes to nobody if its part of the game ends first.
@@ -171,7 +168,7 @@ impl Party {
         deck.shuffle(rng);
         let start = |i: u16| i * config.tiles / PARTS;
         let awards = deck.into_iter().cycle().zip((1..PARTS).map(|i| start(i)..start(i + 1))).collect();
-        Some(Self { tiles, dormant: HashSet::new(), blessings: HashMap::new(), awards, took_at: HashMap::new(), student: None })
+        Some(Self { tiles, blessings: HashMap::new(), awards, took_at: HashMap::new(), student: None })
     }
 
     /// Nothing is left to chance in a lesson: no curses until the player gets one (see `Game::curse`),
@@ -182,23 +179,6 @@ impl Party {
         self.awards = Hex::BLESSINGS.into_iter().zip((1..PARTS).map(|i| start(i)..start(i + 1))).collect();
         self.student = Some(student);
     }
-
-    /// The curse on a tile, if any, and whether it is active.
-    pub fn curse(&self, tile: u16) -> Option<(Hex, bool)> {
-        self.tiles.get(&tile).map(|hex| (*hex, !self.dormant.contains(&tile)))
-    }
-
-    /// Tiles have moved. The ones that come from words their new owner already `held` go dormant,
-    /// and the rest wake up.
-    pub(crate) fn settle(&mut self, tiles: &[Tile], held: &[u16]) {
-        for t in tiles {
-            if held.contains(&t.id) && self.tiles.contains_key(&t.id) {
-                self.dormant.insert(t.id);
-            } else {
-                self.dormant.remove(&t.id);
-            }
-        }
-    }
 }
 
 impl Game {
@@ -208,22 +188,16 @@ impl Game {
 
     // ------------------------------------------------------------------ curses
 
-    /// Every cursed tile in `player`'s words, and whether it is active.
-    pub fn curses(&self, player: PlayerId) -> impl Iterator<Item = (Tile, Hex, bool)> + '_ {
+    /// Every cursed tile in `player`'s words.
+    pub fn curses(&self, player: PlayerId) -> impl Iterator<Item = (Tile, Hex)> + '_ {
         self.words_of(player).flat_map(|w| &w.tiles).filter_map(|t| {
-            let (hex, active) = self.party.as_ref()?.curse(t.id)?;
-            Some((*t, hex, active))
+            Some((*t, *self.party.as_ref()?.tiles.get(&t.id)?))
         })
     }
 
-    /// How many active tiles of a curse `player` holds.
+    /// How many tiles of a curse `player` holds.
     pub fn stacks(&self, player: PlayerId, hex: Hex) -> usize {
-        self.curses(player).filter(|(_, h, active)| *h == hex && *active).count()
-    }
-
-    /// How many tiles of a curse `player` holds that do nothing for now.
-    pub fn dormant(&self, player: PlayerId, hex: Hex) -> usize {
-        self.curses(player).filter(|(_, h, active)| *h == hex && !active).count()
+        self.curses(player).filter(|(_, h)| *h == hex).count()
     }
 
     /// The shortest word Ballast lets `player` call, if they have any.

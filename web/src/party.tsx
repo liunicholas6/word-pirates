@@ -80,14 +80,9 @@ const About = ({ e }: { e: Effect }) =>
   ) : (
     <p class="about">
       <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.
-      You can also lift the curse by building on the word yourself. {e.dormant > 0 && e.stacks > 0 && `You've lifted ${e.dormant} of these already. `}
       The more you hold, the worse it gets.
     </p>
   );
-
-const LIFTED = "You built on this word, so its curse does nothing to you. Whoever steals it won't be so lucky.";
-
-export const markClass = (active?: boolean) => (active === undefined ? "" : active ? "cursed" : "cursed lifted");
 
 /** Hexes I got a moment ago, so they can draw attention to themselves. */
 export function useFreshHexes(game: Game) {
@@ -160,7 +155,6 @@ export function useLearned() {
 
 /** The number or letter that matters most about an effect, small enough for the corner of its icon. */
 function badge(e: Effect) {
-  if (!e.stacks) return;
   switch (e.hex) {
     case "ballast": return e.count;
     case "fog": return fog(e)[0];
@@ -208,7 +202,7 @@ export function Hexes({ effects, fresh, learned, learn }: {
           const corner = badge(e);
           const isNew = !learned.includes(e.hex);
           return (
-            <li key={e.hex} class={`${blessing ? "blessing" : "curse"} ${e.hex} ${e.stacks ? "" : "off"} ${fresh.includes(e.hex) ? "fresh" : ""}`}>
+            <li key={e.hex} class={`${blessing ? "blessing" : "curse"} ${e.hex} ${fresh.includes(e.hex) ? "fresh" : ""}`}>
               <button
                 aria-expanded={reading === e}
                 // A finger also "enters" what it taps, and would open the description before the click closes it.
@@ -228,7 +222,7 @@ export function Hexes({ effects, fresh, learned, learn }: {
                   {corner && <b class="badge">{corner}</b>}
                   {isNew && <i class="new" />}
                 </span>
-                <span class="name">{name}<span class="sr">{isNew && ", new"}{!e.stacks && ", lifted"}</span></span>
+                <span class="name">{name}<span class="sr">{isNew && ", new"}</span></span>
                 <Peek e={e} />
               </button>
             </li>
@@ -239,7 +233,7 @@ export function Hexes({ effects, fresh, learned, learn }: {
       {reading && (
         <div ref={text} class={`reading ${HEXES[reading.hex].blessing ? "blessing" : "curse"}`} role="status">
           <h3>{HEXES[reading.hex].name}</h3>
-          <p>{reading.stacks ? HEXES[reading.hex].now(reading) : LIFTED}</p>
+          <p>{HEXES[reading.hex].now(reading)}</p>
           {reading.map && <p class="known" style={hue(reading.map.known)}>{familiarity(reading.map.known)}</p>}
           <About e={reading} />
         </div>

@@ -1,6 +1,6 @@
 //! Party mode, one curse and blessing at a time.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::OnceLock;
 use word_pirates::advice::{treasure, wanted, Poster};
 use word_pirates::bot;
@@ -46,24 +46,6 @@ fn own(g: &mut Game, player: PlayerId, word: &str, hex: Option<Hex>, now: u64) -
 
 fn tiles(g: &Game, id: WordId) -> Vec<u16> {
     g.board.words.iter().find(|w| w.id == id).unwrap().tiles.iter().map(|t| t.id).collect()
-}
-
-/// Add loose letters, the first of them cursed.
-fn loose(g: &mut Game, letters: &str, hex: Hex) {
-    let before = g.board.pot.len();
-    g.put_in_pot(letters);
-    let tile = g.board.pot[before].id;
-    g.party.as_mut().unwrap().tiles.insert(tile, hex);
-}
-
-/// Active and dormant tiles of one curse.
-fn held(g: &Game, p: PlayerId, hex: Hex) -> (usize, usize) {
-    (g.stacks(p, hex), g.dormant(p, hex))
-}
-
-/// Let enough tiles go by for everyone to wake up.
-fn wait(g: &mut Game) {
-    g.drawn += 8;
 }
 
 #[test]
@@ -119,7 +101,7 @@ fn curses_follow_the_tile_when_a_word_is_stolen() {
     own(&mut g, A, "care", Some(Hex::Fog), 0);
     g.put_in_pot("s");
     call(&mut g, B, "scare", 1).unwrap();
-    assert_eq!((held(&g, A, Hex::Fog), held(&g, B, Hex::Fog)), ((0, 0), (1, 0)));
+    assert_eq!((g.stacks(A, Hex::Fog), g.stacks(B, Hex::Fog)), (0, 1));
 }
 
 // ---------------------------------------------------------------------------- each curse
@@ -151,7 +133,7 @@ fn ballast_goes_for_steals_and_extensions_too() {
     assert_eq!(call(&mut g, A, "team", 1), Err(Reject::Ballast { min: 5 }), "an extension");
     assert_eq!(call(&mut g, A, "qzxj", 1), Err(Reject::NotAWord));
     assert!(call(&mut g, A, "steam", 1).is_ok());
-    assert_eq!(g.ballast(A), None, "long enough, so the curse is lifted");
+    assert_eq!(g.ballast(A), Some(5), "they are still there");
 }
 
 #[test]
@@ -275,55 +257,21 @@ fn bots_only_see_what_their_curses_allow() {
     assert!(call(&mut g, A, &tip, 9000).is_ok(), "{tip}");
 }
 
-// ---------------------------------------------------------------------------- lifting curses
-
 #[test]
-fn extending_your_own_word_makes_its_curses_dormant() {
+fn building_on_a_cursed_word_doesnt_lift_the_curse() {
     let mut g = party(&[A, B]);
-    own(&mut g, A, "tea", Some(Hex::Rum), 0);
-    own(&mut g, A, "dog", Some(Hex::Rum), 0);
-    wait(&mut g);
-    loose(&mut g, "m", Hex::Rum);
-    call(&mut g, A, "team", 0).unwrap();
-    assert_eq!(held(&g, A, Hex::Rum), (2, 1), "DOG and the new M still work");
-    assert_eq!(g.asleep_for(A), 2);
-    wait(&mut g);
-    g.put_in_pot("s");
-    call(&mut g, A, "steam", 0).unwrap();
-    assert_eq!(held(&g, A, Hex::Rum), (1, 2), "building on it again keeps the T asleep and adds the M");
-}
-
-#[test]
-fn merging_lifts_only_the_curses_that_were_yours() {
+    own(&mut g, A, "tea", Some(Hex::Fog), 0);
+    own(&mut g, B, "ring", Some(Hex::Fog), 0);
+    g.put_in_pot("ms");
+    call(&mut g, A, "team", 1).unwrap();
+    assert_eq!(g.stacks(A, Hex::Fog), 1);
+    call(&mut g, B, "steam", 2).unwrap();
+    assert_eq!((g.stacks(A, Hex::Fog), g.stacks(B, Hex::Fog)), (0, 2), "only a thief takes it away");
     let mut g = party(&[A, B]);
     own(&mut g, A, "tea", Some(Hex::Fog), 0);
     own(&mut g, B, "ring", Some(Hex::Fog), 0);
     call(&mut g, A, "granite", 1).unwrap();
-    assert_eq!((held(&g, A, Hex::Fog), held(&g, B, Hex::Fog)), ((1, 1), (0, 0)));
-
-    let mut g = party(&[A, B]);
-    own(&mut g, A, "tea", Some(Hex::Rum), 0);
-    wait(&mut g);
-    own(&mut g, A, "ring", Some(Hex::Ballast), 0);
-    wait(&mut g);
-    call(&mut g, A, "granite", 1).unwrap();
-    assert_eq!((held(&g, A, Hex::Rum), held(&g, A, Hex::Ballast)), ((0, 1), (0, 1)));
-    assert_eq!((g.ballast(A), g.asleep_for(A)), (None, 0));
-}
-
-#[test]
-fn a_dormant_curse_wakes_when_it_changes_hands() {
-    let mut g = party(&[A, B]);
-    own(&mut g, A, "tea", Some(Hex::Fog), 0);
-    g.put_in_pot("msrs");
-    call(&mut g, A, "team", 1).unwrap();
-    assert_eq!(held(&g, A, Hex::Fog), (0, 1));
-    call(&mut g, B, "steam", 2).unwrap();
-    assert_eq!((held(&g, A, Hex::Fog), held(&g, B, Hex::Fog)), ((0, 0), (1, 0)), "stolen");
-    call(&mut g, A, "master", 3).unwrap();
-    assert_eq!(held(&g, A, Hex::Fog), (1, 0), "stolen back");
-    call(&mut g, A, "streams", 4).unwrap();
-    assert_eq!(held(&g, A, Hex::Fog), (0, 1), "built on once more");
+    assert_eq!((g.stacks(A, Hex::Fog), g.stacks(B, Hex::Fog)), (2, 0), "joining words adds them up");
 }
 
 // ---------------------------------------------------------------------------- blessings
@@ -580,13 +528,7 @@ fn hindsight_finds_steals_from_any_moment_in_the_game() {
     assert!(s.windows(2).all(|p| f(&p[0].word) >= f(&p[1].word)), "best known first");
 }
 
-/// Which word and player each tile is with.
-fn places(g: &Game) -> HashMap<u16, (WordId, PlayerId)> {
-    g.board.words.iter().flat_map(|w| w.tiles.iter().map(|t| (t.id, (w.id, w.owner)))).collect()
-}
-
-/// Random party games: no tile is lost, nothing panics, and every event is legal. Which curses are
-/// dormant is worked out again from where the tiles went.
+/// Random party games: no tile is lost, nothing panics, and every event is legal.
 #[test]
 fn party_games_hold_together() {
     use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
@@ -594,7 +536,7 @@ fn party_games_hold_together() {
         dict().entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).map(|e| &*e.text).collect();
     let mut seen = HashSet::new();
     let mut refused = HashSet::new();
-    let (mut lifted, mut woken, mut bot_calls) = (0, 0, 0);
+    let mut bot_calls = 0;
     let (mut slowest, mut advice) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
     for seed in 0..14 {
         let mut rng = StdRng::seed_from_u64(seed);
@@ -602,7 +544,6 @@ fn party_games_hold_together() {
         let config = Config { party: true, party_amount: Amount::Many, ..Config::default() };
         let mut g = Game::new(config, &players, seed, 0);
         let mut now = 0;
-        let mut dormant: HashSet<u16> = HashSet::new();
         while g.phase != Phase::Over {
             now += g.paused_for(now);
             for i in 0..250 {
@@ -612,22 +553,10 @@ fn party_games_hold_together() {
                     .then(|| bot::plays(dict(), &g.sight(p), p, 45, 6))
                     .and_then(|all| all.choose(&mut rng).map(|x| x.word.clone()));
                 let w = seen_by_bot.clone().unwrap_or_else(|| common.choose(&mut rng).unwrap().to_string());
-                let before = places(&g);
                 match g.call(p, &w, now, dict()) {
                     Ok(e) => {
                         bot_calls += seen_by_bot.is_some() as u32;
                         seen.extend(e.iter().map(std::mem::discriminant));
-                        // The new word is the only thing that moved.
-                        let Event::Claim(c) = &e[0] else { panic!("{e:?}") };
-                        let after = places(&g);
-                        for (t, _) in after.iter().filter(|(_, (id, _))| *id == c.word_id) {
-                            if before.get(t).is_some_and(|(_, owner)| *owner == p) {
-                                lifted += dormant.insert(*t) as u32;
-                            } else {
-                                woken += dormant.remove(t) as u32;
-                            }
-                        }
-                        dormant.retain(|t| after.contains_key(t));
                     }
                     Err(why) => {
                         assert!(seen_by_bot.is_none(), "{w}: {why:?}");
@@ -647,10 +576,6 @@ fn party_games_hold_together() {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());
-            }
-            let party = g.party.as_ref().unwrap();
-            for t in g.board.pot.iter().chain(g.board.words.iter().flat_map(|w| &w.tiles)) {
-                assert_eq!(party.curse(t.id), party.tiles.get(&t.id).map(|h| (*h, !dormant.contains(&t.id))));
             }
             let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
             for w in &g.board.words {
@@ -676,6 +601,6 @@ fn party_games_hold_together() {
     for why in [Reject::Asleep { tiles: 0 }, Reject::Ballast { min: 0 }] {
         assert!(refused.contains(&std::mem::discriminant(&why)), "{why:?} never happened");
     }
-    assert!(lifted > 10 && woken > 2 && bot_calls > 50, "{lifted} lifted, {woken} woken, {bot_calls} bot calls");
+    assert!(bot_calls > 50, "{bot_calls} bot calls");
     println!("slowest hindsight search: {slowest:?}, slowest advice: {advice:?}");
 }

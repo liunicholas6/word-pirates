@@ -401,11 +401,10 @@ impl Room {
         let step = self.coach.as_ref().filter(|c| playing && c.holding()).map(|c| c.step());
         match msg {
             ClientMsg::Next => self.read(),
-            ClientMsg::Hint => self.hint(id),
             ClientMsg::Learn { lesson, .. } if self.coach.is_some() && !playing => self.learn(lesson, id),
             // First things first.
             ClientMsg::Flip if step.is_some_and(|s| !matches!(s, Some(Step::Flip(_)))) => {}
-            ClientMsg::Claim { word } if step.is_some_and(|s| !matches!(s, Some(Step::Call(_)))) => {
+            ClientMsg::Claim { word } if step.is_some_and(|s| !matches!(s, Some(Step::Call(..)))) => {
                 self.refuse(id, &word, Reject::Paused);
             }
             ClientMsg::Config { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::ToLobby
@@ -528,22 +527,6 @@ impl Room {
         self.board_changed();
     }
 
-    /// Help the player find a word, or tell them more about the one they're looking for.
-    fn hint(&mut self, id: PlayerId) {
-        let (Some(coach), Some(game)) = (&self.coach, &self.game) else { return };
-        if game.phase == Phase::Over || game.asleep_for(id) > 0 {
-            return;
-        }
-        let known = coach.hint.clone().filter(|(word, _)| self.map(game, id, word).is_some());
-        let hint = match known {
-            Some((word, level)) => Some((word, (level + 1).min(3))),
-            None => advice::hint(&self.dict, &game.sight(id), id).map(|word| (word, 1)),
-        };
-        let coach = self.coach.as_mut().unwrap();
-        (coach.hint, coach.nudge) = (hint, false);
-        self.dirty = true;
-    }
-
     /// Do the bot's part of the script, and move on to the next step once this one is done.
     fn follow_script(&mut self) {
         let now = self.now();
@@ -587,7 +570,6 @@ impl Room {
         for e in events {
             match e {
                 Event::Claim(c) if c.player == me => {
-                    (coach.idle, coach.nudge, coach.hint) = (0, false, None);
                     if let Some(&(from, hex)) = coach.lesson.curses().get(coach.cursed) {
                         if game.drawn >= from {
                             coach.cursed += 1;
@@ -595,31 +577,19 @@ impl Room {
                             coach.explain_hex("cursed", hex);
                         }
                     }
-                    if matches!(coach.step(), Some(Step::Call(_))) {
+                    if matches!(coach.step(), Some(Step::Call(..))) {
                         coach.advance();
                     }
                 }
                 Event::Claim(c) if c.took.iter().any(|w| w.owner == me) => {
-                    let held = game.curses(me).filter(|(.., active)| *active).count();
-                    coach.explain(if held < coach.held { "curse_taken" } else { "robbed" });
-                }
-                Event::Flip { .. } => {
-                    coach.idle += 1;
-                    if coach.lesson == Lesson::Basics && game.drawn >= 28 {
-                        coach.explain("merge");
-                    }
+                    coach.explain(if game.curses(me).count() < coach.held { "curse_taken" } else { "robbed" });
                 }
                 Event::Blessed { hex, .. } => coach.explain_hex("blessed", *hex),
                 Event::LastCall => coach.explain("last_call"),
                 _ => {}
             }
         }
-        coach.held = game.curses(me).filter(|(.., active)| *active).count();
-        coach.nudge = !coach.scripted()
-            && coach.idle >= Coach::IDLE
-            && coach.hint.is_none()
-            && game.asleep_for(me) == 0
-            && advice::hint(&self.dict, &game.sight(me), me).is_some();
+        coach.held = game.curses(me).count();
     }
 
     fn claim(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
@@ -911,7 +881,7 @@ impl Room {
         let game = self.game.as_ref().map(|g| {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.flip_secs };
-            let mark = |t: &Tile| g.party.as_ref()?.curse(t.id).map(|(hex, active)| (t.id, hex, active));
+            let mark = |t: &Tile| Some((t.id, *g.party.as_ref()?.tiles.get(&t.id)?));
             let known = g.board.words.iter().filter(|w| over || Some(w.owner) == viewer).flat_map(|w| &w.tiles);
             let loose = g.board.pot.iter().filter(|_| over);
             GameView {
@@ -1004,39 +974,28 @@ impl Room {
     fn coach_view(&self, c: &Coach) -> CoachView {
         let step = match (c.note(), c.step()) {
             _ if !self.holding() => None,
-            (Some(n), _) => Some(StepView { kind: StepKind::Card, id: n.id, hex: n.hex }),
+            (Some(n), _) => Some(StepView { kind: StepKind::Card, id: n.id, hex: n.hex, word: None }),
             (_, Some(step)) => {
                 let bots_turn = self.game.as_ref().and_then(Game::current) == Some(c.bot);
-                let (kind, id) = match step {
-                    Step::Card(id) => (StepKind::Card, id),
-                    Step::Flip(_) if !bots_turn => (StepKind::Flip, "flip"),
-                    Step::Flip(_) | Step::Rob(_) => (StepKind::Watch, "watch"),
-                    Step::Call(id) => (StepKind::Call, id),
+                let (kind, id, word) = match step {
+                    Step::Card(id) => (StepKind::Card, id, None),
+                    Step::Flip(_) if !bots_turn => (StepKind::Flip, "flip", None),
+                    Step::Flip(_) | Step::Rob(_) => (StepKind::Watch, "watch", None),
+                    Step::Call(id, word) => (StepKind::Call, id, Some(word)),
                 };
-                Some(StepView { kind, id, hex: None })
+                Some(StepView { kind, id, hex: None, word })
             }
             _ => None,
         };
-        let hint = c.hint.as_ref().zip(self.game.as_ref()).and_then(|((word, level), g)| {
-            let map = self.map(g, c.player, word)?;
-            Some(HintView {
-                tiles: map.tiles,
-                words: map.words,
-                length: map.length,
-                first: (*level >= 2).then_some(map.first),
-                word: (*level >= 3).then(|| word.clone()),
-            })
-        });
-        CoachView { lesson: c.lesson, step, hint, nudge: c.nudge }
+        CoachView { lesson: c.lesson, step }
     }
 
     /// What `player` holds, and what their blessings show them.
     fn effects(&self, g: &Game, player: PlayerId) -> Vec<EffectView> {
         let curses = Hex::CURSES.into_iter().filter_map(|hex| {
-            let (stacks, dormant) = (g.stacks(player, hex), g.dormant(player, hex));
-            (stacks + dormant > 0).then(|| EffectView {
+            let stacks = g.stacks(player, hex);
+            (stacks > 0).then(|| EffectView {
                 stacks,
-                dormant,
                 count: g.ballast(player).filter(|_| hex == Hex::Ballast),
                 tiles: Some(g.asleep_for(player)).filter(|&n| hex == Hex::Rum && n > 0),
                 ..EffectView::of(hex)
@@ -1247,7 +1206,8 @@ mod tests {
     struct Class {
         room: Room,
         me: PlayerId,
-        states: mpsc::Receiver<Utf8Bytes>,
+        // What Ann is sent goes unread.
+        _states: mpsc::Receiver<Utf8Bytes>,
         // Bots' ideas go nowhere, so that only the script and the test make moves.
         _ideas: mpsc::Receiver<Cmd>,
     }
@@ -1256,10 +1216,10 @@ mod tests {
         fn new(lesson: Lesson) -> Self {
             let (tx, _ideas) = mpsc::channel(4096);
             let mut room = Room::new("TEST".into(), Arc::new(Dictionary::embedded()), tx);
-            let (out, states) = mpsc::channel(4096);
+            let (out, _states) = mpsc::channel(4096);
             let me = room.join("Ann", None, out).unwrap().player;
             room.learn(lesson, me);
-            Self { room, me, states, _ideas }
+            Self { room, me, _states, _ideas }
         }
 
         fn say(&mut self, msg: ClientMsg) {
@@ -1335,15 +1295,22 @@ mod tests {
         c.say(ClientMsg::Flip);
         assert_eq!(c.step(), Some((Call, "build")));
         c.call("chat");
+        // Gus helps himself to two words, and the player joins them.
+        while c.step() != Some((Call, "fuse")) {
+            c.say(ClientMsg::Flip);
+            c.wait(2).await;
+        }
+        assert_eq!((c.game().drawn, c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 4));
+        c.call("pirates");
         c.read("go");
         assert_eq!(c.step(), None);
-        assert_eq!((c.game().drawn, c.game().board.pot.len(), c.game().board.words.len()), (8, 0, 2));
+        assert_eq!((c.game().drawn, c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 3));
 
         // From here on the clock runs.
         c.wait(14).await;
-        assert_eq!(c.game().drawn, 8);
+        assert_eq!(c.game().drawn, 15);
         c.wait(2).await;
-        assert_eq!(c.game().drawn, 9);
+        assert_eq!(c.game().drawn, 16);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1369,13 +1336,12 @@ mod tests {
         while c.game().phase == Phase::Flipping {
             c.wait(1).await;
             if let Some((StepKind::Card, id)) = c.step() {
-                assert_eq!(c.game().drawn, [28, 60][seen.len()]);
                 seen.push(id);
                 c.wait(100).await;
                 c.say(ClientMsg::Next);
             }
         }
-        assert_eq!(seen, ["merge", "last_call"]);
+        assert_eq!(seen, ["last_call"]);
         c.wait(19).await;
         assert_eq!(c.game().phase, Phase::LastCall);
         c.wait(2).await;
@@ -1396,16 +1362,17 @@ mod tests {
         c.wait(3).await;
         c.say(ClientMsg::Flip);
         c.call("dog");
-        assert_eq!(c.game().ballast(c.me), Some(4));
+        assert_eq!((c.game().stacks(c.me, Hex::Rum), c.game().asleep_for(c.me)), (1, 1));
         c.read("curse");
         c.wait(1).await;
         c.say(ClientMsg::Flip);
-        c.call("gold");
-        assert_eq!((c.game().ballast(c.me), c.game().dormant(c.me, Hex::Ballast)), (None, 1));
+        c.wait(3).await;
+        let bot = c.room.coach.as_ref().unwrap().bot;
+        assert_eq!((c.game().stacks(c.me, Hex::Rum), c.game().stacks(bot, Hex::Rum)), (0, 1), "GOLD took it along");
         c.read("party_go");
 
         let mut seen: Vec<Hex> = vec![];
-        let words = ["zebra", "quick", "jumpy", "vixen"];
+        let words = ["zebra", "quick", "jumpy"];
         let mut said = 0;
         while c.game().phase == Phase::Flipping {
             if let Some((StepKind::Card, id)) = c.step() {
@@ -1417,7 +1384,7 @@ mod tests {
                 c.wait(50).await;
                 c.say(ClientMsg::Next);
             }
-            if c.game().drawn >= [10, 21, 36, 99][said] && c.game().asleep_for(c.me) == 0 && c.step().is_none() {
+            if c.game().drawn >= [10, 28, 99][said] && c.game().asleep_for(c.me) == 0 && c.step().is_none() {
                 c.put(words[said]);
                 c.call(words[said]);
                 said += 1;
@@ -1425,48 +1392,7 @@ mod tests {
             c.wait(1).await;
         }
         use Hex::*;
-        assert_eq!(seen, [Fog, Spyglass, Rum, WantedPoster, Ballast, TreasureMap]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn hints_tell_a_little_more_each_time() {
-        let mut c = Class::new(Lesson::Basics);
-        c.room.coach.as_mut().unwrap().skip_script();
-        c.room.carry_on();
-        let bot = c.room.coach.as_ref().unwrap().bot;
-        let hint = |c: &Class| c.room.state(Some(c.me)).coach.unwrap().hint;
-        c.say(ClientMsg::Hint);
-        assert!(hint(&c).is_none(), "there's nothing to find");
-        c.put("ten");
-        c.room.claim(bot, "ten").unwrap();
-        c.put("w");
-        c.say(ClientMsg::Hint);
-        let h = hint(&c).unwrap();
-        assert_eq!((h.tiles.len(), h.words.len(), h.length, h.first, h.word), (1, 1, 4, None, None));
-        c.say(ClientMsg::Hint);
-        assert_eq!(hint(&c).unwrap().first, Some('w'));
-        for _ in 0..2 {
-            c.say(ClientMsg::Hint);
-            assert_eq!(hint(&c).unwrap().word.as_deref(), Some("went"));
-        }
-        c.call("went");
-        assert!(hint(&c).is_none());
-
-        // Offered to whoever hasn't found anything for a while.
-        c.put("dog");
-        let nudge = |c: &Class| c.room.coach.as_ref().unwrap().nudge;
-        assert!(!nudge(&c));
-        let from = c.game().drawn;
-        while c.game().drawn < from + Coach::IDLE {
-            assert!(!nudge(&c));
-            c.wait(1).await;
-        }
-        assert!(nudge(&c));
-        c.say(ClientMsg::Hint);
-        assert!(!nudge(&c) && hint(&c).is_some());
-        while let Ok(s) = c.states.try_recv() {
-            assert!(s.contains("welcome") || s.contains("coach"));
-        }
+        assert_eq!(seen, [Fog, Spyglass, Ballast, WantedPoster, TreasureMap]);
     }
 
     #[tokio::test]
@@ -1478,7 +1404,6 @@ mod tests {
             c.say(msg);
         }
         assert_eq!((c.room.players.len(), c.game().config.tiles), (2, 60));
-        // The bot's opening words are really there to be called.
         for lesson in [Lesson::Basics, Lesson::Party] {
             assert_eq!(lesson.tiles().len(), 60);
             assert!(lesson.tiles().chars().all(|c| c.is_ascii_lowercase()));

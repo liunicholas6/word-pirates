@@ -348,8 +348,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 :root { --curse: #ff6b5e; --blessing: #ffd75e; }
 /* Loud enough to notice from the corner of an eye. */
 .tile.cursed { background: #0d0d0d; color: #ff4b3e; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
-/* Still there for whoever steals it, so it doesn't look like any other tile. */
-.tile.lifted { background: #cdbfa6; color: #7d1610; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
 
 /* Flipped while I was asleep. */
 .tile.down { background: repeating-linear-gradient(45deg, #b9a67a 0 12%, #a8946a 12% 24%); box-shadow: inset 0 0 0 calc(var(--s) * .08) var(--bone), inset 0 calc(var(--s) * -.09) 0 var(--bone-edge); cursor: default; }
@@ -377,7 +375,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .blessing .badge { background: #17409c; }
 /* Never read on this device. */
 .new { position: absolute; z-index: 1; top: -5px; right: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--foam); border: 2px solid var(--deep); }
-.hexes .off .face, .hexes .off .name { opacity: .45; }
 .peek { text-transform: uppercase; letter-spacing: .12em; color: hsl(var(--hue) 75% 80%); font-weight: 800; }
 
 .reading { position: absolute; z-index: 5; top: calc(100% + .35rem); left: 0; right: 0; display: grid; gap: .3rem; padding: .5rem .7rem; border-radius: 8px; background: var(--ink); border: 2px solid var(--red); font-size: .92rem; line-height: 1.25; overflow: auto; }
@@ -475,13 +472,10 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 /* What to do now, right above the tiles it's about. */
 .coachline { grid-column: 1 / -1; justify-self: center; max-width: 46rem; padding: .5rem 1rem; border-radius: 8px; background: var(--bone); color: var(--ink); font-size: 1.12rem; font-weight: 600; line-height: 1.3; text-align: center; animation: unveil .3s ease-out; }
-.coachline.hinting { background: var(--ink); color: var(--foam); }
-.coachline.hinting b { color: var(--yellow); }
 .wide .table:has(.coachline) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .small .coachline { width: 100%; padding: .3rem .6rem; font-size: .95rem; line-height: 1.22; }
 /* Newcomers should see whose words are whose. */
 .keyboard.learning .deck h2 { display: block; max-width: 6rem; }
-.nudge { border-color: var(--yellow); color: var(--yellow); animation: pulse .7s ease-in-out 5; }
 
 .coach .scroll { border-color: var(--bone); overflow: auto; }
 .coach .hexed { border-color: var(--red); }
@@ -511,6 +505,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .fresh .face, .tools .fresh .icon, .fold.fresh b, .boon, .ready .need, .scroll, .prize::before, .coachline, .nudge { animation: none; }
+  .fresh .face, .tools .fresh .icon, .fold.fresh b, .boon, .ready .need, .scroll, .prize::before, .coachline { animation: none; }
   .fresh .face, .tools .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }

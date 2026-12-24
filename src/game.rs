@@ -635,8 +635,6 @@ impl Game {
         let mut taken: Vec<BoardWord> = steals.iter().rev().map(|&i| self.board.words.remove(i)).collect();
         taken.reverse();
 
-        let held: Vec<u16> =
-            taken.iter().filter(|w| w.owner == player).flat_map(|w| &w.tiles).map(|t| t.id).collect();
         let mut loose: Vec<Tile> = taken.iter().flat_map(|w| w.tiles.iter().copied()).collect();
         let mut need = plan.from_pot;
         let from_pot = need.iter().map(|&n| n as usize).sum();
@@ -654,9 +652,6 @@ impl Game {
             .map(|c| loose.swap_remove(loose.iter().position(|t| t.letter == c).expect("the plan covers every letter")))
             .collect();
         debug_assert!(loose.is_empty());
-        if let Some(party) = &mut self.party {
-            party.settle(&tiles, &held);
-        }
 
         let took: Vec<PastWord> = taken.iter().map(|w| PastWord { word: w.text.clone(), owner: w.owner }).collect();
         let mut past: Vec<PastWord> = taken.into_iter().flat_map(|w| w.past).collect();

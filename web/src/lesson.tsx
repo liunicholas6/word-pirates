@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
-import { HexIcon, HintIcon } from "./icons";
+import { useEffect, useState } from "preact/hooks";
+import { HexIcon } from "./icons";
 import { touch } from "./layout";
 import { HEXES } from "./party";
 import type { Coach, Game, Lesson, Player } from "./protocol";
@@ -48,8 +49,8 @@ const CARDS: Record<string, Card> = {
     title: "Ahoy!",
     text: ({ rival }) => (
       <>
-        <p>Flip letter tiles, call out words, and steal everyone else's. Whoever has the most letters at the end wins.</p>
-        <p>You're up against {rival}, who loves short words. We'll take the first few tiles together, and nothing happens until you're ready.</p>
+        <p>Flip letter tiles, call out words, and steal from everyone else. Most letters at the end wins.</p>
+        <p>You're up against {rival}, who can't resist a short word. We'll take the first few tiles slowly. Nothing happens until you're ready.</p>
       </>
     ),
     button: "Let's go",
@@ -58,22 +59,22 @@ const CARDS: Record<string, Card> = {
     title: "Stolen!",
     text: () => (
       <>
-        <p>That's the heart of the game. A steal uses every letter of the old word, plus at least one more. You can mix them all up.</p>
-        <p>One catch: it has to become a different word. Adding an ending isn't enough.</p>
+        <p>That's the heart of the game. To steal a word, use all of its letters and add at least one more. Scramble them however you like.</p>
+        <p>The catch: it has to be a new word, not the old one with an ending stuck on.</p>
         <Sum parts={["care", "s"]} make="scare" />
         <Sum parts={["care", "s"]} make="cares" no />
       </>
     ),
   },
   go: {
-    title: "You're ready",
+    title: "Two in one bite!",
     text: ({ rival, left }) => (
       <>
-        <p>From here on it's a real game. {left} tiles to go.</p>
+        <p>One word can swallow as many others as you like, yours included. That's everything you need. {left} tiles to go, and now it's a real game.</p>
         <ul>
-          <li>Call a word whenever you see one, even if it isn't your turn to flip.</li>
-          <li>Whoever calls a word flips next. Wait too long, and the tile flips itself.</li>
-          <li>Steal {rival}'s short words. Stuck? Tap the <HintIcon /> button.</li>
+          <li>See a word? Call it. It doesn't have to be your turn.</li>
+          <li>Whoever calls a word flips next. Dawdle, and the tile flips itself.</li>
+          <li>Short words are easy to steal. Help yourself to {rival}'s, and make yours longer.</li>
         </ul>
       </>
     ),
@@ -85,31 +86,22 @@ const CARDS: Record<string, Card> = {
       const { old, now } = loss(p);
       return (
         <>
-          <p>{p.rival} turned your {old} into {now}. Everything on the table is up for grabs, all the time.</p>
-          <p>Add a letter and steal it back. And remember: long words are harder to steal than short ones.</p>
+          <p>{p.rival} turned your {old} into {now}. Nothing on the table is ever safe.</p>
+          <p>So steal it back! The longer you make it, the harder it is to steal again.</p>
         </>
       );
     },
   },
-  merge: {
-    title: "Take two at once",
-    text: () => (
-      <>
-        <p>One new word can swallow several old ones, yours and your opponents'. You don't even need a loose tile for that.</p>
-        <Sum parts={["not", "ice"]} make="notice" />
-      </>
-    ),
-  },
   last_call: {
     title: "Last call!",
-    text: () => <p>The bag is empty. You have 20 seconds to find one more word, and every new word starts the 20 seconds again. Then it's over.</p>,
+    text: () => <p>The bag is empty. You have 20 seconds to find one more word, and every new word buys another 20.</p>,
     button: "Go",
   },
   party_welcome: {
     title: "Party mode",
     text: ({ rival }) => (
       <>
-        <p>This is the normal game, plus curses that slow you down and blessings that help you catch up. In this lesson you'll get every one of them.</p>
+        <p>Same game, but some tiles are cursed, and whoever falls behind gets a blessing. In this lesson, you'll meet every one of them.</p>
         <p>Never played before? Take the first lesson, then come back. {rival} will wait.</p>
       </>
     ),
@@ -119,32 +111,35 @@ const CARDS: Record<string, Card> = {
     title: "Your word is cursed!",
     text: () => (
       <>
-        <p>See the black tile? It carries a curse, and only you know. This one is {HEXES.ballast.name}: you may not call any word with fewer than 4 letters.</p>
-        <p>There are two ways out. Hope that somebody steals the word, because the curse goes with it. Or build on the word yourself, and the curse is lifted.</p>
+        <p>See the black tile? That's {HEXES.rum.name}. After taking a word, you fall asleep until a tile is flipped.</p>
+        <p>There's no shaking off a curse. But it's attached to the tile, so if somebody steals the word, the curse is theirs. Don't let anyone else know!</p>
       </>
     ),
   },
   party_go: {
-    title: "Curse lifted",
-    text: ({ rival, left }) => (
-      <>
-        <p>The tile has gone dull, so it does nothing to you. If {rival} takes that word, the curse wakes up again.</p>
-        <p>The more active tiles of one curse you hold, the worse it gets. You can always tap a curse's icon to read what it does.</p>
-        <p>Now it's a real game. {left} tiles to go. Stuck? Tap the <HintIcon /> button.</p>
-      </>
-    ),
-    button: "Play",
-  },
-  curse_taken: {
     title: "Good riddance",
     text: (p) => {
       const { old, now } = loss(p);
-      return <p>{p.rival} turned your cursed {old} into {now}, and took the curse along with it. Now it's their problem. Don't tell them!</p>;
+      return (
+        <>
+          <p>{p.rival} turned your {old} into {now}, and took the {HEXES.rum.name} along with it. Some words, you're glad to lose.</p>
+          <p>The more tiles of one curse you hold, the worse it gets. Tap a curse's icon to read what it does.</p>
+          <p>Now it's a real game. {p.left} tiles to go.</p>
+        </>
+      );
+    },
+    button: "Play",
+  },
+  curse_taken: {
+    title: "Stolen, curse and all",
+    text: (p) => {
+      const { old, now } = loss(p);
+      return <p>{p.rival} turned your cursed {old} into {now}. The curse is {p.rival}'s problem now. Don't tell!</p>;
     },
   },
 };
 
-const LIFT = "Build on that word to lift the curse, or hope that somebody steals it.";
+const KEEP_QUIET = "Keep it to yourself, and hope that somebody steals the word.";
 
 /** Everything stops while there's something to read. */
 export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; next(): void }) {
@@ -163,7 +158,7 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
     );
   } else if (hex) {
     title = HEXES[hex].name;
-    text = <><p>{effect ? HEXES[hex].now(effect) : HEXES[hex].about}</p><p class="aside">{LIFT}</p></>;
+    text = <><p>{effect ? HEXES[hex].now(effect) : HEXES[hex].about}</p><p class="aside">{KEEP_QUIET}</p></>;
   } else {
     const card = CARDS[step.id];
     title = card.title;
@@ -186,22 +181,27 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
   );
 }
 
+/** Whoever hasn't found the word after this long is told. */
+const STUCK_MS = 20_000;
+
 /** One line on what to do now, for as long as it takes. */
 export function CoachLine({ coach, you, players, game }: { coach: Coach; you: number; players: Player[]; game: Game }) {
   const rival = players.find((p) => p.id !== you)?.name ?? "The bot";
-  const { step, hint } = coach;
-  const letter = game.pot.reduce((a, t) => (t.id > a.id ? t : a), { id: -1, letter: "" }).letter.toUpperCase();
+  const step = coach.step;
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    setStuck(false);
+    const t = setTimeout(() => setStuck(true), STUCK_MS);
+    return () => clearTimeout(t);
+  }, [step?.kind, step?.id]);
+  if (!step) return null;
   const mine = game.words.filter((w) => w.owner === you).map((w) => w.tiles.map((t) => t.letter).join("").toUpperCase());
-  const call = touch ? "Type it and press Call it." : "Type it and press Enter.";
+  const how = touch ? "Type it and press Call it." : "Type it and press Enter.";
   const say = (): ComponentChildren => {
-    if (hint?.word) return <>It's <b>{hint.word.toUpperCase()}</b>. {call}</>;
-    if (hint?.first) return <>It has {hint.length} letters and starts with <b>{hint.first.toUpperCase()}</b>. Use all the yellow tiles.</>;
-    if (hint) return <>The yellow tiles spell a word with {hint.length} letters. Use all of them.</>;
-    if (!step) return coach.nudge ? <>There's a word to find. Want a hint?</> : null;
     switch (step.kind) {
       case "flip":
         return !game.pot.length && !game.words.length
-          ? <>It's your turn. {touch ? "Tap Flip" : "Press the space bar"} to turn over a tile.</>
+          ? <>Your turn. {touch ? "Tap Flip" : "Press the space bar"} to turn over a tile.</>
           : <>Your turn again. Flip a tile.</>;
       case "watch":
         return game.current === you ? <>Watch {rival}...</> : <>{rival}'s turn.</>;
@@ -209,19 +209,22 @@ export function CoachLine({ coach, you, players, game }: { coach: Coach; you: nu
         switch (step.id) {
           case "first":
           case "party_first":
-            return <>Do these tiles spell a word? {call} You never have to wait for your turn.</>;
+            return <>Spot a word? {how} You never have to wait for your turn.</>;
           case "steal":
-            return <>{rival} has TEN, and there's a W. Mix all four letters into a new word, and TEN is yours!</>;
+            return <>{rival} took TEN, but now there's a W. Mix all four letters into a new word, and TEN is yours!</>;
           case "build":
-            return <>Your own words can grow too. Add the H to your {mine.find((w) => w.length === 3) ?? "short word"}, so it's harder to steal.</>;
-          case "lift":
-            return <>Add the {letter} to your {mine[0]} to lift the curse.</>;
+            return <>Your own words can grow too. Add the H to your {mine.find((w) => w.length === 3) ?? "short word"} before {rival} does.</>;
+          case "fuse":
+            return <>{rival} has PAR and TIES. One word can take both at once! It starts with P, and this game is full of them.</>;
         }
     }
     return null;
   };
-  const text = say();
-  return text ? <p class={`coachline ${hint || !step ? "hinting" : ""}`} role="status">{text}</p> : null;
+  return (
+    <p class="coachline" role="status">
+      {say()} {stuck && step.kind === "call" && step.word && <>Stuck? Try <b>{step.word.toUpperCase()}</b>.</>}
+    </p>
+  );
 }
 
 /** On the home page. Opens with ?learn=basics or ?learn=party. */

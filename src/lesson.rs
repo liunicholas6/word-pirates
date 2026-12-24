@@ -1,8 +1,7 @@
 //! Two guided first games, against a bot that leaves plenty to steal.
 //!
 //! A lesson starts with a few scripted steps while the clock stands still. After that it's a real
-//! game, except that it stops now and then to explain something new, and that there are hints. The
-//! tiles always come in the same order, picked so that there's hardly ever nothing to do (see
+//! game, except that it stops now and then to explain something new. The tiles always come in the same order, picked so that there's hardly ever nothing to do (see
 //! `tests/lesson_lab.rs`).
 //!
 //! What a step says is up to the browser: `web/src/lesson.tsx` has the words.
@@ -27,8 +26,8 @@ pub enum Step {
     Flip(u16),
     /// The bot calls this word.
     Rob(&'static str),
-    /// The player calls a word, any word.
-    Call(&'static str),
+    /// The player calls a word. Any will do, but there's always at least this one.
+    Call(&'static str, &'static str),
 }
 
 impl Lesson {
@@ -39,26 +38,32 @@ impl Lesson {
             Lesson::Basics => &[
                 Card("welcome"),
                 Flip(3),
-                Call("first"),
+                Call("first", "cat"),
                 Flip(6),
                 Rob("ten"),
                 Flip(7),
-                Call("steal"),
+                Call("steal", "went"),
                 Card("rules"),
                 Flip(8),
-                Call("build"),
+                Call("build", "chat"),
+                // Nothing is loose by now, so whatever they call has to join words.
+                Flip(11),
+                Rob("par"),
+                Flip(15),
+                Rob("ties"),
+                Call("fuse", "pirates"),
                 Card("go"),
             ],
             Lesson::Party => {
-                &[Card("party_welcome"), Flip(3), Call("party_first"), Card("curse"), Flip(4), Call("lift"), Card("party_go")]
+                &[Card("party_welcome"), Flip(3), Call("party_first", "dog"), Card("curse"), Flip(4), Rob("gold"), Card("party_go")]
             }
         }
     }
 
     pub fn tiles(self) -> &'static str {
         match self {
-            Lesson::Basics => "ctantewhesriusiryamboersedciadreomnaglilabhalodkeutogpenepno",
-            Lesson::Party => "dgolsirnamgefcuaderpeatsaluhetceonrintonhidwoaraipseptelmebo",
+            Lesson::Basics => "ctantewhpraisterelfiarhoenmubdelnisceaspabdoalgietdeyunwomro",
+            Lesson::Party => "dgolidpatailupehebfoaperomoelwasniahkertisnonrecgewnuytatbec",
         }
     }
 
@@ -67,7 +72,7 @@ impl Lesson {
     pub fn curses(self) -> &'static [(u16, Hex)] {
         match self {
             Lesson::Basics => &[],
-            Lesson::Party => &[(0, Hex::Ballast), (10, Hex::Fog), (21, Hex::Rum), (36, Hex::Ballast)],
+            Lesson::Party => &[(0, Hex::Rum), (10, Hex::Fog), (28, Hex::Ballast)],
         }
     }
 
@@ -100,24 +105,15 @@ pub struct Coach {
     explained: HashSet<&'static str>,
     /// How many of the lesson's curses have been handed out.
     pub cursed: usize,
-    /// How many active curses the player had when tiles last moved.
+    /// How many curses the player had when tiles last moved.
     pub held: usize,
     /// When the bot does its part of the script.
     pub act_at: Option<u64>,
-    /// The word the player is being helped to find, and how much of it they've been told: 1 is where
-    /// to look, 2 is the first letter as well, 3 is the word.
-    pub hint: Option<(String, u8)>,
-    /// Tiles flipped since the player last took a word.
-    pub idle: u16,
-    /// There's something to find, and the player hasn't found anything for a while.
-    pub nudge: bool,
 }
 
 impl Coach {
     /// The bot's part of the script takes this long, so that it can be followed.
     pub const PAUSE_MS: u64 = 1400;
-    /// A hint is offered after this many tiles without a word.
-    pub const IDLE: u16 = 4;
 
     pub fn new(lesson: Lesson, player: u32, bot: u32) -> Self {
         Self {
@@ -130,9 +126,6 @@ impl Coach {
             cursed: 0,
             held: 0,
             act_at: None,
-            hint: None,
-            idle: 0,
-            nudge: false,
         }
     }
 

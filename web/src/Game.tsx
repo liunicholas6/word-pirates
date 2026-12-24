@@ -1,11 +1,11 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PlayerFlag } from "./flags";
-import { HexesIcon, HexIcon, HintIcon, LogIcon, ShuffleIcon } from "./icons";
+import { HexesIcon, HexIcon, LogIcon, ShuffleIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
-import { Award, Hexes, HEXES, markClass, useFreshHexes, useLearned } from "./party";
+import { Award, Hexes, HEXES, useFreshHexes, useLearned } from "./party";
 import type { Blessing, Curse, LogEntry, Player, Poster, Tile, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, play, setMuted } from "./sound";
@@ -22,13 +22,13 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const [hexesOpen, setHexesOpen] = useState(local.get<boolean>("hexes") ?? true);
   const [slots, shuffle] = useSlots(game.pot);
   const myTurn = game.current === you;
-  const marks = new Map(game.marks.map(([id, hex, active]) => [id, { hex, active }]));
+  const marks = new Map(game.marks);
   const asleep = game.effects.find((e) => e.hex === "rum")?.tiles ?? 0;
   const posters = new Map(game.effects.flatMap((e) => e.posters).map((p) => [p.word, p]));
   const coach = state.coach;
   const step = coach?.step;
-  /** What to point at: a hint they asked for, or where the Treasure Map leads. */
-  const mark = coach?.hint ?? game.effects.find((e) => e.map)?.map;
+  /** Where the Treasure Map leads. */
+  const mark = game.effects.find((e) => e.map)?.map;
   const fresh = useFreshHexes(game);
   const memory = useLearned();
   const taps = useTaps();
@@ -56,7 +56,6 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   };
   const mayFlip = !award && (!step || step.kind === "flip");
   const flip = () => myTurn && mayFlip && send({ t: "flip" });
-  const hint = () => send({ t: "hint" });
   const next = () => send({ t: "next" });
   const card = step?.kind === "card";
   const cardAt = useRef(0);
@@ -184,7 +183,6 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
         {wide ? (
           <div class="turnline">
             {turn}
-            {coach && <button class={`button small ${coach.nudge ? "nudge" : ""}`} disabled={asleep > 0} onClick={(e) => (e.currentTarget.blur(), hint())}>{coach.hint ? "Tell me more" : "Hint"}</button>}
             <button class="button small" onClick={(e) => (e.currentTarget.blur(), shuffle())} disabled={game.pot.length < 2}>Shuffle</button>
             <button class="button small" onClick={(e) => (e.currentTarget.blur(), setLog(!log), local.set("log", !log))}>{log ? "Hide log" : "Show log"}</button>
           </div>
@@ -202,7 +200,6 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
                 {unread && !hexes && <i class="new" />}
               </button>
             )}
-            {coach && <button class={`button ${coach.nudge ? "nudge" : ""}`} aria-label="Hint" disabled={asleep > 0} onClick={(e) => (e.currentTarget.blur(), hint())}><HintIcon /></button>}
             {!(coach && state.config.party) && <button class="button" aria-label="Log" aria-expanded={reading} onClick={(e) => (e.currentTarget.blur(), setReading(!reading))}><LogIcon /></button>}
             <button class="button" aria-label="Shuffle" onClick={(e) => (e.currentTarget.blur(), shuffle())} disabled={game.pot.length < 2}><ShuffleIcon /></button>
             <p class="left"><b>{game.tiles_left}</b> left</p>
@@ -359,7 +356,7 @@ function Deck({ player, words, turn, blessings, treasure, posters, marks, mine, 
   /** Words that the Treasure Map says to take. */
   treasure?: number[];
   posters?: Map<number, Poster>;
-  marks?: Map<number, { hex: Curse; active: boolean }>;
+  marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
 }) {
@@ -378,8 +375,8 @@ function Deck({ player, words, turn, blessings, treasure, posters, marks, mine, 
           return (
             <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure?.includes(w.id) ? "treasure" : ""} ${poster ? "wanted" : ""} ${poster?.ready ? "ready" : ""}`}>
               {w.tiles.map((t) => {
-                const mark = marks?.get(t.id);
-                return <TileFace key={t.id} tile={t} state={markClass(mark?.active)} title={mark && HEXES[mark.hex].name} />;
+                const hex = marks?.get(t.id);
+                return <TileFace key={t.id} tile={t} state={hex && "cursed"} title={hex && HEXES[hex].name} />;
               })}
               {poster && <span class="need" aria-label={`, wanted: ${poster.letters.join(" and ")}${poster.ready ? ", ready" : ""}`}>+{poster.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
             </span>

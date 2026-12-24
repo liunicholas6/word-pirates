@@ -211,9 +211,6 @@ struct Secrets {
     curses: HashMap<u64, String>,
     /// The letters of every word, whoever holds it.
     texts: HashMap<u64, String>,
-    /// The word and player each tile was last with.
-    places: HashMap<u64, (u64, u64)>,
-    dormant: HashSet<u64>,
     /// The letter on every tile, and how many had been drawn when I last took a word.
     letters: HashMap<u64, String>,
     took_at: u64,
@@ -242,39 +239,21 @@ impl Secrets {
         *self.seen.entry(what).or_default() += n;
     }
 
-    /// Follow the tiles to know which curses are dormant.
-    fn follow(&mut self, words: &[Value]) {
-        let mut places = HashMap::new();
-        for w in words {
-            let (id, owner) = (num(&w["id"]), num(&w["owner"]));
-            for t in ids(w) {
-                match self.places.get(&t) {
-                    Some((before, _)) if *before == id => {}
-                    Some((_, before)) if *before == owner => drop(self.dormant.insert(t)),
-                    _ => drop(self.dormant.remove(&t)),
-                }
-                places.insert(t, (id, owner));
-            }
-        }
-        self.places = places;
-    }
-
     fn check(&mut self, state: &Value) {
         let g = &state["game"];
         let me = self.me as u64;
-        self.follow(list(&g["words"]));
         let words: Vec<&Value> = list(&g["words"]).iter().collect();
         let (mine, others): (Vec<&Value>, Vec<&Value>) = words.into_iter().partition(|w| num(&w["owner"]) == me);
 
         // Exactly my own cursed tiles are marked.
-        let marks: HashSet<(u64, String, bool)> = list(&g["marks"])
+        let marks: HashSet<(u64, String)> = list(&g["marks"])
             .iter()
-            .map(|m| (num(&m[0]), m[1].as_str().unwrap().to_string(), m[2].as_bool().unwrap()))
+            .map(|m| (num(&m[0]), m[1].as_str().unwrap().to_string()))
             .collect();
         let want: HashSet<_> = mine
             .iter()
             .flat_map(|w| ids(w))
-            .filter_map(|t| Some((t, self.curses.get(&t)?.clone(), !self.dormant.contains(&t))))
+            .filter_map(|t| Some((t, self.curses.get(&t)?.clone())))
             .collect();
         assert_eq!(marks, want);
 
@@ -284,20 +263,20 @@ impl Secrets {
         if newest > self.last_word {
             (self.last_word, self.took_at) = (newest, drawn);
         }
-        let count = |hex: &str, active: bool| want.iter().filter(|m| m.1 == hex && m.2 == active).count();
-        let rum = count("rum", true) as u64;
+        let count = |hex: &str| want.iter().filter(|m| m.1 == hex).count();
+        let rum = count("rum") as u64;
         let asleep = if g["phase"] == "last_call" { 0 } else { (self.took_at + rum).saturating_sub(drawn) };
         let effects: HashMap<&str, &Value> =
             list(&g["effects"]).iter().map(|e| (e["hex"].as_str().unwrap(), e)).collect();
         assert_eq!(effects.len(), list(&g["effects"]).len(), "one entry for each curse");
         for hex in ["ballast", "fog", "rum"] {
-            let (stacks, dormant) = (count(hex, true), count(hex, false));
+            let stacks = count(hex);
             let Some(e) = effects.get(hex) else {
-                assert_eq!(stacks + dormant, 0, "{hex} is missing");
+                assert_eq!(stacks, 0, "{hex} is missing");
                 continue;
             };
-            assert!(stacks + dormant > 0, "{hex} from nowhere");
-            assert_eq!((&e["stacks"], &e["dormant"]), (&json!(stacks), &json!(dormant)), "{hex}");
+            assert!(stacks > 0, "{hex} from nowhere");
+            assert_eq!(e["stacks"], json!(stacks), "{hex}");
             let min = [None, Some(4), Some(5), Some(6)][stacks.min(3)].filter(|_| hex == "ballast");
             assert_eq!(e["count"], json!(min));
             assert_eq!(e["tiles"], json!((hex == "rum" && asleep > 0).then_some(asleep)));
@@ -348,7 +327,7 @@ impl Secrets {
         }
 
         // Fog hides my share of the others' oldest words, everywhere they are mentioned.
-        let fog = (others.len() * count("fog", true).min(4)).div_ceil(4);
+        let fog = (others.len() * count("fog").min(4)).div_ceil(4);
         let mut by_age = others.clone();
         by_age.sort_by_key(|w| num(&w["id"]));
         for (i, w) in by_age.iter().enumerate() {
@@ -376,13 +355,12 @@ impl Secrets {
         // Somebody may well call FOG or MAP.
         rest["game"]["log"].take();
         let rest = rest.to_string();
-        for secret in ["ballast", "fog", "rum", "dormant", "stacks", "posters", "map"] {
+        for secret in ["ballast", "fog", "rum", "stacks", "posters", "map"] {
             assert!(!rest.contains(&format!("\"{secret}")), "{secret} in {rest}");
         }
 
         self.note("fogged", fog);
-        self.note("active", want.iter().filter(|m| m.2).count());
-        self.note("dormant", want.iter().filter(|m| !m.2).count());
+        self.note("active", want.len());
         self.note("stacked", effects.values().filter(|e| num(&e["stacks"]) > 1).count());
         self.note("long log", (list(&g["log"]).len() > 8) as usize);
     }
@@ -471,8 +449,6 @@ async fn party_secrets_stay_with_their_holder() {
                 me: c.id(),
                 curses: curses.clone(),
                 texts: texts.clone(),
-                places: HashMap::new(),
-                dormant: HashSet::new(),
                 letters: letters.clone(),
                 took_at: 0,
                 last_word: 0,
@@ -480,13 +456,9 @@ async fn party_secrets_stay_with_their_holder() {
             };
             history.iter().for_each(|s| secrets.check(s));
             secrets.seen.iter().for_each(|(what, n)| *seen.entry(what).or_default() += n);
-            secrets.follow(list(&end["words"]));
-            for m in list(&end["marks"]) {
-                assert_eq!(m[2], !secrets.dormant.contains(&num(&m[0])) || !secrets.places.contains_key(&num(&m[0])));
-            }
         }
         println!("after game {round}: {seen:?}");
-        let all = ["fogged", "active", "dormant", "stacked", "long log", "refused", "face down", "spied", "poster", "map", "announced"];
+        let all = ["fogged", "active", "stacked", "long log", "refused", "face down", "spied", "poster", "map", "announced"];
         if all.iter().all(|what| seen.get(what).is_some_and(|n| *n > 0)) {
             break;
         }

@@ -24,10 +24,8 @@ export type Hex = Curse | Blessing;
 
 export interface Effect {
   hex: Hex;
-  /** Active tiles of a curse. More make it stronger, and none means it does nothing for now. */
+  /** Tiles of a curse. More make it stronger. */
   stacks: number;
-  /** Tiles whose curse I lifted by building on them. */
-  dormant: number;
   /** The next tile (Spyglass). */
   next: string | null;
   /** The shortest word I may call (Ballast), or how many treasures are left (Treasure Map). */
@@ -124,8 +122,8 @@ export interface Game {
   words: Word[];
   log: LogEntry[];
   claims: Claim[];
-  /** Cursed tiles I know about, and whether they're active. */
-  marks: [number, Curse, boolean][];
+  /** Cursed tiles I know about. */
+  marks: [number, Curse][];
   effects: Effect[];
   /** What everybody has. The rest is in `effects`, for my own. */
   blessings: { player: number; hex: Blessing; tiles: number }[];
@@ -155,12 +153,8 @@ export interface State {
 /** Where a lesson is. */
 export interface Coach {
   lesson: Lesson;
-  /** What the clock is waiting for, if it stands still. */
-  step: { kind: "card" | "flip" | "watch" | "call"; id: string; hex: Hex | null } | null;
-  /** Help with finding a word. The more I ask, the more there is. */
-  hint: { tiles: number[]; words: number[]; length: number; first: string | null; word: string | null } | null;
-  /** There's something to find, and I haven't found anything for a while. */
-  nudge: boolean;
+  /** What the clock is waiting for, if it stands still. `word` is one that would do. */
+  step: { kind: "card" | "flip" | "watch" | "call"; id: string; hex: Hex | null; word: string | null } | null;
 }
 
 export type Reason =
@@ -183,7 +177,7 @@ export type ServerMsg =
 
 export type ClientMsg =
   | { t: "ready" }
-  | { t: "next" | "hint" }
+  | { t: "next" }
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }
   | { t: "join"; code: string; name: string; token?: string }

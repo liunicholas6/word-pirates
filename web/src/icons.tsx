@@ -82,13 +82,6 @@ export const LogIcon = () => (
   </svg>
 );
 
-export const HintIcon = () => (
-  <svg class="icon" viewBox="0 0 24 24" aria-label="Hint">
-    <path d="M9.2 17.2h5.600M10 20.600h4" {...line("currentColor", 2.2)} />
-    <path d="M9.200 14.400c-2-1.300-3.200-3.200-3.200-5.400a6 6 0 0 1 12 0c0 2.200-1.200 4.100-3.200 5.400Z" {...line("currentColor", 2.2)} />
-  </svg>
-);
-
 export const ShuffleIcon = () => (
   <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M3 7h3.5c5 0 5.5 10 10.5 10h3.5M3 17h3.5c1.7 0 2.9-1.1 3.8-2.6M13.7 9.6C14.5 8.1 15.5 7 17 7h3.5M17.5 3.7 20.8 7l-3.3 3.3M17.5 13.7l3.3 3.3-3.3 3.3" {...line("currentColor", 2.2)} />

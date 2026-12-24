@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use word_pirates::bot::{self, Level};
 use word_pirates::dict::Dictionary;
 use word_pirates::game::{Config, Event, Game, Phase};
-use word_pirates::lesson::{Coach, Lesson, Step};
+use word_pirates::lesson::{Lesson, Step};
 
 const YOU: u32 = 0;
 const BOT: u32 = 1;
@@ -31,9 +31,11 @@ struct Lap {
     steals: f64,
     robbed: f64,
     minutes: f64,
+    /// Seconds before the bot calls a word it can see, while it holds few.
+    bot_secs: f64,
 }
 
-fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, seed: u64) -> Lap {
+fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, seed: u64) -> Lap {
     let mut rng = StdRng::seed_from_u64(seed);
     let config = Config { party: false, ..lesson.config() };
     let mut g = Game::stacked(config, &[YOU, BOT], tiles, seed, 0);
@@ -48,10 +50,7 @@ fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, seed: u64) -> Lap {
                 }
             }
             Step::Rob(w) => drop(g.call(BOT, w, now, dict).unwrap()),
-            Step::Call(_) => {
-                let w = word_pirates::advice::hint(dict, &g.sight(YOU), YOU).unwrap();
-                g.call(YOU, &w, now, dict).unwrap();
-            }
+            Step::Call(_, w) => drop(g.call(YOU, w, now, dict).unwrap()),
             Step::Card(_) => {}
         }
     }
@@ -61,25 +60,18 @@ fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, seed: u64) -> Lap {
     // What each has in mind, and when they'll flip.
     let mut ideas: [Option<(String, u64)>; 2] = [None, None];
     let mut changed = true;
-    let mut idle = 0;
+    let mut waits = vec![];
     let mut flip_at = 0;
     while g.phase != Phase::Over {
         if changed {
-            for (id, level) in [(YOU, Level::Easy), (BOT, Level::Tutor)] {
-                // Someone new to the game is slower than even the easy bot.
+            for (id, level) in [(YOU, learner), (BOT, Level::Tutor)] {
+                // Someone new to the game is slower than the bots.
                 let slow = if id == YOU { 1.6 } else { 1.0 };
                 ideas[id as usize] = bot::look(dict, &g.sight(id), id, level, &mut rng)
                     .map(|i| (i.word, now + (i.called_in as f64 * slow) as u64));
             }
-            // After a while they take the hint.
-            if idle >= Coach::IDLE {
-                if let Some(w) = word_pirates::advice::hint(dict, &g.sight(YOU), YOU) {
-                    let at = now + rng.gen_range(4000..9000);
-                    if ideas[0].as_ref().map_or(true, |i| i.1 > at) {
-                        ideas[0] = Some((w, at));
-                    }
-                }
-            }
+            let few = g.board.words.iter().filter(|w| w.owner == BOT).count() <= 2;
+            waits.extend(ideas[1].as_ref().filter(|_| few).map(|i| (i.1 - now) as f64 / 1000.0));
             flip_at = now + if g.current() == Some(YOU) { rng.gen_range(3000..9000) } else { Level::Tutor.flip_delay(&mut rng) };
         }
         let flip = if g.phase == Phase::Flipping { flip_at } else { g.deadline };
@@ -107,11 +99,7 @@ fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, seed: u64) -> Lap {
             }
         };
         changed = !events.is_empty();
-        idle += matches!(events.first(), Some(Event::Flip { .. })) as u16;
         if let Some(Event::Claim(c)) = events.first() {
-            if c.player == YOU {
-                idle = 0;
-            }
             if c.took.iter().any(|t| t.owner == YOU) && c.player == BOT {
                 l.robbed += 1.0;
             }
@@ -126,6 +114,7 @@ fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, seed: u64) -> Lap {
     l.easy_steal /= steps as f64;
     l.any /= steps as f64;
     (l.you, l.bot) = (g.board.score(YOU) as f64, g.board.score(BOT) as f64);
+    l.bot_secs = waits.iter().sum::<f64>() / waits.len().max(1) as f64;
     l.minutes = (now - begin) as f64 / 60_000.0;
     l
 }
@@ -143,11 +132,14 @@ fn mean(laps: &[Lap]) -> Lap {
         steals: avg(|l| l.steals),
         robbed: avg(|l| l.robbed),
         minutes: avg(|l| l.minutes),
+        bot_secs: avg(|l| l.bot_secs),
     }
 }
 
-fn play(dict: &Dictionary, tiles: &str, lesson: Lesson, laps: u64) -> Lap {
-    mean(&(0..laps).map(|seed| lap(dict, tiles, lesson, seed)).collect::<Vec<_>>())
+/// `learner` is who the player is like, only slower. `Easy` hardly ever finds a steal; `Medium` has the
+/// hang of it.
+fn play(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, laps: u64) -> Lap {
+    mean(&(0..laps).map(|seed| lap(dict, tiles, lesson, learner, seed)).collect::<Vec<_>>())
 }
 
 fn vowel(c: char) -> bool {
@@ -194,12 +186,14 @@ fn worth(l: &Lap) -> f64 {
 #[test]
 fn there_is_nearly_always_something_to_do() {
     let dict = Dictionary::embedded();
-    for (lesson, scripted) in [(Lesson::Basics, 8), (Lesson::Party, 4)] {
+    for (lesson, scripted) in [(Lesson::Basics, 15), (Lesson::Party, 4)] {
         assert!(even(lesson.tiles(), scripted), "too many vowels or consonants in a row");
-        let l = play(&dict, lesson.tiles(), lesson, 8);
+        let l = play(&dict, lesson.tiles(), lesson, Level::Easy, 8);
         assert!(l.any > 0.65 && l.easy_steal > 0.35 && l.drought < 8.0, "{lesson:?}: {l:.2?}");
-        assert!(l.steals > 4.0 && l.bot_small > 8.0 && l.bot_long < 3.0 && l.you > l.bot, "{lesson:?}: {l:.2?}");
+        assert!(l.bot_small > 5.0 && l.bot_long < 2.0 && l.bot_secs < 5.0 && l.you > 0.8 * l.bot, "{lesson:?}: {l:.2?}");
         assert!((5.0..9.0).contains(&l.minutes), "{lesson:?}: {l:.2?}");
+        let l = play(&dict, lesson.tiles(), lesson, Level::Medium, 8);
+        assert!(l.steals > 2.0 && l.you > 1.5 * l.bot, "{lesson:?}: {l:.2?}");
     }
 }
 
@@ -209,21 +203,21 @@ fn pick_the_tiles() {
     let dict = Dictionary::embedded();
     if std::env::var("NOW").is_ok() {
         for lesson in [Lesson::Basics, Lesson::Party] {
-            println!("{lesson:?} now: {:.2?}", play(&dict, lesson.tiles(), lesson, 60));
+            println!("{lesson:?} now: {:.2?}", play(&dict, lesson.tiles(), lesson, Level::Easy, 60));
         }
         return;
     }
-    for (lesson, start) in [(Lesson::Basics, "ctantewh"), (Lesson::Party, "dgol")] {
-        println!("{lesson:?} now: {:.2?}", play(&dict, lesson.tiles(), lesson, 40));
+    for (lesson, start) in [(Lesson::Basics, "ctantewhpraiste"), (Lesson::Party, "dgol")] {
+        println!("{lesson:?} now: {:.2?}", play(&dict, lesson.tiles(), lesson, Level::Easy, 40));
         let mut rng = StdRng::seed_from_u64(7);
         let all: Vec<String> = (0..120).map(|_| candidate(start, &mut rng)).collect();
         let (next, scores) = (AtomicUsize::new(0), Mutex::new(vec![]));
         std::thread::scope(|s| {
-            for _ in 0..2 {
+            for _ in 0..4 {
                 s.spawn(|| loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(t) = all.get(i) else { break };
-                    let w = worth(&play(&dict, t, lesson, 4));
+                    let w = worth(&play(&dict, t, lesson, Level::Easy, 4));
                     scores.lock().unwrap().push((w, i));
                 });
             }
@@ -233,7 +227,7 @@ fn pick_the_tiles() {
         let mut best: Vec<(f64, Lap, &String)> = scores[..12]
             .iter()
             .map(|(_, i)| {
-                let l = play(&dict, &all[*i], lesson, 24);
+                let l = play(&dict, &all[*i], lesson, Level::Easy, 24);
                 (worth(&l), l, &all[*i])
             })
             .collect();

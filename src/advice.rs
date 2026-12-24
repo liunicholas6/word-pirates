@@ -1,4 +1,4 @@
-//! Pointing things out: the Treasure Map, the Wanted Poster, and hints in a lesson.
+//! Pointing things out: the Treasure Map and the Wanted Poster.
 
 use crate::bot::{plays, Play};
 use crate::dict::{counts, fits, Counts, Dictionary, Entry};
@@ -24,26 +24,6 @@ pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<
     let best = found.iter().max_by_key(|p| (p.swing, known(p), Reverse(&p.word)))?;
     let same = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > best.swing);
     Some(same.unwrap_or(best).word.clone())
-}
-
-/// The easiest good thing to do, for a beginner: steal a word with one loose letter if that makes a
-/// word everyone knows, or else call something short.
-pub fn hint(dict: &Dictionary, sight: &Sight, player: PlayerId) -> Option<String> {
-    let found = [45, KNOWN, 30].into_iter().map(|v| plays(dict, sight, player, v, 7)).find(|p| !p.is_empty())?;
-    let kind = |p: &Play| {
-        let added = p.word.len() - p.took.iter().map(String::len).sum::<usize>();
-        // Letters taken off an opponent count double.
-        let steal = p.swing > p.word.len();
-        match (p.took.len(), added) {
-            (1, 1) if steal => 4,
-            (1, 2) if steal => 3,
-            (0, _) if p.word.len() <= 4 => 2,
-            (1, 1) => 1,
-            _ => 0,
-        }
-    };
-    let known = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
-    found.iter().max_by_key(|p| (kind(p), known(p), Reverse(&p.word))).map(|p| p.word.clone())
 }
 
 /// A word worth stealing, and the loose letters that would do it.

@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { PlayerFlag } from "./flags";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
-import { HEXES, markClass } from "./party";
+import { HEXES } from "./party";
 import type { Claim, Curse, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
@@ -14,7 +14,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
   const standings = game.standings ?? [];
   const winners = standings.filter((s) => s.rank === 1 && s.score > 0);
   const host = state.host === you;
-  const marks = new Map(game.marks.map(([id, hex]) => [id, hex]));
+  const marks = new Map(game.marks);
 
   const stolen = (c: Claim) => c.took.filter((t) => t.owner !== c.player).reduce((n, t) => n + t.word.length, 0);
   const heist = game.claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
@@ -81,7 +81,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
                     <button class={`word ${asked === w.id ? "asked" : ""}`} key={w.id} aria-expanded={asked === w.id} onClick={() => ask(w.id)}>
                       {w.tiles.map((t) => {
                         const hex = marks.get(t.id);
-                        return <TileFace key={t.id} tile={t} state={markClass(hex && true)} title={hex && HEXES[hex].name} />;
+                        return <TileFace key={t.id} tile={t} state={hex && "cursed"} title={hex && HEXES[hex].name} />;
                       })}
                     </button>
                   ))}
