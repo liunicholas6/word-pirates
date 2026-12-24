@@ -1,12 +1,14 @@
 //! Measures how bots play. Slow, so it only runs when asked:
 //! cargo test --release --test bot_lab -- --ignored --nocapture
 
+mod common;
+
+use common::on_all_cores;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
 use word_pirates::bot::{self, Level};
-use word_pirates::dict::Dictionary;
+use word_pirates::dict::{fits, Counts, Dictionary};
 use word_pirates::game::*;
-use word_pirates::party::Sight;
 
 struct Tally {
     wins: Vec<u32>,
@@ -24,64 +26,98 @@ struct Tally {
     easy_left: u32,
 }
 
-fn run(dict: &Dictionary, config: &Config, levels: &[Level], games: u64) -> Tally {
+impl Tally {
+    fn add(&mut self, o: Tally) {
+        self.wins.iter_mut().zip(o.wins).for_each(|(a, b)| *a += b);
+        self.score.iter_mut().zip(o.score).for_each(|(a, b)| *a += b);
+        self.calls.iter_mut().zip(o.calls).for_each(|(a, b)| *a += b);
+        o.lengths.into_iter().for_each(|(len, n)| *self.lengths.entry(len).or_default() += n);
+        self.pot.extend(o.pot);
+        self.steals += o.steals;
+        self.intact += o.intact;
+        self.secs += o.secs;
+        self.gap += o.gap;
+        self.easy_left += o.easy_left;
+    }
+}
+
+/// Play every setup this many times. Games of all setups share the cores.
+fn run(dict: &Dictionary, setups: &[(&Config, &[Level], u64)]) -> Vec<Tally> {
+    // Common short words. They need no planning, only loose tiles.
+    let easy: Vec<Counts> =
+        dict.entries().iter().filter(|e| e.frequency >= 48 && e.text.len() <= 4).map(|e| e.counts).collect();
+    let games: Vec<(usize, u64)> =
+        setups.iter().enumerate().flat_map(|(i, s)| (0..s.2).map(move |seed| (i, seed))).collect();
+    let played = on_all_cores(games.len(), |i| {
+        let (setup, seed) = games[i];
+        play(dict, &easy, setups[setup].0, setups[setup].1, seed)
+    });
+    let mut out: Vec<Option<Tally>> = setups.iter().map(|_| None).collect();
+    for ((setup, _), t) in games.into_iter().zip(played) {
+        match &mut out[setup] {
+            Some(sum) => sum.add(t),
+            none => *none = Some(t),
+        }
+    }
+    out.into_iter().map(|t| t.expect("at least one game each")).collect()
+}
+
+fn play(dict: &Dictionary, easy: &[Counts], config: &Config, levels: &[Level], seed: u64) -> Tally {
     let n = levels.len();
     let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
-    for seed in 0..games {
-        let mut rng = StdRng::seed_from_u64(seed);
-        let ids: Vec<PlayerId> = (0..n as u32).collect();
-        let mut g = Game::new(config.clone(), &ids, seed, 0);
-        let mut now = 0u64;
-        let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
-        let mut flip_at;
-        while g.phase != Phase::Over {
-            // Bots don't need to read about a blessing.
-            g.resume(now);
-            {
-                t.pot.push(g.board.pot.len());
-                let pot = Board { pot: g.board.pot.clone(), words: vec![] };
-                t.easy_left += !bot::plays(dict, &Sight::plain(&pot, &g.config), 0, 48, 4).is_empty() as u32;
-                for i in 0..n {
-                    let id = i as u32;
-                    if ideas[i].as_ref().map_or(true, |x| now < x.2) {
-                        let level = levels[i].with_help(g.blessings(id));
-                        ideas[i] = (g.asleep_for(id) == 0)
-                            .then(|| bot::look(dict, &g.sight(id), id, level, &mut rng))
-                            .flatten()
-                            .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
-                    }
-                }
-                flip_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].flip_delay(&mut rng));
-            }
-            let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.1, i))).min();
-            let end = flip_at.min(g.deadline);
-            match next {
-                Some((at, i)) if at <= end => {
-                    now = at;
-                    let (w, ..) = ideas[i].take().unwrap();
-                    let events = g.call(i as u32, &w, now, dict).unwrap_or_default();
-                    if let Some(Event::Claim(c)) = events.first() {
-                        g.found_treasure(i as u32);
-                        *t.lengths.entry(w.len()).or_default() += 1;
-                        t.calls[i] += 1;
-                        t.steals += !c.took.is_empty() as u32;
-                        t.intact += (!c.took.is_empty() && c.took.iter().all(|old| w.contains(&old.word))) as u32;
-                    }
-                }
-                _ => {
-                    now = end;
-                    if let Some(c) = g.current() { g.flip(c, now); } else { g.tick(now); }
+    let mut rng = StdRng::seed_from_u64(seed);
+    let ids: Vec<PlayerId> = (0..n as u32).collect();
+    let mut g = Game::new(config.clone(), &ids, seed, 0);
+    let mut now = 0u64;
+    let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
+    let mut flip_at;
+    while g.phase != Phase::Over {
+        // Bots don't need to read about a blessing.
+        g.resume(now);
+        {
+            t.pot.push(g.board.pot.len());
+            let pot = g.board.pot_counts();
+            t.easy_left += easy.iter().any(|w| fits(w, &pot)) as u32;
+            for i in 0..n {
+                let id = i as u32;
+                if ideas[i].as_ref().map_or(true, |x| now < x.2) {
+                    let level = levels[i].with_help(g.blessings(id));
+                    ideas[i] = (g.asleep_for(id) == 0)
+                        .then(|| bot::look(dict, &g.sight(id), id, level, &mut rng))
+                        .flatten()
+                        .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
                 }
             }
+            flip_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].flip_delay(&mut rng));
         }
-        let table = g.standings();
-        t.gap += table[0].score - table[table.len() - 1].score;
-        for s in table {
-            t.score[s.player as usize] += s.score;
-            t.wins[s.player as usize] += (s.rank == 1) as u32;
+        let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.1, i))).min();
+        let end = flip_at.min(g.deadline);
+        match next {
+            Some((at, i)) if at <= end => {
+                now = at;
+                let (w, ..) = ideas[i].take().unwrap();
+                let events = g.call(i as u32, &w, now, dict).unwrap_or_default();
+                if let Some(Event::Claim(c)) = events.first() {
+                    g.found_treasure(i as u32);
+                    *t.lengths.entry(w.len()).or_default() += 1;
+                    t.calls[i] += 1;
+                    t.steals += !c.took.is_empty() as u32;
+                    t.intact += (!c.took.is_empty() && c.took.iter().all(|old| w.contains(&old.word))) as u32;
+                }
+            }
+            _ => {
+                now = end;
+                if let Some(c) = g.current() { g.flip(c, now); } else { g.tick(now); }
+            }
         }
-        t.secs += now / 1000;
     }
+    let table = g.standings();
+    t.gap += table[0].score - table[table.len() - 1].score;
+    for s in table {
+        t.score[s.player as usize] += s.score;
+        t.wins[s.player as usize] += (s.rank == 1) as u32;
+    }
+    t.secs += now / 1000;
     t
 }
 
@@ -101,14 +137,17 @@ fn report(name: &str, t: &Tally, games: u64) {
 fn lab() {
     use Level::*;
     let dict = Dictionary::embedded();
-    for (name, levels, games) in [
+    let lineups = [
         ("medium x2", vec![Medium, Medium], 40),
         ("easy x2", vec![Easy, Easy], 20),
         ("medium, hard", vec![Medium, Hard], 20),
         ("easy, medium", vec![Easy, Medium], 20),
         ("easy, medium, hard", vec![Easy, Medium, Hard], 20),
-    ] {
-        report(name, &run(&dict, &Config::default(), &levels, games), games);
+    ];
+    let config = Config::default();
+    let setups: Vec<_> = lineups.iter().map(|(_, levels, games)| (&config, &levels[..], *games)).collect();
+    for ((name, _, games), t) in lineups.iter().zip(run(&dict, &setups)) {
+        report(name, &t, *games);
     }
 }
 
@@ -126,18 +165,10 @@ fn party_lab() {
     setups.push(("lots, no blessings", Config { blessings: vec![], ..lots.clone() }));
     setups.push(("blessings only", Config { hexes: vec![], ..lots.clone() }));
     setups.push(("lots", lots));
-    std::thread::scope(|s| {
-        for half in [0, 1] {
-            let (dict, lineups, setups) = (&dict, &lineups, &setups);
-            s.spawn(move || {
-                for (i, levels) in lineups.iter().enumerate() {
-                    for (_, (name, config)) in setups.iter().enumerate().filter(|(j, _)| (2 * i + j) % 2 == half) {
-                        let t = run(dict, config, levels, GAMES);
-                        let avg: Vec<_> = t.score.iter().map(|s| s / GAMES as usize).collect();
-                        println!("{levels:?} {name}: wins {:?} of {GAMES}, average letters {avg:?}, {} s a game", t.wins, t.secs / GAMES);
-                    }
-                }
-            });
-        }
-    });
+    let all: Vec<_> = lineups.iter().flat_map(|l| setups.iter().map(move |(name, config)| (l, name, config))).collect();
+    let tallies = run(&dict, &all.iter().map(|(l, _, config)| (*config, &l[..], GAMES)).collect::<Vec<_>>());
+    for ((levels, name, _), t) in all.iter().zip(tallies) {
+        let avg: Vec<_> = t.score.iter().map(|s| s / GAMES as usize).collect();
+        println!("{levels:?} {name}: wins {:?} of {GAMES}, average letters {avg:?}, {} s a game", t.wins, t.secs / GAMES);
+    }
 }

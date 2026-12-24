@@ -178,43 +178,86 @@ impl Board {
     /// the one that takes the most letters from opponents, then the one that uses fewest of the
     /// player's own, then the one that hurts the leader most.
     pub fn plan(&self, word: &str, player: PlayerId, dict: &Dictionary, rule: FormRule) -> Result<Plan, Reject> {
+        let planner = self.planner(player, dict, rule);
         let target = counts(word);
-        let pot = self.pot_counts();
-        let usable: Vec<(usize, Counts)> = self
-            .words
-            .iter()
-            .enumerate()
-            .filter(|(_, w)| w.text.len() <= word.len())
-            .map(|(i, w)| (i, counts(&w.text)))
-            .filter(|(_, c)| fits(c, &target))
-            .collect();
-        let legal: Vec<_> = usable
-            .iter()
-            .filter(|(i, _)| !dict.is_form_of(word, &self.words[*i].text, rule))
-            .copied()
-            .collect();
+        planner.plan(word, &target).ok_or_else(|| planner.why_not(word, target))
+    }
 
-        let mut search = Search::new(self, &pot, player);
-        search.run(&legal, target);
-        if let Some((_, plan)) = search.best {
-            return Ok(plan);
+    /// For planning many words on the same board.
+    pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
+        let words = self.words.iter().map(|w| counts(&w.text)).collect();
+        Planner { board: self, pot: self.pot_counts(), words, player, dict, rule }
+    }
+}
+
+/// Plans words on one board for one player. Counts the letters on the board only once.
+pub struct Planner<'a> {
+    board: &'a Board,
+    pot: Counts,
+    /// The letters of each of `Board::words`.
+    words: Vec<Counts>,
+    player: PlayerId,
+    dict: &'a Dictionary,
+    rule: FormRule,
+}
+
+impl<'a> Planner<'a> {
+    /// See `Board::plan`. `target` is the letters of `word`.
+    pub fn plan(&self, word: &str, target: &Counts) -> Option<Plan> {
+        // What the loose tiles can't cover has to come from words. Most words fail here.
+        let mut missing = [0; 26];
+        for i in 0..26 {
+            missing[i] = target[i].saturating_sub(self.pot[i]);
         }
+        let mut usable = self.usable(target);
+        if missing != [0; 26] {
+            let mut reach = [0u8; 26];
+            for (_, c) in &usable {
+                reach.iter_mut().zip(c).for_each(|(r, c)| *r = r.saturating_add(*c));
+            }
+            if !fits(&missing, &reach) {
+                return None;
+            }
+        }
+        usable.retain(|(i, _)| !self.dict.is_form_of(word, &self.board.words[*i].text, self.rule));
+        self.search(&usable, *target).best.map(|(_, plan)| plan)
+    }
 
-        // Not possible. Look again with the banned words included to explain why.
-        let rearranged = search.only_rearranged;
-        let mut search = Search::new(self, &pot, player);
-        search.run(&usable, target);
-        if let Some((_, plan)) = search.best {
-            let mut taken = plan.steals.iter().map(|&i| &self.words[i]);
-            if let Some(w) = taken.find(|w| dict.is_form_of(word, &w.text, rule)) {
-                return Err(Reject::SameRoot { word: w.text.clone() });
+    /// The words that fit inside these letters, with their positions.
+    fn usable(&self, target: &Counts) -> Vec<(usize, Counts)> {
+        self.words.iter().enumerate().filter(|(_, c)| fits_whole(c, target)).map(|(i, c)| (i, *c)).collect()
+    }
+
+    fn search(&self, usable: &[(usize, Counts)], target: Counts) -> Search<'_> {
+        let mut search = Search::new(self.board, &self.pot, self.player);
+        search.run(usable, target);
+        search
+    }
+
+    /// Why there is no plan for `word`.
+    fn why_not(&self, word: &str, target: Counts) -> Reject {
+        let usable = self.usable(&target);
+        let banned = |i: usize| self.dict.is_form_of(word, &self.board.words[i].text, self.rule);
+        let legal: Vec<_> = usable.iter().filter(|(i, _)| !banned(*i)).copied().collect();
+        let rearranged = self.search(&legal, target).only_rearranged;
+        // Look again with the banned words included.
+        let search = self.search(&usable, target);
+        if let Some((_, plan)) = &search.best {
+            if let Some(&i) = plan.steals.iter().find(|&&i| banned(i)) {
+                return Reject::SameRoot { word: self.board.words[i].text.clone() };
             }
         }
         match rearranged.or(search.only_rearranged) {
-            Some(i) => Err(Reject::OnlyRearranged { word: self.words[i].text.clone() }),
-            None => Err(Reject::MissingLetters),
+            Some(i) => Reject::OnlyRearranged { word: self.board.words[i].text.clone() },
+            None => Reject::MissingLetters,
         }
     }
+}
+
+/// Same as `fits`, but always looks at every letter, which the compiler turns into a few vector
+/// instructions. Faster when there is no telling which letter will rule a word out.
+fn fits_whole(small: &Counts, big: &Counts) -> bool {
+    small.iter().zip(big).fold(true, |ok, (s, b)| ok & (s <= b))
 }
 
 /// How good a way to make a word is. Highest wins.

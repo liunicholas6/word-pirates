@@ -3,9 +3,10 @@
 //!
 //!     cargo test --release --test lesson_lab -- --ignored --nocapture
 
+mod common;
+
+use common::on_all_cores;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 use word_pirates::bot::{self, Level};
 use word_pirates::dict::Dictionary;
 use word_pirates::game::{Config, Event, Game, Phase};
@@ -139,7 +140,14 @@ fn mean(laps: &[Lap]) -> Lap {
 /// `learner` is who the player is like, only slower. `Easy` hardly ever finds a steal; `Medium` has the
 /// hang of it.
 fn play(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, laps: u64) -> Lap {
-    mean(&(0..laps).map(|seed| lap(dict, tiles, lesson, learner, seed)).collect::<Vec<_>>())
+    play_all(dict, &[tiles], lesson, learner, laps)[0]
+}
+
+/// The same for each order of the tiles.
+fn play_all(dict: &Dictionary, orders: &[&str], lesson: Lesson, learner: Level, laps: u64) -> Vec<Lap> {
+    let n = laps as usize;
+    let all = on_all_cores(orders.len() * n, |i| lap(dict, orders[i / n], lesson, learner, (i % n) as u64));
+    all.chunks(n).map(mean).collect()
 }
 
 fn vowel(c: char) -> bool {
@@ -211,26 +219,13 @@ fn pick_the_tiles() {
         println!("{lesson:?} now: {:.2?}", play(&dict, lesson.tiles(), lesson, Level::Easy, 40));
         let mut rng = StdRng::seed_from_u64(7);
         let all: Vec<String> = (0..120).map(|_| candidate(start, &mut rng)).collect();
-        let (next, scores) = (AtomicUsize::new(0), Mutex::new(vec![]));
-        std::thread::scope(|s| {
-            for _ in 0..4 {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(t) = all.get(i) else { break };
-                    let w = worth(&play(&dict, t, lesson, Level::Easy, 4));
-                    scores.lock().unwrap().push((w, i));
-                });
-            }
-        });
-        let mut scores = scores.into_inner().unwrap();
+        let orders: Vec<&str> = all.iter().map(String::as_str).collect();
+        let mut scores: Vec<(f64, &str)> =
+            play_all(&dict, &orders, lesson, Level::Easy, 4).iter().map(worth).zip(orders.iter().copied()).collect();
         scores.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut best: Vec<(f64, Lap, &String)> = scores[..12]
-            .iter()
-            .map(|(_, i)| {
-                let l = play(&dict, &all[*i], lesson, Level::Easy, 24);
-                (worth(&l), l, &all[*i])
-            })
-            .collect();
+        let finalists: Vec<&str> = scores[..12].iter().map(|s| s.1).collect();
+        let laps = play_all(&dict, &finalists, lesson, Level::Easy, 24);
+        let mut best: Vec<(f64, Lap, &str)> = laps.into_iter().zip(finalists).map(|(l, t)| (worth(&l), l, t)).collect();
         best.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (w, l, t) in &best[..4] {
             println!("{w:.3} {t}\n      {l:.2?}");

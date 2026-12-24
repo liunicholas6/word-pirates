@@ -155,11 +155,12 @@ pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8,
         all[(t.letter as u8 - b'a') as usize] += 1;
     }
     let min = sight.min_len as usize;
+    let planner = board.planner(player, dict, sight.forms);
     dict.entries()
         .iter()
         .filter(|e| e.frequency >= vocabulary && (min..=longest).contains(&e.text.len()) && fits(&e.counts, &all))
         .filter_map(|e| {
-            let plan = board.plan(&e.text, player, dict, sight.forms).ok()?;
+            let plan = planner.plan(&e.text, &e.counts)?;
             Some(Play {
                 word: e.text.to_string(),
                 swing: e.text.len() - plan.letters_from_self + plan.letters_from_opponents,
