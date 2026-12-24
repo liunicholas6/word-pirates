@@ -1,0 +1,96 @@
+// One picture per curse and blessing, plus the few that buttons need. Each is drawn in two flat
+// colours on a tile, so it can still be told apart at 26 pixels.
+import type { ComponentChildren } from "preact";
+import type { Hex } from "./protocol";
+
+interface Paint {
+  /** The colour of the picture. */
+  ink: string;
+  /** The tile behind it, for details cut out of the picture. */
+  tile: string;
+}
+
+const line = (color: string, width = 2) =>
+  ({ fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }) as const;
+
+const PICTURES: Record<Hex, (p: Paint) => ComponentChildren> = {
+  // An iron weight
+  ballast: ({ ink }) => [
+    <circle cx="12" cy="6.2" r="2.7" {...line(ink, 2.2)} />,
+    <path d="M7.6 9.4h8.8L20 20H4Z" fill={ink} {...{ stroke: ink, "stroke-width": 1, "stroke-linejoin": "round" }} />,
+  ],
+  // A cloud sinking into bands of mist
+  fog: ({ ink }) => [
+    <path d="M7 12.4a3.6 3.6 0 0 1-.2-7.2 5.2 5.2 0 0 1 9.7.6 3.4 3.4 0 0 1 .6 6.6Z" fill={ink} />,
+    <path d="M3.6 15.8h11M17.8 15.8h2.6M5 19.4h2.4M10.6 19.4h9" {...line(ink, 2.2)} />,
+  ],
+  rum: ({ ink, tile }) => [
+    <path d="M9.5 2.8h5v5.4c0 1.5 2.7 2 2.7 4.6v6.6c0 1-.8 1.8-1.8 1.8H8.6c-1 0-1.8-.8-1.8-1.8v-6.6c0-2.6 2.7-3.1 2.7-4.6Z" fill={ink} />,
+    <path d="M9.4 5.5h5.2" {...line(tile, 1.3)} />,
+    <path d="m9.9 13 4.2 4.8M14.1 13l-4.2 4.8" {...line(tile, 1.9)} />,
+  ],
+  // Three brass tubes, wide end up
+  spyglass: ({ ink }) => (
+    <g transform="rotate(-38 12 12)" fill={ink}>
+      <rect x="1" y="9.9" width="5.8" height="4.2" rx=".8" />
+      <rect x="7.8" y="8.7" width="6" height="6.6" rx=".8" />
+      <rect x="14.8" y="7.2" width="7.8" height="9.6" rx="1.2" />
+    </g>
+  ),
+  // A face on a sheet of paper, nailed up
+  wanted_poster: ({ ink, tile }) => [
+    <path d="M4.6 3.2h14.8v18.2l-2.6-1.4-2.4 1.4-2.4-1.4-2.4 1.4-2.4-1.4-2.6 1.4Z" fill={ink} {...{ stroke: ink, "stroke-width": 1, "stroke-linejoin": "round" }} />,
+    <circle cx="12" cy="9.6" r="3" fill={tile} />,
+    <path d="M7 16.4c.5-3 2.500-3.600 5-3.600s4.500.600 5 3.600Z" fill={tile} />,
+    <path d="M7.300 5.600h.01M16.700 5.600h.01" {...line(tile, 1.8)} />,
+  ],
+  // A folded map with a path to the X
+  treasure_map: ({ ink, tile }) => [
+    <path d="m3 5.500 6-2 6 2 6-2v15l-6 2-6-2-6 2Z" fill={ink} {...{ stroke: ink, "stroke-width": 1, "stroke-linejoin": "round" }} />,
+    <path d="M5.600 16.400c.6-3.400 3.200-1.600 4.600-3.400" {...line(tile, 1.8)} stroke-dasharray="2 2.700" />,
+    <path d="m13.200 7.600 4.600 4.600M17.800 7.600l-4.600 4.600" {...line(tile, 2.2)} />,
+  ],
+};
+
+const CURSE = { ink: "#ff4b3e", tile: "#0d0d0d", edge: "#7d1610" };
+const BLESSING = { ink: "#17409c", tile: "#ffc72c", edge: "#c08a00" };
+
+export function HexIcon({ hex, blessing }: { hex: Hex; blessing?: boolean }) {
+  const paint = blessing ? BLESSING : CURSE;
+  return (
+    <svg class="icon" viewBox="-2 -2 28 29.5" aria-hidden="true">
+      <rect x="-2" y="-2" width="28" height="29.5" rx="4.5" fill={paint.edge} />
+      <rect x="-2" y="-2" width="28" height="28" rx="4.5" fill={paint.tile} />
+      {PICTURES[hex](paint)}
+    </svg>
+  );
+}
+
+/** A tile that's half cursed and half blessed. */
+export const HexesIcon = () => (
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+    <rect width="24" height="24" rx="4" fill={BLESSING.tile} />
+    <path d="M4 0h20L0 24V4a4 4 0 0 1 4-4Z" fill={CURSE.tile} />
+    <path d="m4.5 4.5 6 6M10.5 4.5l-6 6" {...line(CURSE.ink, 2.6)} />
+    <path d="M16.8 12.4v8.2M12.7 16.5h8.2" {...line(BLESSING.ink, 2.6)} />
+  </svg>
+);
+
+export const LogIcon = () => (
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 6h.01M9 6h11M4 12h.01M9 12h11M4 18h.01M9 18h7" {...line("currentColor", 2.6)} />
+  </svg>
+);
+
+export const HintIcon = () => (
+  <svg class="icon" viewBox="0 0 24 24" aria-label="Hint">
+    <path d="M9.2 17.2h5.600M10 20.600h4" {...line("currentColor", 2.2)} />
+    <path d="M9.200 14.400c-2-1.300-3.200-3.200-3.200-5.400a6 6 0 0 1 12 0c0 2.200-1.200 4.100-3.200 5.400Z" {...line("currentColor", 2.2)} />
+  </svg>
+);
+
+export const ShuffleIcon = () => (
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3 7h3.5c5 0 5.5 10 10.5 10h3.5M3 17h3.5c1.7 0 2.9-1.1 3.8-2.6M13.7 9.6C14.5 8.1 15.5 7 17 7h3.5M17.5 3.7 20.8 7l-3.3 3.3M17.5 13.7l3.3 3.3-3.3 3.3" {...line("currentColor", 2.2)} />
+  </svg>
+);

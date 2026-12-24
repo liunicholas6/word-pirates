@@ -1,0 +1,211 @@
+# Hand-checked corrections to the word-form data.
+#
+#   unrelated  BASE  WORDS...   these look like forms of BASE but are really different words
+#   related    BASE  WORDS...   these are forms of BASE and the sources missed it
+#
+# A correction on a base word carries over to its inflections: "unrelated cover recover"
+# also frees COVERS -> RECOVERS. After editing, rerun build_word_forms.py.
+
+# --- coincidences
+unrelated apple apply
+unrelated arch archer
+unrelated ass assess assessed assessing asses
+unrelated audit audition
+unrelated badge badger
+unrelated ban banner
+unrelated bar barrier
+unrelated bear berth birth
+unrelated bet better
+unrelated bit bitter
+unrelated bite bitter
+unrelated bottle butler
+unrelated brace embrace
+unrelated broke broker
+unrelated brook broker
+unrelated brow browse browses browsing
+unrelated bud buddy
+unrelated bull bullet bully
+unrelated bullet bulletin
+unrelated butch butcher
+unrelated butt butter
+unrelated cock cocky chicken
+unrelated con cunning
+unrelated coop cooper
+unrelated cop copper
+unrelated corn corner
+unrelated count county countess
+unrelated cum come outcome
+unrelated custom customer
+unrelated deal ordeal
+unrelated deed indeed
+unrelated disciple discipline
+unrelated diva divine
+unrelated doe done
+unrelated dorm dormant
+unrelated ease disease
+unrelated eve even evening
+unrelated even evening evenings
+unrelated factory factor
+unrelated factor factory
+unrelated fee feed feeding
+unrelated feud feudal
+unrelated fine refine
+unrelated flat flatter flattering
+unrelated fleet fleeting
+unrelated flow flower
+unrelated foot footage
+unrelated fore former foremost
+unrelated form former inform informed
+unrelated forth further
+unrelated found foundry
+unrelated half behalf
+unrelated hand handsome
+unrelated have behave
+unrelated heath heather
+unrelated hero heroin
+unrelated hold behold
+unrelated horn horny
+unrelated hospital hospitality
+unrelated hub hubby
+unrelated idea ideal
+unrelated inn inning innings
+unrelated intern internal
+unrelated iron irony
+unrelated kin king
+unrelated kit kitty
+unrelated late alate elate relate
+unrelated lay lazy relay
+unrelated lease release
+unrelated let letter
+unrelated line linen
+unrelated lit liter litter
+unrelated lite liter
+unrelated live liver
+unrelated long belong
+unrelated low below
+unrelated mamma mammal
+unrelated mast master
+unrelated mate mater
+unrelated mat matter
+unrelated men manned
+unrelated moon month
+unrelated most almost
+unrelated mum mummy
+unrelated muse music
+unrelated numb number
+unrelated off offer
+unrelated one alone
+unrelated opera operate
+unrelated organ organic organism organize
+unrelated pair repair
+unrelated particle particular
+unrelated paste pastry
+unrelated pee peer
+unrelated pend depend
+unrelated pink pinky
+unrelated portion proportion
+unrelated pot potty
+unrelated rage outrage
+unrelated ratio rational
+unrelated ready already
+unrelated regime regimen
+unrelated rub rubber
+unrelated seminar seminary
+unrelated show shower
+unrelated sore sorry
+unrelated sort resort
+unrelated source resource
+unrelated spite despite
+unrelated state prostate
+unrelated station stationary stationery
+unrelated steal stealth
+unrelated sue suit
+unrelated sum summer
+unrelated tape taper
+unrelated tend tender
+unrelated term terminal terminate
+unrelated tide tidy
+unrelated tie tier
+unrelated tow tower
+unrelated tract tractor
+unrelated trance entrance
+unrelated tray betray
+unrelated twain between
+unrelated viola violin
+unrelated wage wager
+unrelated ward warden
+unrelated ware beware wary
+unrelated wee weed
+unrelated whole health holy
+
+# --- same root long ago, but nobody would call them forms of one word today
+unrelated arm army armor armour
+unrelated bound boundary
+unrelated city citizen
+unrelated commit committee
+unrelated content continent
+unrelated contain continent
+unrelated cook cookie
+unrelated cover discover recover
+unrelated fit outfit
+unrelated hard hardy
+unrelated import important
+unrelated maid maiden
+unrelated mark remark
+unrelated member remember
+unrelated mission submission transmission
+unrelated move remove movie
+unrelated over overly
+unrelated part counterpart
+unrelated port report
+unrelated porter report reporter
+unrelated present represent
+unrelated press impress express
+unrelated set upset
+unrelated side beside besides
+unrelated sign resign significant significants significance significances
+unrelated resign signature
+unrelated stand standard understand outstanding
+unrelated take mistake
+unrelated treat retreat
+unrelated turn return
+unrelated vacant vacation vacations vacationed vacationing
+unrelated view review
+unrelated ward forward
+unrelated way always
+unrelated wit witness
+unrelated age postage
+unrelated card discard
+unrelated cate cater
+unrelated coil recoil
+unrelated commend recommend
+unrelated corona coronary
+unrelated fend fender
+unrelated fuse refuse
+unrelated gut gutter
+unrelated hind behind
+unrelated hove hover
+unrelated jag jagger
+unrelated line lineage
+unrelated liver livery
+unrelated lug luggage
+unrelated mediate immediate
+unrelated mine undermine
+unrelated mission remission
+unrelated mist mister
+unrelated nan nanny
+unrelated pal palsy
+unrelated petition repetition
+unrelated pomp pompous
+unrelated port portage
+unrelated quake quaker
+unrelated ramp rampage rampant
+unrelated search research
+unrelated semblance resemblance
+unrelated sew sewage sewages
+unrelated sim simmer
+unrelated stead instead
+unrelated sup supper
+unrelated text pretext
+unrelated void devoid
+unrelated vouch voucher
