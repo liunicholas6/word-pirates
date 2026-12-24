@@ -48,15 +48,8 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
         reach.iter_mut().zip(&have).zip(now).for_each(|((r, h), n)| *r = (*r).max(h + n));
     }
 
-    let mut options: Vec<_> = dict
-        .entries()
-        .iter()
-        .filter(|e| e.text.len() > old.len() && fits(&have, &e.counts) && fits(&e.counts, &reach))
-        .collect();
-    options.sort_by_key(|e| std::cmp::Reverse(e.frequency));
-
     let mut out: Vec<Steal> = vec![];
-    for e in options {
+    for e in dict.commonest_between(&have, &reach, old.len() + 1..=usize::MAX, 0) {
         if dict.is_form_of(&e.text, old, rule) || out.iter().any(|o| related(dict, &o.word, &e.text, rule)) {
             continue;
         }

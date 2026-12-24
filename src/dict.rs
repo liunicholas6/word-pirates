@@ -3,6 +3,7 @@
 //! `data/words.tsv` is built ahead of time by `tools/build_word_forms.py`.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
 /// How many of each letter A to Z.
@@ -24,6 +25,21 @@ pub fn letters(c: &Counts) -> impl Iterator<Item = char> + '_ {
 /// True when every letter of `small` is available in `big`.
 pub fn fits(small: &Counts, big: &Counts) -> bool {
     small.iter().zip(big).all(|(s, b)| s <= b)
+}
+
+/// A word's letter counts and then its length, padded so that the compiler can compare them all at once.
+type Row = [u8; 32];
+
+fn row(c: &Counts, len: usize) -> Row {
+    let mut row = [0; 32];
+    row[..26].copy_from_slice(c);
+    row[26] = len.min(255) as u8;
+    row
+}
+
+/// `fits`, without stopping early.
+fn row_fits(small: &Row, big: &Row) -> bool {
+    small.iter().zip(big).fold(true, |ok, (s, b)| ok & (s <= b))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -49,6 +65,16 @@ pub struct Dictionary {
     index: HashMap<Box<str>, u32>,
     /// Well-known words by their letters with any one taken out. Filled in when first needed.
     one_more: OnceLock<HashMap<Counts, Vec<u32>>>,
+    /// Filled in when first needed.
+    by_frequency: OnceLock<ByFrequency>,
+}
+
+/// Every word, most common first, then in the order of the list. Laid out so that a search can rule
+/// out most words without touching their entries.
+struct ByFrequency {
+    rows: Vec<Row>,
+    /// Positions in `Dictionary::entries`.
+    entries: Vec<u32>,
 }
 
 /// Words at least this common are well known (see `Entry::frequency`).
@@ -90,7 +116,7 @@ impl Dictionary {
 
     fn from_entries(entries: Vec<Entry>) -> Self {
         let index = entries.iter().enumerate().map(|(i, e)| (e.text.clone(), i as u32)).collect();
-        Self { entries, index, one_more: OnceLock::new() }
+        Self { entries, index, one_more: OnceLock::new(), by_frequency: OnceLock::new() }
     }
 
     /// Swap in another word list (one word per line), keeping what we know about shared words.
@@ -140,6 +166,44 @@ impl Dictionary {
         by_letters.get(&counts(word)).into_iter().flatten().map(|&i| &self.entries[i as usize])
     }
 
+    /// Words of these lengths and at least this common that contain all of `least` and nothing beyond
+    /// `most`, in the order of the list.
+    pub fn between(&self, least: &Counts, most: &Counts, len: RangeInclusive<usize>, frequency: u8) -> impl Iterator<Item = &Entry> {
+        // Often there are thousands, and ticking them off is quicker than sorting.
+        let mut found = vec![0u64; self.entries.len().div_ceil(64)];
+        for (i, ok) in self.positions(least, most, len, frequency) {
+            found[i as usize / 64] |= (ok as u64) << (i % 64);
+        }
+        found.into_iter().zip(self.entries.chunks(64)).flat_map(|(mut bits, entries)| {
+            std::iter::from_fn(move || {
+                let next = (bits != 0).then(|| &entries[bits.trailing_zeros() as usize]);
+                bits &= bits.wrapping_sub(1);
+                next
+            })
+        })
+    }
+
+    /// The same words, most common first. Equally common ones are in the order of the list.
+    pub fn commonest_between(&self, least: &Counts, most: &Counts, len: RangeInclusive<usize>, frequency: u8) -> impl Iterator<Item = &Entry> {
+        self.positions(least, most, len, frequency).filter(|x| x.1).map(|(i, _)| &self.entries[i as usize])
+    }
+
+    fn positions(&self, least: &Counts, most: &Counts, len: RangeInclusive<usize>, frequency: u8) -> impl Iterator<Item = (u32, bool)> + '_ {
+        let all = self.by_frequency.get_or_init(|| {
+            let mut entries: Vec<u32> = (0..self.entries.len() as u32).collect();
+            entries.sort_by_key(|&i| std::cmp::Reverse(self.entries[i as usize].frequency));
+            let sorted = || entries.iter().map(|&i| &self.entries[i as usize]);
+            ByFrequency {
+                rows: sorted().map(|e| row(&e.counts, e.text.len())).collect(),
+                entries,
+            }
+        });
+        let common = all.entries.partition_point(|&i| self.entries[i as usize].frequency >= frequency);
+        let (least, most) = (row(least, *len.start()), row(most, *len.end()));
+        let rows = all.rows[..common].iter().zip(&all.entries);
+        rows.map(move |(r, &i)| (i, row_fits(&least, r) & row_fits(r, &most)))
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -160,5 +224,34 @@ impl Dictionary {
         }
         let unknown = e.inflections.is_empty() && e.relatives.is_empty() && e.frequency == 0;
         unknown && new.strip_prefix(old).is_some_and(|end| ENDINGS.contains(&end))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn searches_agree_with_going_through_the_whole_list() {
+        let dict = Dictionary::embedded();
+        for (least, most) in [
+            ("", "aeinrstl"),
+            ("", "aaabbbcccdddeeefffggghhhiiilllmmmnnnooopppqrrrssssttttuuuvwxyz"),
+            ("care", "aaccdeeerrssstt"),
+            ("sees", "aaeeeeeinnssssst"),
+            ("banana", "aaaabbdnnnnsss"),
+            ("zzz", "zzz"),
+        ] {
+            let (least, most) = (counts(least), counts(most));
+            for frequency in [0, 1, 28, 45, 90] {
+                let ok = |e: &&Entry| (4..=9).contains(&e.text.len()) && e.frequency >= frequency && fits(&least, &e.counts) && fits(&e.counts, &most);
+                let mut slow: Vec<&str> = dict.entries().iter().filter(ok).map(|e| &*e.text).collect();
+                let fast: Vec<&str> = dict.between(&least, &most, 4..=9, frequency).map(|e| &*e.text).collect();
+                assert_eq!(fast, slow);
+                slow.sort_by_key(|w| std::cmp::Reverse(dict.get(w).unwrap().frequency));
+                let fast: Vec<&str> = dict.commonest_between(&least, &most, 4..=9, frequency).map(|e| &*e.text).collect();
+                assert_eq!(fast, slow);
+            }
+        }
     }
 }

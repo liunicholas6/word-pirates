@@ -15,7 +15,7 @@
 //! time has no memory (it is exponential), so looking again neither helps nor hurts, and bots of
 //! the same level have equal chances however often the board changes.
 
-use crate::dict::{fits, Dictionary};
+use crate::dict::Dictionary;
 use crate::game::{Board, Config, PlayerId};
 use crate::party::{Blessing, Sight};
 use rand::distributions::{Distribution, WeightedIndex};
@@ -156,9 +156,7 @@ pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8,
     }
     let min = sight.min_len as usize;
     let planner = board.planner(player, dict, sight.forms);
-    dict.entries()
-        .iter()
-        .filter(|e| e.frequency >= vocabulary && (min..=longest).contains(&e.text.len()) && fits(&e.counts, &all))
+    dict.between(&[0; 26], &all, min..=longest, vocabulary)
         .filter_map(|e| {
             let plan = planner.plan(&e.text, &e.counts)?;
             Some(Play {

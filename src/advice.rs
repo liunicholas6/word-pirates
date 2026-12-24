@@ -1,7 +1,7 @@
 //! Pointing things out: the Treasure Map and the Wanted Poster.
 
 use crate::bot::{plays, Play};
-use crate::dict::{counts, fits, Counts, Dictionary, Entry};
+use crate::dict::{counts, fits, Counts, Dictionary};
 use crate::game::{PlayerId, WordId};
 use crate::party::{subtract, Sight};
 use std::cmp::Reverse;
@@ -53,8 +53,6 @@ impl Poster {
 /// already up stays for as long as it's true, unless another one could be used right away.
 pub fn wanted(dict: &Dictionary, sight: &Sight, to_come: &Counts, player: PlayerId, up: &[Poster]) -> Vec<Poster> {
     let pot = sight.board.pot_counts();
-    let common: Vec<&Entry> =
-        dict.entries().iter().filter(|e| e.frequency >= KNOWN && e.text.len() >= sight.min_len as usize).collect();
     let mut found: Vec<_> = sight
         .board
         .words
@@ -62,11 +60,12 @@ pub fn wanted(dict: &Dictionary, sight: &Sight, to_come: &Counts, player: Player
         .filter(|w| w.owner != player)
         .filter_map(|w| {
             let have = counts(&w.text);
-            let options: Vec<(Poster, u8)> = common
-                .iter()
-                .filter(|e| (1..=2).contains(&e.text.len().wrapping_sub(w.text.len())) && fits(&have, &e.counts))
+            let reach: Counts = std::array::from_fn(|i| have[i] + pot[i] + to_come[i]);
+            let len = (w.text.len() + 1).max(sight.min_len as usize)..=w.text.len() + 2;
+            let options: Vec<(Poster, u8)> = dict
+                .between(&have, &reach, len, KNOWN)
                 .map(|e| (e, Poster { word: w.id, letters: subtract(&e.counts, &have) }))
-                .filter(|(e, p)| p.possible(&pot, to_come) && !dict.is_form_of(&e.text, &w.text, sight.forms))
+                .filter(|(e, _)| !dict.is_form_of(&e.text, &w.text, sight.forms))
                 .map(|(e, p)| (p, e.frequency))
                 .collect();
             let easy = options.iter().any(|(p, _)| p.size() == 1);
