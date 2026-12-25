@@ -124,8 +124,8 @@ export const Rules = () => (
   <section class="rules">
     <h2>How to play</h2>
     <p>
-      Take turns flipping tiles into the middle. The moment you see a word, call it, whether or not it's your turn. It's
-      yours, and you flip next.
+      Take turns fishing tiles into the middle. The moment you see a word, call it, whether or not it's your turn. It's
+      yours, and you fish next.
     </p>
     <p>
       Steal any word by using all of its letters and adding at least one more from the middle:

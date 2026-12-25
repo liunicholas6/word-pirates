@@ -56,7 +56,7 @@ function clack(at: number, volume: number, pitch = 1800) {
 }
 
 const sounds = {
-  flip: () => clack(0, 0.7),
+  fish: () => clack(0, 0.7),
   claim: () => [0, 1, 2].forEach((i) => clack(i * 0.05, 0.6, 1500 + 400 * i)),
   /** I took someone's word. */
   steal: () => [392, 523, 784].forEach((f, i) => tone(f, i * 0.07, 0.22, 0.12)),

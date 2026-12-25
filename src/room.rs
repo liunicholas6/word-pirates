@@ -21,8 +21,8 @@ use tokio::time::Instant;
 
 pub const MAX_PLAYERS: usize = 8;
 const MAX_ROOMS: usize = 200;
-/// A disconnected player's turn is flipped for them after this long.
-const ABSENT_FLIP_MS: u64 = 2000;
+/// A disconnected player's turn is fished for them after this long.
+const ABSENT_FISH_MS: u64 = 2000;
 /// The host has this long to come back before someone else takes over.
 const HOST_GRACE_MS: u64 = 20_000;
 /// A room with nobody connected closes after this long.
@@ -131,7 +131,7 @@ struct Player {
 struct Bot {
     level: Level,
     idea: Option<Plan>,
-    flip_at: u64,
+    fish_at: u64,
 }
 
 /// A word a bot has in mind. It hasn't noticed it yet until `spotted_at`.
@@ -257,7 +257,7 @@ impl Room {
         let name = self.unique_name(name);
         let id = self.fresh_id() as PlayerId;
         let token = new_token();
-        let bot = bot.map(|level| Bot { level, idea: None, flip_at: NEVER });
+        let bot = bot.map(|level| Bot { level, idea: None, fish_at: NEVER });
         self.players.push(Player { id, name, token, flag, conn: None, bot, left: false, wins: 0 });
         if let Some(g) = self.game.as_mut().filter(|g| g.phase != Phase::Over) {
             g.add_player(id);
@@ -335,7 +335,7 @@ impl Room {
         }
         self.events.push(RoomEvent::People { kind: PeopleKind::Left, player: id });
         self.dirty = true;
-        self.schedule_bot_flip();
+        self.schedule_bot_fish();
         self.check_presence();
         if self.host == id {
             self.pass_host();
@@ -409,14 +409,14 @@ impl Room {
             ClientMsg::Next => self.read(),
             ClientMsg::Learn { lesson, .. } if self.coach.is_some() && !playing => self.learn(lesson, id),
             // First things first.
-            ClientMsg::Flip if step.is_some_and(|s| !matches!(s, Some(Step::Flip(_)))) => {}
+            ClientMsg::Fish if step.is_some_and(|s| !matches!(s, Some(Step::Fish(_)))) => {}
             ClientMsg::Claim { word } if step.is_some_and(|s| !matches!(s, Some(Step::Call(..)))) => {
                 self.refuse(id, &word, Reject::Paused, false);
             }
             ClientMsg::Config { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::ToLobby
                 if self.coach.is_some() => {}
-            ClientMsg::Flip => {
-                if let Some(events) = self.game.as_mut().and_then(|g| g.flip(id, now)) {
+            ClientMsg::Fish => {
+                if let Some(events) = self.game.as_mut().and_then(|g| g.fish(id, now)) {
                     self.game_events(events);
                 }
             }
@@ -534,7 +534,7 @@ impl Room {
             g.restart_clock(now);
         }
         for b in self.players.iter_mut().filter_map(|p| p.bot.as_mut()) {
-            (b.idea, b.flip_at) = (None, NEVER);
+            (b.idea, b.fish_at) = (None, NEVER);
         }
         self.board_changed();
     }
@@ -545,12 +545,12 @@ impl Room {
         let (Some(coach), Some(game)) = (&mut self.coach, &mut self.game) else { return };
         let bot = coach.bot;
         let bots_move = match coach.step() {
-            Some(Step::Flip(n)) if game.drawn >= n => {
+            Some(Step::Fish(n)) if game.drawn >= n => {
                 coach.advance();
                 self.dirty = true;
                 return self.follow_script();
             }
-            Some(Step::Flip(_)) => game.current() == Some(bot),
+            Some(Step::Fish(_)) => game.current() == Some(bot),
             Some(Step::Rob(_)) => true,
             _ => false,
         };
@@ -566,7 +566,7 @@ impl Room {
                         let _ = self.claim(bot, word);
                     }
                     _ => {
-                        let events = game.flip(bot, now).unwrap_or_default();
+                        let events = game.fish(bot, now).unwrap_or_default();
                         self.game_events(events);
                     }
                 }
@@ -640,14 +640,14 @@ impl Room {
 
     /// Tiles moved. Take the words that were waiting for the tile that just came up, or drop those
     /// that somebody's word has made impossible.
-    fn check_queue(&mut self, flipped: bool, taken_by: Option<PlayerId>) {
+    fn check_queue(&mut self, fished: bool, taken_by: Option<PlayerId>) {
         let now = self.now();
         let Some(game) = &mut self.game else { return };
         let mut off = vec![];
         if let Some(by) = taken_by {
             off = game.recheck_queue(by, &self.dict);
         }
-        if flipped {
+        if fished {
             for (id, word) in game.queue_due() {
                 let Some(game) = &mut self.game else { return };
                 match game.take(id, &word, now, &self.dict) {
@@ -705,7 +705,7 @@ impl Room {
             self.ready.clear();
             self.shift_bots(pause as i64);
         }
-        let flipped = events.iter().any(|e| matches!(e, Event::Flip { .. }));
+        let fished = events.iter().any(|e| matches!(e, Event::Fish { .. }));
         let taken_by = events.iter().find_map(|e| match e {
             Event::Claim(c) => Some(c.player),
             _ => None,
@@ -719,7 +719,7 @@ impl Room {
                 game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.player).collect();
             self.players.iter_mut().filter(|p| winners.contains(&p.id)).for_each(|p| p.wins += 1);
         }
-        self.check_queue(flipped, taken_by);
+        self.check_queue(fished, taken_by);
         self.board_changed();
     }
 
@@ -728,7 +728,7 @@ impl Room {
         let now = self.now();
         self.version += 1;
         self.dirty = true;
-        self.schedule_bot_flip();
+        self.schedule_bot_fish();
         let Some(game) = &self.game else { return };
         let playing = game.phase != Phase::Over;
         let holding = self.holding();
@@ -794,8 +794,8 @@ impl Room {
     /// The clock moved under the bots' plans.
     fn shift_bots(&mut self, ms: i64) {
         for b in self.players.iter_mut().filter_map(|p| p.bot.as_mut()) {
-            if b.flip_at != NEVER {
-                b.flip_at = b.flip_at.saturating_add_signed(ms);
+            if b.fish_at != NEVER {
+                b.fish_at = b.fish_at.saturating_add_signed(ms);
             }
             if let Some(i) = &mut b.idea {
                 i.spotted_at = i.spotted_at.saturating_add_signed(ms);
@@ -804,15 +804,15 @@ impl Room {
         }
     }
 
-    fn schedule_bot_flip(&mut self) {
+    fn schedule_bot_fish(&mut self) {
         let now = self.clock();
         let current = self.game.as_ref().and_then(Game::current);
         for p in &mut self.players {
             if let Some(b) = &mut p.bot {
                 if Some(p.id) != current {
-                    b.flip_at = NEVER;
-                } else if b.flip_at == NEVER {
-                    b.flip_at = now + b.level.flip_delay(&mut self.rng);
+                    b.fish_at = NEVER;
+                } else if b.fish_at == NEVER {
+                    b.fish_at = now + b.level.fish_delay(&mut self.rng);
                 }
             }
         }
@@ -834,7 +834,7 @@ impl Room {
         if let Some(g) = self.game.as_ref().filter(|g| g.phase != Phase::Over) {
             wake = wake.min(self.turn_deadline(g));
             for b in self.players.iter().filter(|p| !p.left).filter_map(|p| p.bot.as_ref()) {
-                wake = wake.min(b.flip_at).min(b.idea.as_ref().map_or(NEVER, |i| i.call_at));
+                wake = wake.min(b.fish_at).min(b.idea.as_ref().map_or(NEVER, |i| i.call_at));
             }
         }
         wake
@@ -842,9 +842,9 @@ impl Room {
 
     fn turn_deadline(&self, g: &Game) -> u64 {
         let absent = g.current().is_some_and(|c| self.players.iter().any(|p| p.id == c && !p.online()));
-        let turn = g.config.flip_secs as u64 * 1000;
+        let turn = g.config.fish_secs as u64 * 1000;
         if absent {
-            g.deadline - turn + ABSENT_FLIP_MS.min(turn)
+            g.deadline - turn + ABSENT_FISH_MS.min(turn)
         } else {
             g.deadline
         }
@@ -872,11 +872,11 @@ impl Room {
             .filter_map(|p| {
                 let b = p.bot.as_mut()?;
                 let word = b.idea.take_if(|i| i.call_at <= now).map(|i| i.word);
-                let flip = b.flip_at <= now;
-                (word.is_some() || flip).then_some((p.id, word, flip))
+                let fish = b.fish_at <= now;
+                (word.is_some() || fish).then_some((p.id, word, fish))
             })
             .collect();
-        for (id, word, flip) in due {
+        for (id, word, fish) in due {
             if let Some(word) = word {
                 match self.claim(id, &word) {
                     Ok(()) => continue,
@@ -884,11 +884,11 @@ impl Room {
                     Err(_) => self.board_changed(),
                 }
             }
-            if flip {
-                self.player(id).unwrap().bot.as_mut().unwrap().flip_at = NEVER;
-                match self.game.as_mut().and_then(|g| g.flip(id, now)) {
+            if fish {
+                self.player(id).unwrap().bot.as_mut().unwrap().fish_at = NEVER;
+                match self.game.as_mut().and_then(|g| g.fish(id, now)) {
                     Some(events) => self.game_events(events),
-                    None => self.schedule_bot_flip(),
+                    None => self.schedule_bot_fish(),
                 }
             }
         }
@@ -940,7 +940,7 @@ impl Room {
         let down = self.game.as_ref().zip(viewer).map_or(vec![], |(g, v)| g.face_down(v));
         let game = self.game.as_ref().map(|g| {
             let over = g.phase == Phase::Over;
-            let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.flip_secs };
+            let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.fish_secs };
             let mark = |t: &Tile| Some((t.id, *g.party.as_ref()?.curses.tiles.get(&t.id)?));
             let known = g.board.words.iter().filter(|w| over || Some(w.owner) == viewer).flat_map(|w| &w.tiles);
             let loose = g.board.pot.iter().filter(|_| over);
@@ -1047,8 +1047,8 @@ impl Room {
                 let bots_turn = self.game.as_ref().and_then(Game::current) == Some(c.bot);
                 let (kind, id, word) = match step {
                     Step::Card(id) => (StepKind::Card, id, None),
-                    Step::Flip(_) if !bots_turn => (StepKind::Flip, "flip", None),
-                    Step::Flip(_) | Step::Rob(_) => (StepKind::Watch, "watch", None),
+                    Step::Fish(_) if !bots_turn => (StepKind::Fish, "fish", None),
+                    Step::Fish(_) | Step::Rob(_) => (StepKind::Watch, "watch", None),
                     Step::Call(id, word) => (StepKind::Call, id, Some(word)),
                 };
                 Some(StepView { kind, id, curse: None, tool: None, word })
@@ -1139,7 +1139,7 @@ fn masked(e: &Event, g: &Game, fog: &[WordId], down: &[u16]) -> Event {
     let mut e = e.clone();
     match &mut e {
         Event::Claim(Claim { word, .. }) => hide(word, g, fog),
-        Event::Flip { tile, .. } if down.contains(&tile.id) => tile.letter = '?',
+        Event::Fish { tile, .. } if down.contains(&tile.id) => tile.letter = '?',
         _ => {}
     }
     e
@@ -1255,8 +1255,8 @@ mod tests {
         }
         let award = |room: &Room| serde_json::to_value(room.state(Some(bob)).game.unwrap().award).unwrap();
         assert_eq!(award(&room)["ms_left"], 10_000);
-        let flip_at = room.players[2].bot.as_ref().unwrap().flip_at;
-        assert!(flip_at == NEVER || flip_at > room.now() + 10_000, "bots wait too");
+        let fish_at = room.players[2].bot.as_ref().unwrap().fish_at;
+        assert!(fish_at == NEVER || fish_at > room.now() + 10_000, "bots wait too");
         tokio::time::sleep(Duration::from_secs(4)).await;
         room.ready(ann);
         room.ready(ann);
@@ -1265,13 +1265,13 @@ mod tests {
         assert!(award(&room).is_null());
         let g = room.game.as_ref().unwrap();
         assert_eq!(g.deadline, room.now() + 10_000);
-        let after = room.players[2].bot.as_ref().unwrap().flip_at;
-        assert!(after == flip_at || after == flip_at - 6000);
+        let after = room.players[2].bot.as_ref().unwrap().fish_at;
+        assert!(after == fish_at || after == fish_at - 6000);
         room.ready(bob);
         assert_eq!(room.game.as_ref().unwrap().deadline, room.now() + 10_000, "only once");
     }
 
-    /// Ann has a Spyglass until the fifth tile, when the next tool is due. Bob flips first.
+    /// Ann has a Spyglass until the fifth tile, when the next tool is due. Bob fishes first.
     struct Lookout {
         room: Room,
         ann: PlayerId,
@@ -1302,7 +1302,7 @@ mod tests {
             self.room.game.as_mut().unwrap()
         }
 
-        fn flip(&mut self) {
+        fn fish(&mut self) {
             let g = self.game();
             let events = g.tick(g.deadline);
             self.room.game_events(events);
@@ -1348,11 +1348,11 @@ mod tests {
         let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains("scare");
         assert_eq!((sees(&t, ann), sees(&t, bob)), (true, false));
 
-        // It's taken along with the tile, and Ann flips next.
+        // It's taken along with the tile, and Ann fishes next.
         t.room.events.clear();
-        t.flip();
+        t.fish();
         assert_eq!((t.owner("scare"), t.queued()), (Some(ann), None));
-        assert!(matches!(t.room.events[..], [RoomEvent::Game(Event::Flip { .. }), RoomEvent::Game(Event::Claim(_))]));
+        assert!(matches!(t.room.events[..], [RoomEvent::Game(Event::Fish { .. }), RoomEvent::Game(Event::Claim(_))]));
         assert_eq!(t.game().current(), Some(ann));
         assert_eq!(t.refusals(), [vec![], vec![]] as [Vec<String>; 2]);
     }
@@ -1386,9 +1386,9 @@ mod tests {
         let mut t = Lookout::new("vvvvd", "zebrasog");
         let (ann, bob) = (t.ann, t.bob);
         t.room.claim(bob, "zebras").unwrap();
-        (0..4).for_each(|_| t.flip());
+        (0..4).for_each(|_| t.fish());
         t.room.claim(ann, "dog").unwrap();
-        t.flip();
+        t.fish();
         // The game has stopped to announce the next tool, and Ann no longer has a Spyglass.
         let now = t.room.now();
         assert!(t.game().paused_for(now) > 0 && !t.game().has_tool(ann, Tool::Spyglass));
@@ -1411,7 +1411,7 @@ mod tests {
             t.room.claim(ann, "hip").unwrap();
             assert_eq!(t.game().asleep_for(ann), stacks as u16);
             assert_eq!(t.queued().is_some(), stacks == 1, "one tile wakes them up in time");
-            t.flip();
+            t.fish();
             assert_eq!(t.owner("team"), (stacks == 1).then_some(ann));
             assert_eq!(t.refusals()[0].len(), stacks - 1);
         }
@@ -1510,36 +1510,36 @@ mod tests {
         // Nothing happens until the card is read, however long that takes.
         c.wait(100).await;
         assert_eq!((c.step(), c.game().drawn), (Some((Card, "welcome")), 0));
-        c.say(ClientMsg::Flip);
+        c.say(ClientMsg::Fish);
         assert_eq!(c.game().drawn, 0);
         c.read("welcome");
         c.wait(100).await;
-        assert_eq!((c.step(), c.game().drawn), (Some((Flip, "flip")), 0));
-        c.say(ClientMsg::Flip);
+        assert_eq!((c.step(), c.game().drawn), (Some((Fish, "fish")), 0));
+        c.say(ClientMsg::Fish);
         assert_eq!(c.step(), Some((Watch, "watch")));
         c.wait(3).await;
-        assert_eq!((c.step(), c.game().drawn), (Some((Flip, "flip")), 2));
-        c.say(ClientMsg::Flip);
+        assert_eq!((c.step(), c.game().drawn), (Some((Fish, "fish")), 2));
+        c.say(ClientMsg::Fish);
         c.wait(100).await;
         assert_eq!((c.step(), c.game().drawn), (Some((Call, "first")), 3));
         assert!(c.room.state(None).game.unwrap().ms_left == 15_000, "the clock stands still");
 
         c.call("cat");
         for _ in 0..2 {
-            c.say(ClientMsg::Flip);
+            c.say(ClientMsg::Fish);
             c.wait(4).await;
         }
-        // The bot flipped in between, and then took TEN.
+        // The bot fished in between, and then took TEN.
         assert_eq!((c.step(), c.game().drawn), (Some((Call, "steal")), 7));
         assert!(c.game().board.words.iter().any(|w| w.text == "ten" && w.owner != c.me));
         c.call("newt");
         c.read("rules");
-        c.say(ClientMsg::Flip);
+        c.say(ClientMsg::Fish);
         assert_eq!(c.step(), Some((Call, "build")));
         c.call("chat");
         // Gus helps himself to two words, and the player joins them.
         while c.step() != Some((Call, "fuse")) {
-            c.say(ClientMsg::Flip);
+            c.say(ClientMsg::Fish);
             c.wait(2).await;
         }
         assert_eq!((c.game().drawn, c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 4));
@@ -1575,7 +1575,7 @@ mod tests {
         c.room.claim(bot, "stream").unwrap();
         assert_eq!(c.step(), None, "only once");
         let mut seen = vec![];
-        while c.game().phase == Phase::Flipping {
+        while c.game().phase == Phase::Fishing {
             c.wait(1).await;
             if let Some((StepKind::Card, id)) = c.step() {
                 seen.push(id);
@@ -1600,14 +1600,14 @@ mod tests {
     async fn the_party_lesson_has_every_curse_and_tool() {
         let mut c = Class::new(Lesson::Party);
         c.read("party_welcome");
-        c.say(ClientMsg::Flip);
+        c.say(ClientMsg::Fish);
         c.wait(3).await;
-        c.say(ClientMsg::Flip);
+        c.say(ClientMsg::Fish);
         c.call("dog");
         assert_eq!((c.game().stacks(c.me, Curse::Rum), c.game().asleep_for(c.me)), (1, 1));
         c.read("curse");
         c.wait(1).await;
-        c.say(ClientMsg::Flip);
+        c.say(ClientMsg::Fish);
         c.wait(3).await;
         let bot = c.room.coach.as_ref().unwrap().bot;
         assert_eq!((c.game().stacks(c.me, Curse::Rum), c.game().stacks(bot, Curse::Rum)), (0, 1), "GOLD took it along");
@@ -1616,7 +1616,7 @@ mod tests {
         let mut seen = vec![];
         let words = ["zebra", "quick", "jumpy"];
         let mut said = 0;
-        while c.game().phase == Phase::Flipping {
+        while c.game().phase == Phase::Fishing {
             if let Some((StepKind::Card, id)) = c.step() {
                 let note = c.room.coach.as_ref().unwrap().note().unwrap();
                 match note {

@@ -22,7 +22,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const [reading, setReading] = useState(false);
   const [holdingsOpen, setHoldingsOpen] = useState(local.get<boolean>("holdings") ?? true);
   // Tiles are numbered in the order they come up.
-  const sunk = game.phase === "flipping" && game.tiles_left > 0 ? state.config.tiles - game.tiles_left : null;
+  const sunk = game.phase === "fishing" && game.tiles_left > 0 ? state.config.tiles - game.tiles_left : null;
   const [slots, shuffle] = useSlots(game.pot, sunk);
   const myTurn = game.current === you;
   const marks = new Map(game.marks);
@@ -60,8 +60,8 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     setDraft("");
   };
   const unqueue = () => send({ t: "unqueue" });
-  const mayFlip = !award && (!step || step.kind === "flip");
-  const flip = () => myTurn && mayFlip && send({ t: "flip" });
+  const mayFish = !award && (!step || step.kind === "fish");
+  const fish = () => myTurn && mayFish && send({ t: "fish" });
   const next = () => send({ t: "next" });
   const card = step?.kind === "card";
   const cardAt = useRef(0);
@@ -70,7 +70,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
-    // Holding a key down shouldn't flip tile after tile.
+    // Holding a key down shouldn't fish tile after tile.
     if (e.repeat && e.key !== "Backspace") return e.preventDefault();
     // The on-screen keyboard types into a real text box, which looks after its own letters.
     const inBox = e.target instanceof HTMLInputElement;
@@ -96,7 +96,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     }
     else if (e.key === "ArrowUp") setDraft(last.current);
     else if (e.key === "Enter" && !(onButton && !draft)) call();
-    else if (e.key === " " && !onButton) flip();
+    else if (e.key === " " && !onButton) fish();
     else return;
     e.preventDefault();
   };
@@ -143,7 +143,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const toggleHoldings = () => (setHoldingsOpen(!holdingsOpen), local.set("holdings", !holdingsOpen));
   const unread = holdings.some((h) => !memory.learned.includes(idOf(h)));
   const panel = held > 0 && holdingsOpen && <Holdings curses={game.curses} tools={game.tools} fresh={fresh} {...memory} />;
-  const turn = <Turn myTurn={myTurn} game={game} deadline={deadline} name={name} flip={flip} full={wide} held={!!step} mayFlip={mayFlip} />;
+  const turn = <Turn myTurn={myTurn} game={game} deadline={deadline} name={name} fish={fish} full={wide} held={!!step} mayFish={mayFish} />;
 
   return (
     <main
@@ -231,7 +231,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
             !queued && <Prompt asleep={asleep} />
           )}
           {queued && <Queued word={queued} letter={spied} cancel={unqueue} />}
-          {touch && <TypingBox draft={draft} setDraft={setDraft} flip={flip} />}
+          {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
         <Notice refusal={refusal} name={name} typing={!!draft} lesson={!!coach} />
@@ -268,7 +268,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 }
 
 /** An invisible text box over the word, so phones bring up the keyboard their owner is used to. */
-function TypingBox({ draft, setDraft, flip }: { draft: string; setDraft(d: string): void; flip(): void }) {
+function TypingBox({ draft, setDraft, fish }: { draft: string; setDraft(d: string): void; fish(): void }) {
   const toEnd = (e: { currentTarget: HTMLInputElement }) => {
     const box = e.currentTarget;
     box.setSelectionRange(box.value.length, box.value.length);
@@ -287,8 +287,8 @@ function TypingBox({ draft, setDraft, flip }: { draft: string; setDraft(d: strin
       onClick={toEnd}
       onInput={(e) => {
         const typed = e.currentTarget.value;
-        // Space flips a tile, as it does on a real keyboard.
-        if (/\s/.test(typed)) flip();
+        // Space fishes a tile, as it does on a real keyboard.
+        if (/\s/.test(typed)) fish();
         const clean = typed.toLowerCase().replace(/[^a-z]/g, "").slice(0, 15);
         if (clean !== typed) e.currentTarget.value = clean;
         setDraft(clean);
@@ -466,16 +466,16 @@ function useSeconds(deadline: number, tick: boolean) {
 }
 
 /** Whose turn it is and how long they have. In full on a wide screen, two short lines on a phone. */
-function Turn({ myTurn, game, deadline, name, flip, full, held, mayFlip }: {
+function Turn({ myTurn, game, deadline, name, fish, full, held, mayFish }: {
   myTurn: boolean;
   game: NonNullable<Table["state"]["game"]>;
   deadline: number;
   name(id: number): string;
-  flip(): void;
+  fish(): void;
   full: boolean;
   /** The clock stands still. */
   held: boolean;
-  mayFlip: boolean;
+  mayFish: boolean;
 }) {
   const lastCall = game.phase === "last_call";
   const secs = useSeconds(deadline, (myTurn || lastCall) && !held);
@@ -486,14 +486,14 @@ function Turn({ myTurn, game, deadline, name, flip, full, held, mayFlip }: {
   }
   if (myTurn) {
     return (
-      <button class="button main flip" disabled={!mayFlip} onClick={(e) => (e.currentTarget.blur(), flip())}>
-        {full ? "Flip a tile" : "Flip"} {full && !touch && <kbd>Space</kbd>} {!held && <span class="secs">{secs}</span>}
+      <button class="button main fish" disabled={!mayFish} onClick={(e) => (e.currentTarget.blur(), fish())}>
+        {full ? "Fish a tile" : "Fish"} {full && !touch && <kbd>Space</kbd>} {!held && <span class="secs">{secs}</span>}
       </button>
     );
   }
   return full
-    ? <p>{name(game.current!)} flips next {!held && <span class="secs">{secs}</span>}</p>
-    : <p class="whose"><b>{name(game.current!)}</b><span>{held ? "flips next" : `flips in ${secs}`}</span></p>;
+    ? <p>{name(game.current!)} fishes next {!held && <span class="secs">{secs}</span>}</p>
+    : <p class="whose"><b>{name(game.current!)}</b><span>{held ? "fishes next" : `fishes in ${secs}`}</span></p>;
 }
 
 function Feed({ log, you, name }: { log: LogEntry[]; you: number; name(id: number): string }) {
@@ -534,7 +534,7 @@ function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; na
     missing_letters: () => `The letters for ${w} aren't all in play.`,
     too_late: () => `${name((r as { by: number }).by)} got there first.`,
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
-    asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} flipped.`,
+    asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished.`,
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, everyone's reading."),
     same_root: () => `${w} is a form of ${(r as { word: string }).word.toUpperCase()}, so it can't steal it.`,

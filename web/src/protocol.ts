@@ -8,7 +8,7 @@ export interface Config {
   tile_set: "bananagrams" | "scrabble";
   replacement: boolean;
   tiles: number;
-  flip_secs: number;
+  fish_secs: number;
   last_call_secs: number;
   min_len: number;
   form_rule: "root" | "inflections";
@@ -120,13 +120,13 @@ export interface Standing {
 }
 
 export interface Game {
-  phase: "flipping" | "last_call" | "over";
+  phase: "fishing" | "last_call" | "over";
   current: number | null;
   ms_left: number;
   ms_total: number;
   paused: boolean;
   tiles_left: number;
-  /** Tiles flipped while I was asleep have a question mark for a letter. */
+  /** Tiles fished while I was asleep have a question mark for a letter. */
   pot: Tile[];
   words: Word[];
   log: LogEntry[];
@@ -146,7 +146,7 @@ export interface Game {
 }
 
 export type RoomEvent =
-  | { kind: "flip"; player: number; tile: Tile; timed_out: boolean }
+  | { kind: "fish"; player: number; tile: Tile; timed_out: boolean }
   | LogEntry
   | { kind: "last_call" }
   | { kind: "over" }
@@ -166,7 +166,7 @@ export interface State {
 export interface Coach {
   lesson: Lesson;
   /** What the clock is waiting for, if it stands still. `word` is one that would do. */
-  step: { kind: "card" | "flip" | "watch" | "call"; id: string; curse: Curse | null; tool: Tool | null; word: string | null } | null;
+  step: { kind: "card" | "fish" | "watch" | "call"; id: string; curse: Curse | null; tool: Tool | null; word: string | null } | null;
 }
 
 export type Reason =
@@ -194,7 +194,7 @@ export type ClientMsg =
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }
   | { t: "join"; code: string; name: string; token?: string }
-  | { t: "flip" | "leave" | "start" | "end_game" | "to_lobby" }
+  | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
   | { t: "claim"; word: string }
   | { t: "steals"; word: number }
   | { t: "config"; config: Config }

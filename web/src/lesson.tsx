@@ -49,7 +49,7 @@ const CARDS: Record<string, Card> = {
     title: "Ahoy!",
     text: ({ rival }) => (
       <>
-        <p>Flip letter tiles, call out words, and steal from everyone else. Most letters at the end wins.</p>
+        <p>Fish for letter tiles, call out words, and steal from everyone else. Most letters at the end wins.</p>
         <p>You're up against {rival}, who can't resist a short word. We'll take the first few tiles slowly. Nothing happens until you're ready.</p>
       </>
     ),
@@ -73,7 +73,7 @@ const CARDS: Record<string, Card> = {
         <p>One word can swallow as many others as you like, yours included. That's everything you need. {left} tiles to go, and now it's a real game.</p>
         <ul>
           <li>See a word? Call it. It doesn't have to be your turn.</li>
-          <li>Whoever calls a word flips next. Dawdle, and the tile flips itself.</li>
+          <li>Whoever calls a word fishes next. Dawdle, and a tile gets fished for you.</li>
           <li>Short words are easy to steal. Help yourself to {rival}'s, and make yours longer.</li>
         </ul>
       </>
@@ -111,7 +111,7 @@ const CARDS: Record<string, Card> = {
     title: "Your word is cursed!",
     text: () => (
       <>
-        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until a tile is flipped.</p>
+        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until a tile is fished.</p>
         <p>There's no shaking off a curse. But it's attached to the tile, so if somebody steals the word, the curse is theirs. Don't let anyone else know!</p>
       </>
     ),
@@ -198,10 +198,10 @@ export function CoachLine({ coach, you, players, game }: { coach: Coach; you: nu
   const how = touch ? "Type it and press Call it." : "Type it and press Enter.";
   const say = (): ComponentChildren => {
     switch (step.kind) {
-      case "flip":
+      case "fish":
         return !game.pot.length && !game.words.length
-          ? <>Your turn. {touch ? "Tap Flip" : "Press the space bar"} to turn over a tile.</>
-          : <>Your turn again. Flip a tile.</>;
+          ? <>Your turn. {touch ? "Tap Fish" : "Press the space bar"} to fish up a tile.</>
+          : <>Your turn again. Fish a tile.</>;
       case "watch":
         return game.current === you ? <>Watch {rival}...</> : <>{rival}'s turn.</>;
       case "call":

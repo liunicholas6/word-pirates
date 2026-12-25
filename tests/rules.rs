@@ -249,27 +249,27 @@ fn turns_go_round_and_time_out() {
     let first = g.current().unwrap();
     let order: Vec<_> = g.turn_order().collect();
     let at = |n: usize| order[(order.iter().position(|p| *p == first).unwrap() + n) % 3];
-    assert!(g.flip(at(1), 5).is_none(), "only the current player may flip");
-    let e = g.flip(first, 1000).unwrap();
-    assert!(matches!(e[0], Event::Flip { timed_out: false, .. }));
+    assert!(g.fish(at(1), 5).is_none(), "only the current player may fish");
+    let e = g.fish(first, 1000).unwrap();
+    assert!(matches!(e[0], Event::Fish { timed_out: false, .. }));
     assert_eq!((g.current(), g.deadline), (Some(at(1)), 11_000));
     assert!(g.tick(10_999).is_empty());
     let e = g.tick(11_000);
-    assert!(matches!(e[0], Event::Flip { player, timed_out: true, .. } if player == at(1)));
+    assert!(matches!(e[0], Event::Fish { player, timed_out: true, .. } if player == at(1)));
     assert_eq!((g.current(), g.deadline, g.board.pot.len()), (Some(at(2)), 21_000, 2));
 }
 
 #[test]
-fn whoever_takes_a_word_flips_next_and_play_goes_on_from_them() {
+fn whoever_takes_a_word_fishes_next_and_play_goes_on_from_them() {
     let mut g = game(&[A, B, C, D]);
     while g.current() != Some(B) {
         let p = g.current().unwrap();
         let t = g.deadline;
-        g.flip(p, t).unwrap();
+        g.fish(p, t).unwrap();
     }
     own(&mut g, C, "tea");
     assert_eq!(g.current(), Some(C));
-    g.flip(C, 100_000).unwrap();
+    g.fish(C, 100_000).unwrap();
     assert_eq!(g.current(), Some(D), "on to D, not back to B");
     // A steal works the same way.
     g.put_in_pot("m");
@@ -278,24 +278,24 @@ fn whoever_takes_a_word_flips_next_and_play_goes_on_from_them() {
 }
 
 #[test]
-fn double_taps_flip_one_tile() {
+fn double_taps_fish_one_tile() {
     let mut g = game(&[A]);
-    assert!(g.flip(A, 1000).is_some());
-    assert!(g.flip(A, 1100).is_none());
-    assert!(g.flip(A, 1000 + MIN_FLIP_GAP_MS).is_some());
+    assert!(g.fish(A, 1000).is_some());
+    assert!(g.fish(A, 1100).is_none());
+    assert!(g.fish(A, 1000 + MIN_FISH_GAP_MS).is_some());
 }
 
 #[test]
-fn the_next_player_can_flip_straight_away() {
+fn the_next_player_can_fish_straight_away() {
     let mut g = game(&[A, B]);
     let first = g.current().unwrap();
-    g.flip(first, 1000).unwrap();
-    assert!(g.flip(g.current().unwrap(), 1001).is_some());
+    g.fish(first, 1000).unwrap();
+    assert!(g.fish(g.current().unwrap(), 1001).is_some());
 }
 
 fn drain(g: &mut Game) -> u64 {
     let mut now = 0;
-    while g.phase == Phase::Flipping {
+    while g.phase == Phase::Fishing {
         now = g.deadline;
         g.tick(now);
     }
@@ -307,7 +307,7 @@ fn last_call_restarts_after_each_play() {
     let mut g = Game::new(Config { tiles: 10, ..Config::default() }, &[A, B], 3, 0);
     let now = drain(&mut g);
     assert_eq!((g.phase, g.deadline, g.tiles_left(), g.current()), (Phase::LastCall, now + 10_000, 0, None));
-    assert!(g.flip(A, now + 1000).is_none());
+    assert!(g.fish(A, now + 1000).is_none());
     g.put_in_pot("tea");
     claim(&mut g, A, "tea", now + 9_000, dict()).unwrap();
     assert_eq!(g.deadline, now + 19_000);
@@ -342,8 +342,8 @@ fn with_replacement_the_game_ends_at_the_tile_limit() {
 
 #[test]
 fn settings_are_kept_in_range() {
-    let c = Config { tiles: 9999, flip_secs: 0, last_call_secs: 900, min_len: 1, ..Config::default() }.clamped();
-    assert_eq!((c.tiles, c.flip_secs, c.last_call_secs, c.min_len), (144, 2, 60, 3));
+    let c = Config { tiles: 9999, fish_secs: 0, last_call_secs: 900, min_len: 1, ..Config::default() }.clamped();
+    assert_eq!((c.tiles, c.fish_secs, c.last_call_secs, c.min_len), (144, 2, 60, 3));
 }
 
 #[test]
@@ -364,8 +364,8 @@ fn players_who_leave_are_skipped_but_can_be_robbed() {
     assert_eq!(g.current(), Some(B));
     g.remove_player(B, 5000);
     assert_eq!((g.current(), g.deadline), (Some(C), 15_000));
-    g.flip(C, 6000).unwrap();
-    g.flip(A, 7000).unwrap();
+    g.fish(C, 6000).unwrap();
+    g.fish(A, 7000).unwrap();
     assert_eq!(g.current(), Some(C));
     g.board.pot.clear();
     g.put_in_pot("m");
