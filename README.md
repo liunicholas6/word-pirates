@@ -90,28 +90,28 @@ There is one way to get rid of a curse: somebody steals your word, and the curse
 
 Out of 144 tiles, 6 are cursed on "A few", 10 on "Some" and 16 on "Lots".
 
-### Blessings
+### Pirate tools
 
-The second, third and fourth quarters of the game each start with a blessing for whoever is last. It
+The second, third and fourth quarters of the game each start with a pirate tool for whoever is last. It
 lasts until the quarter is over, and everyone can see who has it. If nobody is at least 5 letters behind
-the leader, the blessing waits until somebody is.
+the leader, the tool waits until somebody is.
 
-The game stops to announce a blessing. It goes on once everyone has tapped "Got it", or after 10 seconds.
+The game stops to announce a tool. It goes on once everyone has tapped "Got it", or after 10 seconds.
 
-| Blessing | What it shows |
+| Tool | What it shows |
 | --- | --- |
 | Spyglass | The next tile in the bag |
-| Wanted Poster | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
+| Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
 | Treasure Map | The tiles and words that hide a valuable, well-known word, with its first letter and its length. It's used up after three of those |
 
-Each blessing turns up once a game, in any order. A bot with a blessing plays like the next level up.
+Each tool turns up once a game, in any order. A bot with a tool plays like the next level up.
 
 On your own screen, cursed tiles are black and red. An icon for each thing you hold sits above the words
 on a phone, or in the sidebar on a laptop. Tap it or point at it to read what it does. If you're playing
 in one room, mind who can see your screen.
 
-The host can choose how many tiles are cursed, and which curses and blessings can turn up. To change the
-numbers, edit the top of `src/party.rs`, and the matching text in `web/src/party.tsx`.
+The host can choose how many tiles are cursed, and which curses and tools can turn up. To change the
+numbers, edit the top of `src/curses.rs` and `src/tools.rs`, and the matching text in `web/src/party.tsx`.
 
 ### Keys
 
@@ -125,7 +125,7 @@ numbers, edit the top of `src/party.rs`, and the matching text in `web/src/party
 
 On a phone, tap the word box to bring up your keyboard. Its space bar flips a tile and its Go key
 calls the word. The buttons beside the loose tiles open the log, shuffle, and show or hide your curses
-and blessings. Phones suit two players best; for more, use laptops.
+and pirate tools. Phones suit two players best; for more, use laptops.
 
 You can also tap loose tiles to add their letters.
 
@@ -149,8 +149,10 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | --- | --- |
 | `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
 | `src/dict.rs` | Word list and word forms |
-| `src/party.rs` | Party mode |
-| `src/advice.rs` | What the Treasure Map and the Wanted Poster show |
+| `src/party.rs` | Party mode: what a player gets to see |
+| `src/curses.rs` | The curses |
+| `src/tools.rs` | The pirate tools, and who gets them |
+| `src/advice.rs` | What the Treasure Map and the Bounty License show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |
 | `src/hindsight.rs` | How a word could have been stolen, for the results screen |
 | `src/bot.rs` | Bots, and the words nobody spotted |

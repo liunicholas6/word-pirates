@@ -6,8 +6,9 @@
 //!
 //! What a step says is up to the browser: `web/src/lesson.tsx` has the words.
 
+use crate::curses::Curse;
 use crate::game::Config;
-use crate::party::Hex;
+use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 
@@ -69,10 +70,10 @@ impl Lesson {
 
     /// The curses the player is sure to get: on the first word they take once this many tiles have
     /// been flipped.
-    pub fn curses(self) -> &'static [(u16, Hex)] {
+    pub fn curses(self) -> &'static [(u16, Curse)] {
         match self {
             Lesson::Basics => &[],
-            Lesson::Party => &[(0, Hex::Rum), (10, Hex::Fog), (28, Hex::Ballast)],
+            Lesson::Party => &[(0, Curse::Rum), (10, Curse::Fog), (28, Curse::Ballast)],
         }
     }
 
@@ -88,10 +89,14 @@ impl Lesson {
 }
 
 /// Something that comes up during the game and is explained the first time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct Note {
-    pub id: &'static str,
-    pub hex: Option<Hex>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// Something that happened, by the name the browser knows it by.
+    Event(&'static str),
+    /// A curse the player just got.
+    Cursed(Curse),
+    /// A pirate tool the player just got.
+    Equipped(Tool),
 }
 
 /// How far a player is through a lesson.
@@ -158,17 +163,17 @@ impl Coach {
         self.step = self.lesson.script().len();
     }
 
-    /// Explain something, but only the first time.
+    /// Explain something that happened, but only the first time.
     pub fn explain(&mut self, id: &'static str) {
         if !self.scripted() && self.explained.insert(id) {
-            self.notes.push_back(Note { id, hex: None });
+            self.notes.push_back(Note::Event(id));
         }
     }
 
-    /// Explain a curse or blessing the player just got.
-    pub fn explain_hex(&mut self, id: &'static str, hex: Hex) {
+    /// Explain a curse or tool the player just got.
+    pub fn explain_new(&mut self, note: Note) {
         if !self.scripted() {
-            self.notes.push_back(Note { id, hex: Some(hex) });
+            self.notes.push_back(note);
         }
     }
 

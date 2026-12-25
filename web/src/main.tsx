@@ -49,7 +49,7 @@ function soundFor(s: State, you: number, before: State | null) {
       if (e.took.some((t) => t.owner === you) && e.player !== you) play("robbed");
       else if (e.player === you && e.took.some((t) => t.owner !== you)) play("steal");
       else play("claim");
-    } else if (e.kind === "blessed") play("blessing");
+    } else if (e.kind === "equipped") play("tool");
     else if (e.kind === "last_call") play("bell");
     else if (e.kind === "over") play("end");
   }

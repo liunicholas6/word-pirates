@@ -1,105 +1,108 @@
-// Names and descriptions for party mode. The rules live in src/party.rs.
+// Names and descriptions for party mode. The rules live in src/curses.rs and src/tools.rs.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { HexIcon } from "./icons";
+import { CurseIcon, ToolIcon } from "./icons";
 import { useFit } from "./layout";
 import { local } from "./net";
-import type { Effect, Game, Hex, Player } from "./protocol";
+import type { Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
 import { Letters } from "./tiles";
 
-interface Text {
+interface CurseText {
   name: string;
-  blessing?: true;
   /** For the lobby. */
   about: string;
-  /** While it's working on me. */
-  now(e: Effect): string;
-  /** When a blessing is announced: what I get, and what someone else gets. */
-  mine?: string;
-  theirs?: string;
+  /** While I have it. */
+  now(c: HeldCurse): string;
+}
+
+interface ToolText<T extends Tool> {
+  name: string;
+  /** For the lobby. */
+  about: string;
+  /** While I have it. */
+  now(t: Extract<HeldTool, { tool: T }>): string;
+  /** When it's announced: what I get, and what someone else gets. */
+  mine: string;
+  theirs: string;
 }
 
 const FOG = [["¼", "a quarter"], ["½", "half"], ["¾", "three quarters"], ["All", "all"]];
-const fog = (e: Effect) => FOG[Math.min(e.stacks, 4) - 1];
+const fog = (c: HeldCurse) => FOG[Math.min(c.stacks, 4) - 1];
 
-export const HEXES: Record<Hex, Text> = {
+export const CURSES: Record<Curse, CurseText> = {
   ballast: {
     name: "Ballast",
     about: "Short words won't do. Every word you call must have at least 4 letters, then 5, then 6.",
-    now: (e) => `Short words won't do! You may not call any word with fewer than ${e.count} letters, not even to steal.`,
+    now: (c) => `Short words won't do! You may not call any word with fewer than ${c.min_len} letters, not even to steal.`,
   },
   fog: {
     name: "Fog",
     about: "Fog hides a quarter of your opponents' words, oldest first. Then half, then three quarters, then everything.",
-    now: (e) => `Fog rolls in and hides ${fog(e)[1]} of your opponents' words${e.stacks < 4 ? ", oldest first" : ""}. If you remember what's in there, you may still steal it.`,
+    now: (c) => `Fog rolls in and hides ${fog(c)[1]} of your opponents' words${c.stacks < 4 ? ", oldest first" : ""}. If you remember what's in there, you may still steal it.`,
   },
   rum: {
     name: "Rum",
     about: "After taking a word, fall asleep until a tile is flipped. Then 2 tiles, then 3, and so on. You won't see those tiles until you wake up.",
-    now: (e) => `After taking a word, fall asleep until ${e.stacks === 1 ? "a tile is" : `${e.stacks} tiles are`} flipped. While you are asleep, you may not call any words, and new tiles stay face down.`,
+    now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} flipped. While you are asleep, you may not call any words, and new tiles stay face down.`,
   },
+};
+
+export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
-    blessing: true,
     about: "Tile ahoy! See the next tile before anyone else does.",
-    now: (e) => (e.next ? `Tile ahoy! The next one is ${e.next.toUpperCase()}. Have a word ready.` : "The bag is empty. Nothing left to see."),
+    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Have a word ready.` : "The bag is empty. Nothing left to see."),
     mine: "Tile ahoy! You can see the next tile before anyone else does. Look for it next to the spyglass.",
     theirs: "They can see the next tile before anyone else does.",
   },
-  wanted_poster: {
-    name: "Wanted Poster",
-    blessing: true,
-    about: "Know what to wait for. See which 1 or 2 letters would take the three best words on the table, your own included.",
-    now: (e) =>
-      e.posters.length
-        ? "Know what to wait for! Add these letters to the word they're pinned to and you can take it with a word you know. They light up when they're all in the middle. If the word is yours, make it longer before somebody steals it."
-        : "Know what to wait for! No word is worth a poster right now.",
-    mine: "Know what to wait for! Up to three words show the letters you need to steal them, or to make them longer if they're yours. They light up when those are all in the middle.",
+  bounty_license: {
+    name: "Bounty License",
+    about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included.",
+    now: (t) =>
+      t.bounties.length
+        ? "Know what to hunt for! Add these letters to the word they're pinned to and you can take it with a word you know. They light up when they're all in the middle. If the word is yours, make it longer before somebody steals it."
+        : "Know what to hunt for! There's no bounty on any word right now.",
+    mine: "Know what to hunt for! Up to three words show the letters you need to steal them, or to make them longer if they're yours. They light up when those are all in the middle.",
     theirs: "They can see which letters to wait for to steal the best words, or to protect their own.",
   },
   treasure_map: {
     name: "Treasure Map",
-    blessing: true,
     about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
-    now: (e) =>
-      e.map
-        ? `X marks the spot! There's a word with ${e.map.length} letters in the marked tiles, starting with ${e.map.first.toUpperCase()}. Use all of them. The map is good for ${e.count === 1 ? "this last one" : `${e.count} more`}.`
+    now: (t) =>
+      t.map
+        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles, starting with ${t.map.first.toUpperCase()}. Use all of them. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
         : "X marks the spot! But there's no treasure on the table right now.",
     mine: "X marks the spot! The yellow tiles and words hide something valuable. Use all of them to dig it up. The map is good for three treasures.",
     theirs: "They can see which tiles hide a valuable word, three times.",
   },
 };
 
-/** True of every curse or every blessing, so it's said once and not in each description. */
-const About = ({ e }: { e: Effect }) =>
-  HEXES[e.hex].blessing ? (
-    <p class="about">
-      <em>Blessings</em> go to whoever is last, and everyone can see who has one.{" "}
-      {e.tiles ? `This one wears off in ${e.tiles} ${e.tiles === 1 ? "tile" : "tiles"}.` : "This one lasts until the end."}
-    </p>
-  ) : (
-    <p class="about">
-      <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.
-      The more you hold, the worse it gets.
-    </p>
-  );
+/** Something I hold: a curse or a tool. */
+type Held = HeldCurse | HeldTool;
+type Id = Curse | Tool;
+export const idOf = (h: Held): Id => ("curse" in h ? h.curse : h.tool);
 
-/** Hexes I got a moment ago, so they can draw attention to themselves. */
-export function useFreshHexes(game: Game) {
-  const held = new Map<string | number, Hex>([
-    ...game.marks.map(([id, hex]) => [id, hex] as const),
-    ...game.effects.filter((e) => HEXES[e.hex].blessing).map((e) => [e.hex, e.hex] as const),
+/** One of my tools, if I have it. */
+export const toolIn = <T extends Tool>(game: Game, tool: T) =>
+  game.tools.find((t): t is Extract<HeldTool, { tool: T }> => t.tool === tool);
+
+/** Things I got a moment ago, so they can draw attention to themselves. */
+export function useFresh(game: Game) {
+  const held = new Map<string | number, Id>([
+    ...game.marks.map(([id, curse]) => [id, curse] as const),
+    ...game.tools.map((t) => [t.tool, t.tool] as const),
   ]);
   const before = useRef<typeof held | null>(null);
-  const [fresh, setFresh] = useState<Hex[]>([]);
+  const [fresh, setFresh] = useState<Id[]>([]);
   useEffect(() => {
     const was = before.current;
     before.current = held;
     // Nothing is new when the page has just been reloaded.
     if (!was) return;
-    const found = [...held].filter(([id]) => !was.has(id)).map(([, hex]) => hex);
+    const found = [...held].filter(([id]) => !was.has(id)).map(([, what]) => what);
     if (!found.length) return;
-    if (found.some((h) => !HEXES[h].blessing)) play("curse");
+    if (found.some((id) => id in CURSES)) play("curse");
     setFresh(found);
   }, [[...held.keys()].join()]);
   useEffect(() => {
@@ -110,7 +113,7 @@ export function useFreshHexes(game: Game) {
   return fresh;
 }
 
-/** The game stops, and everyone is told who got which blessing. It goes on when they're all ready. */
+/** The game stops, and everyone is told who got which tool. It goes on when they're all ready. */
 export function Award({ award, you, players, left, done }: {
   award: NonNullable<Game["award"]>;
   you: number;
@@ -120,71 +123,111 @@ export function Award({ award, you, players, left, done }: {
   done(): void;
 }) {
   const total = useRef(left).current;
-  const { name, mine, theirs } = HEXES[award.hex];
+  const { name, mine, theirs } = TOOLS[award.tool];
   const forMe = award.player === you;
   const who = (id: number) => players.find((p) => p.id === id)?.name ?? "Someone";
   const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
   return (
-    <div class="award" role="alertdialog" aria-label="Blessing">
+    <div class="award" role="alertdialog" aria-label="New pirate tool">
       <div class="scroll">
-        <span class="prize"><HexIcon hex={award.hex} blessing /></span>
+        <span class="prize"><ToolIcon tool={award.tool} /></span>
         <div>
-          <p class="who">{forMe ? "You are blessed!" : `${who(award.player)} is blessed!`}</p>
+          <p class="who">{forMe ? "You" : who(award.player)} got a pirate tool!</p>
           <h2>{name}</h2>
           <p>{forMe ? mine : theirs}</p>
           {award.ready.includes(you)
             ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
             : <button class="button main" onClick={done}>Got it</button>}
         </div>
-        <i class="sand" key={award.player + award.hex} style={{ animationDuration: `${total}ms` }} />
+        <i class="sand" key={award.player + award.tool} style={{ animationDuration: `${total}ms` }} />
       </div>
     </div>
   );
 }
 
-/** Hexes whose description has been opened on this device. The rest are marked as new. */
+/** Curses and tools whose description has been opened on this device. The rest are marked as new. */
 export function useLearned() {
-  const [learned, setLearned] = useState(() => local.get<Hex[]>("read") ?? []);
-  const learn = (hex: Hex) => {
-    if (learned.includes(hex)) return;
-    local.set("read", [...learned, hex]);
-    setLearned([...learned, hex]);
+  const [learned, setLearned] = useState(() => local.get<Id[]>("read") ?? []);
+  const learn = (id: Id) => {
+    if (learned.includes(id)) return;
+    local.set("read", [...learned, id]);
+    setLearned([...learned, id]);
   };
   return { learned, learn };
 }
 
-/** The number or letter that matters most about an effect, small enough for the corner of its icon. */
-function badge(e: Effect) {
-  switch (e.hex) {
-    case "ballast": return e.count;
-    case "fog": return fog(e)[0];
-    case "rum": return e.tiles;
-    case "treasure_map": return e.count;
-  }
+/** A curse or tool as an icon, and what there is to read about it. */
+interface Item {
+  id: Id;
+  kind: "curse" | "tool";
+  name: string;
+  icon: ComponentChildren;
+  /** The number that matters most, small enough for the corner of the icon. */
+  corner?: string | number | null;
+  /** What a tool shows, next to its icon. */
+  peek?: ComponentChildren;
+  now: string;
+  /** More about what it's doing now. */
+  more?: ComponentChildren;
+  /** True of every curse or every tool, so it's said once and not in each description. */
+  about: ComponentChildren;
 }
 
-/** What a blessing shows, next to its icon. */
-function Peek({ e }: { e: Effect }) {
-  if (e.hex === "spyglass" && e.next) {
-    return <span class="peek"><Letters text={e.next} /><span class="sr"> is next</span></span>;
+const curseItem = (c: HeldCurse): Item => ({
+  id: c.curse,
+  kind: "curse",
+  name: CURSES[c.curse].name,
+  icon: <CurseIcon curse={c.curse} />,
+  corner: { ballast: c.min_len, fog: fog(c)[0], rum: c.asleep }[c.curse],
+  now: CURSES[c.curse].now(c),
+  about: (
+    <>
+      <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.
+      The more you hold, the worse it gets.
+    </>
+  ),
+});
+
+const toolItem = (t: HeldTool): Item => ({
+  id: t.tool,
+  kind: "tool",
+  name: TOOLS[t.tool].name,
+  icon: <ToolIcon tool={t.tool} />,
+  corner: t.tool === "treasure_map" ? t.left : null,
+  peek: <Peek t={t} />,
+  now: (TOOLS[t.tool].now as (t: HeldTool) => string)(t),
+  more: t.tool === "treasure_map" && t.map && <p class="known" style={hue(t.map.known)}>{familiarity(t.map.known)}</p>,
+  about: (
+    <>
+      <em>Pirate tools</em> go to whoever is last, and everyone can see who has one.{" "}
+      {t.tiles ? `This one is yours for ${t.tiles} more ${t.tiles === 1 ? "tile" : "tiles"}.` : "This one is yours until the end."}
+    </>
+  ),
+});
+
+function Peek({ t }: { t: HeldTool }) {
+  if (t.tool === "spyglass" && t.next) {
+    return <span class="peek"><Letters text={t.next} /><span class="sr"> is next</span></span>;
   }
-  if (e.map) {
-    return <span class="peek" style={hue(e.map.known)} aria-label={`${e.map.first} and ${e.map.length - 1} more letters`}>{e.map.first}{"_".repeat(e.map.length - 1)}</span>;
+  if (t.tool === "treasure_map" && t.map) {
+    return <span class="peek" style={hue(t.map.known)} aria-label={`${t.map.first} and ${t.map.length - 1} more letters`}>{t.map.first}{"_".repeat(t.map.length - 1)}</span>;
   }
   return null;
 }
 
 /** Everything I hold, as icons. One at a time can be read: tap it, or point at it with a mouse. */
-export function Hexes({ effects, fresh, learned, learn }: {
-  effects: Effect[];
-  fresh: Hex[];
+export function Holdings({ curses, tools, fresh, learned, learn }: {
+  curses: HeldCurse[];
+  tools: HeldTool[];
+  fresh: Id[];
 } & ReturnType<typeof useLearned>) {
-  const [pinned, setPinned] = useState<Hex | null>(null);
-  const [pointed, setPointed] = useState<Hex | null>(null);
-  const reading = effects.find((e) => e.hex === pointed) ?? effects.find((e) => e.hex === pinned);
+  const [pinned, setPinned] = useState<Id | null>(null);
+  const [pointed, setPointed] = useState<Id | null>(null);
+  const items = [...curses.map(curseItem), ...tools.map(toolItem)];
+  const reading = items.find((x) => x.id === pointed) ?? items.find((x) => x.id === pinned);
   useEffect(() => {
-    if (reading) learn(reading.hex);
-  }, [reading?.hex]);
+    if (reading) learn(reading.id);
+  }, [reading?.id]);
 
   const text = useRef<HTMLDivElement>(null);
   useFit(text, (el) => {
@@ -192,50 +235,48 @@ export function Hexes({ effects, fresh, learned, learn }: {
     const side = el.closest(".side");
     const end = side ? side.getBoundingClientRect().bottom : el.closest(".game")!.querySelector(".table")!.getBoundingClientRect().top;
     el.style.maxHeight = `${end - el.getBoundingClientRect().top}px`;
-  }, [reading?.hex]);
+  }, [reading?.id]);
 
   return (
-    <div class="hexes">
-      <ul aria-label="Your curses and blessings">
-        {effects.map((e) => {
-          const { name, blessing } = HEXES[e.hex];
-          const corner = badge(e);
-          const isNew = !learned.includes(e.hex);
+    <div class="holdings">
+      <ul aria-label="Your curses and pirate tools">
+        {items.map((x) => {
+          const isNew = !learned.includes(x.id);
           return (
-            <li key={e.hex} class={`${blessing ? "blessing" : "curse"} ${e.hex} ${fresh.includes(e.hex) ? "fresh" : ""}`}>
+            <li key={x.id} class={`${x.kind} ${x.id} ${fresh.includes(x.id) ? "fresh" : ""}`}>
               <button
-                aria-expanded={reading === e}
+                aria-expanded={reading === x}
                 // A finger also "enters" what it taps, and would open the description before the click closes it.
-                onPointerEnter={(ev) => ev.pointerType === "mouse" && setPointed(e.hex)}
+                onPointerEnter={(ev) => ev.pointerType === "mouse" && setPointed(x.id)}
                 onPointerLeave={() => setPointed(null)}
-                onFocus={(ev) => ev.currentTarget.matches(":focus-visible") && setPointed(e.hex)}
+                onFocus={(ev) => ev.currentTarget.matches(":focus-visible") && setPointed(x.id)}
                 onBlur={() => setPointed(null)}
                 onClick={(ev) => {
                   // Clicked with a mouse or finger. Give the space bar back to flipping.
                   if (ev.detail) ev.currentTarget.blur();
                   setPointed(null);
-                  setPinned(pinned === e.hex ? null : e.hex);
+                  setPinned(pinned === x.id ? null : x.id);
                 }}
               >
                 <span class="face">
-                  <HexIcon hex={e.hex} blessing={blessing} />
-                  {corner && <b class="badge">{corner}</b>}
+                  {x.icon}
+                  {x.corner && <b class="badge">{x.corner}</b>}
                   {isNew && <i class="new" />}
                 </span>
-                <span class="name">{name}<span class="sr">{isNew && ", new"}</span></span>
-                <Peek e={e} />
+                <span class="name">{x.name}<span class="sr">{isNew && ", new"}</span></span>
+                {x.peek}
               </button>
             </li>
           );
         })}
       </ul>
-      {effects.some((e) => !learned.includes(e.hex)) && <p class="howto"><span>Tap one to read it</span></p>}
+      {items.some((x) => !learned.includes(x.id)) && <p class="howto"><span>Tap one to read it</span></p>}
       {reading && (
-        <div ref={text} class={`reading ${HEXES[reading.hex].blessing ? "blessing" : "curse"}`} role="status">
-          <h3>{HEXES[reading.hex].name}</h3>
-          <p>{HEXES[reading.hex].now(reading)}</p>
-          {reading.map && <p class="known" style={hue(reading.map.known)}>{familiarity(reading.map.known)}</p>}
-          <About e={reading} />
+        <div ref={text} class={`reading ${reading.kind}`} role="status">
+          <h3>{reading.name}</h3>
+          <p>{reading.now}</p>
+          {reading.more}
+          <p class="about">{reading.about}</p>
         </div>
       )}
     </div>

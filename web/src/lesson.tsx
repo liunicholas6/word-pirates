@@ -1,8 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { HexIcon } from "./icons";
+import { CurseIcon, ToolIcon } from "./icons";
 import { touch } from "./layout";
-import { HEXES } from "./party";
+import { CURSES, TOOLS } from "./party";
 import type { Coach, Game, Lesson, Player } from "./protocol";
 import { Letters } from "./tiles";
 
@@ -10,7 +10,7 @@ import { Letters } from "./tiles";
 
 export const LESSONS: Record<Lesson, { name: string; about: string }> = {
   basics: { name: "Learn to play", about: "Never played? Start here. About 10 minutes, against a bot that's easy to rob." },
-  party: { name: "Learn party mode", about: "The same game with curses and blessings. About 10 minutes, once you know the basics." },
+  party: { name: "Learn party mode", about: "The same game with curses and pirate tools. About 10 minutes, once you know the basics." },
 };
 
 interface Card {
@@ -101,7 +101,7 @@ const CARDS: Record<string, Card> = {
     title: "Party mode",
     text: ({ rival }) => (
       <>
-        <p>Same game, but some tiles are cursed, and whoever falls behind gets a blessing. In this lesson, you'll meet every one of them.</p>
+        <p>Same game, but some tiles are cursed, and whoever falls behind gets a pirate tool. In this lesson, you'll meet every one of them.</p>
         <p>Never played before? Take the first lesson, then come back. {rival} will wait.</p>
       </>
     ),
@@ -111,7 +111,7 @@ const CARDS: Record<string, Card> = {
     title: "Your word is cursed!",
     text: () => (
       <>
-        <p>See the black tile? That's {HEXES.rum.name}. After taking a word, you fall asleep until a tile is flipped.</p>
+        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until a tile is flipped.</p>
         <p>There's no shaking off a curse. But it's attached to the tile, so if somebody steals the word, the curse is theirs. Don't let anyone else know!</p>
       </>
     ),
@@ -122,7 +122,7 @@ const CARDS: Record<string, Card> = {
       const { old, now } = loss(p);
       return (
         <>
-          <p>{p.rival} turned your {old} into {now}, and took the {HEXES.rum.name} along with it. Some words, you're glad to lose.</p>
+          <p>{p.rival} turned your {old} into {now}, and took the {CURSES.rum.name} along with it. Some words, you're glad to lose.</p>
           <p>The more tiles of one curse you hold, the worse it gets. Tap a curse's icon to read what it does.</p>
           <p>Now it's a real game. {p.left} tiles to go.</p>
         </>
@@ -145,33 +145,32 @@ const KEEP_QUIET = "Keep it to yourself, and hope that somebody steals the word.
 export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; next(): void }) {
   const step = coach.step;
   if (step?.kind !== "card") return null;
-  const hex = step.hex;
-  const effect = hex && place.game.effects.find((e) => e.hex === hex);
+  const { curse, tool } = step;
   let title: string, text: ComponentChildren, button = "Got it";
-  if (hex && step.id === "blessed") {
-    title = HEXES[hex].name;
+  if (tool) {
+    title = TOOLS[tool].name;
     text = (
       <>
-        <p>{HEXES[hex].mine}</p>
-        <p class="aside">Blessings last for a quarter of the game. Normally they go to whoever is last. In this lesson they're all yours.</p>
+        <p>{TOOLS[tool].mine}</p>
+        <p class="aside">Pirate tools last for a quarter of the game. Normally they go to whoever is last. In this lesson they're all yours.</p>
       </>
     );
-  } else if (hex) {
-    title = HEXES[hex].name;
-    text = <><p>{effect ? HEXES[hex].now(effect) : HEXES[hex].about}</p><p class="aside">{KEEP_QUIET}</p></>;
+  } else if (curse) {
+    const held = place.game.curses.find((c) => c.curse === curse);
+    title = CURSES[curse].name;
+    text = <><p>{held ? CURSES[curse].now(held) : CURSES[curse].about}</p><p class="aside">{KEEP_QUIET}</p></>;
   } else {
     const card = CARDS[step.id];
     title = card.title;
     text = card.text(place);
     button = card.button ?? button;
   }
-  const kind = !hex ? "" : HEXES[hex].blessing ? "blessed" : "hexed";
   return (
     <div class="award coach" role="alertdialog" aria-label={title}>
-      <div class={`scroll ${kind}`}>
-        {hex && <span class="prize"><HexIcon hex={hex} blessing={HEXES[hex].blessing} /></span>}
+      <div class={`scroll ${curse ? "of-curse" : tool ? "of-tool" : ""}`}>
+        {(curse || tool) && <span class="prize">{curse ? <CurseIcon curse={curse} /> : <ToolIcon tool={tool!} />}</span>}
         <div>
-          {hex && <p class="who">{HEXES[hex].blessing ? "You are blessed!" : "You are cursed!"}</p>}
+          {(curse || tool) && <p class="who">{curse ? "You are cursed!" : "You got a pirate tool!"}</p>}
           <h2>{title}</h2>
           {text}
           <button class="button main" onClick={next}>{button}</button>

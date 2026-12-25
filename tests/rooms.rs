@@ -257,31 +257,33 @@ impl Secrets {
             .collect();
         assert_eq!(marks, want);
 
-        // The effects say what those tiles add up to, and nothing else.
+        // The list of curses says what those tiles add up to, and nothing else.
         let drawn = 90 - num(&g["tiles_left"]);
         let newest = mine.iter().map(|w| num(&w["id"])).max().unwrap_or(0);
         if newest > self.last_word {
             (self.last_word, self.took_at) = (newest, drawn);
         }
-        let count = |hex: &str| want.iter().filter(|m| m.1 == hex).count();
+        let count = |curse: &str| want.iter().filter(|m| m.1 == curse).count();
         let rum = count("rum") as u64;
         let asleep = if g["phase"] == "last_call" { 0 } else { (self.took_at + rum).saturating_sub(drawn) };
-        let effects: HashMap<&str, &Value> =
-            list(&g["effects"]).iter().map(|e| (e["hex"].as_str().unwrap(), e)).collect();
-        assert_eq!(effects.len(), list(&g["effects"]).len(), "one entry for each curse");
-        for hex in ["ballast", "fog", "rum"] {
-            let stacks = count(hex);
-            let Some(e) = effects.get(hex) else {
-                assert_eq!(stacks, 0, "{hex} is missing");
+        let by_name = |key: &str, name: &str| -> HashMap<String, &Value> {
+            let found: HashMap<_, _> = list(&g[key]).iter().map(|x| (x[name].as_str().unwrap().to_string(), x)).collect();
+            assert_eq!(found.len(), list(&g[key]).len(), "one entry for each of the {key}");
+            found
+        };
+        let (curses, tools) = (by_name("curses", "curse"), by_name("tools", "tool"));
+        assert!(curses.len() <= 3 && tools.len() <= 3);
+        for curse in ["ballast", "fog", "rum"] {
+            let stacks = count(curse);
+            let Some(c) = curses.get(curse) else {
+                assert_eq!(stacks, 0, "{curse} is missing");
                 continue;
             };
-            assert!(stacks > 0, "{hex} from nowhere");
-            assert_eq!(e["stacks"], json!(stacks), "{hex}");
-            let min = [None, Some(4), Some(5), Some(6)][stacks.min(3)].filter(|_| hex == "ballast");
-            assert_eq!(e["count"], json!(min));
-            assert_eq!(e["tiles"], json!((hex == "rum" && asleep > 0).then_some(asleep)));
-            assert!(e["next"].is_null());
-            assert!(e["map"].is_null() && list(&e["posters"]).is_empty());
+            assert!(stacks > 0, "{curse} from nowhere");
+            assert_eq!(c["stacks"], json!(stacks), "{curse}");
+            let min = [None, Some(4), Some(5), Some(6)][stacks.min(3)].filter(|_| curse == "ballast");
+            assert_eq!(c["min_len"], json!(min));
+            assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then_some(asleep)));
         }
 
         // Tiles flipped while I'm asleep have no letter, wherever they are mentioned.
@@ -294,27 +296,26 @@ impl Secrets {
             down.extend(hidden.then_some(id));
         }
 
-        // Everyone is told which blessings there are. What they show is for their owner alone.
-        let blessings: Vec<&Value> = list(&g["blessings"]).iter().collect();
-        assert!(blessings.len() <= 1);
-        for hex in ["spyglass", "wanted_poster", "treasure_map"] {
-            let mine = blessings.iter().any(|b| b["hex"] == hex && num(&b["player"]) == me);
-            assert_eq!(effects.contains_key(hex), mine, "{hex}");
+        // Everyone is told who has which tools. What they show is for their owner alone.
+        let holders = list(&g["holders"]);
+        assert!(holders.len() <= 1);
+        for tool in ["spyglass", "bounty_license", "treasure_map"] {
+            let mine = holders.iter().any(|h| h["tool"] == tool && num(&h["player"]) == me);
+            assert_eq!(tools.contains_key(tool), mine, "{tool}");
         }
-        assert!(effects.len() <= 6);
-        if let Some(next) = effects.get("spyglass").and_then(|e| e["next"].as_str()) {
+        if let Some(next) = tools.get("spyglass").and_then(|t| t["next"].as_str()) {
             assert_eq!(next, self.letters[&drawn]);
             self.note("spied", 1);
         }
         let visible = |id: &Value| others.iter().any(|w| w["id"] == *id && w["hidden"] == false);
         let seen = |id: &Value| visible(id) || mine.iter().any(|w| w["id"] == *id);
-        for p in effects.get("wanted_poster").map_or(&[][..], |e| list(&e["posters"])) {
-            assert!(seen(&p["word"]) && (1..=2).contains(&list(&p["letters"]).len()));
-            self.note("poster", 1);
-            self.note("own poster", !visible(&p["word"]) as usize);
+        for b in tools.get("bounty_license").map_or(&[][..], |t| list(&t["bounties"])) {
+            assert!(seen(&b["word"]) && (1..=2).contains(&list(&b["letters"]).len()));
+            self.note("bounty", 1);
+            self.note("own bounty", !visible(&b["word"]) as usize);
         }
-        if let Some(m) = effects.get("treasure_map").map(|e| &e["map"]).filter(|m| !m.is_null()) {
-            assert!((1..=3).contains(&num(&effects["treasure_map"]["count"])));
+        if let Some(m) = tools.get("treasure_map").map(|t| &t["map"]).filter(|m| !m.is_null()) {
+            assert!((1..=3).contains(&num(&tools["treasure_map"]["left"])));
             assert!(list(&m["tiles"]).iter().all(|t| !down.contains(&num(t))));
             assert!(list(&m["words"]).iter().all(seen));
             self.note("map", 1);
@@ -323,7 +324,7 @@ impl Secrets {
 
         // Everyone sees the same announcement.
         if let Some(a) = Some(&g["award"]).filter(|a| !a.is_null()) {
-            assert!(blessings.iter().any(|b| b["hex"] == a["hex"] && b["player"] == a["player"]));
+            assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["player"]));
             assert!((1..=10_000).contains(&num(&a["ms_left"])));
             self.note("announced", 1);
         }
@@ -350,20 +351,21 @@ impl Secrets {
         let mut rest = state.clone();
         rest["config"].take();
         rest["game"]["marks"].take();
-        rest["game"]["effects"].take();
+        rest["game"]["curses"].take();
+        rest["game"]["tools"].take();
         rest["game"]["pot"].take();
         rest["events"].take();
         assert!(fog > 0 || !rest.to_string().contains('?'), "nothing is hidden without Fog");
         // Somebody may well call FOG or MAP.
         rest["game"]["log"].take();
         let rest = rest.to_string();
-        for secret in ["ballast", "fog", "rum", "stacks", "posters", "map"] {
+        for secret in ["ballast", "fog", "rum", "stacks", "bounties", "map"] {
             assert!(!rest.contains(&format!("\"{secret}")), "{secret} in {rest}");
         }
 
         self.note("fogged", fog);
         self.note("active", want.len());
-        self.note("stacked", effects.values().filter(|e| num(&e["stacks"]) > 1).count());
+        self.note("stacked", curses.values().filter(|c| num(&c["stacks"]) > 1).count());
         self.note("long log", (list(&g["log"]).len() > 8) as usize);
     }
 }
@@ -372,7 +374,7 @@ impl Secrets {
 /// Tiles are drawn at random, so they play on until everything worth checking has come up.
 #[tokio::test(start_paused = true)]
 async fn party_secrets_stay_with_their_holder() {
-    use word_pirates::party::Amount;
+    use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
     let common: Vec<_> = dict.entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
     let room = harbor().open().unwrap();
@@ -397,12 +399,12 @@ async fn party_secrets_stay_with_their_holder() {
                     } else if v["t"] == "reject" {
                         // Only whoever has a curse is ever refused because of it.
                         let why = v["reason"]["why"].as_str().unwrap();
-                        if let Some(hex) = [("ballast", "ballast"), ("asleep", "rum")]
+                        if let Some(curse) = [("ballast", "ballast"), ("asleep", "rum")]
                             .iter()
-                            .find_map(|(w, hex)| (*w == why).then_some(*hex))
+                            .find_map(|(w, curse)| (*w == why).then_some(*curse))
                         {
-                            let effects = list(&c.state["game"]["effects"]);
-                            assert!(effects.iter().any(|e| e["hex"] == hex && num(&e["stacks"]) > 0), "{v}");
+                            let curses = list(&c.state["game"]["curses"]);
+                            assert!(curses.iter().any(|c| c["curse"] == curse && num(&c["stacks"]) > 0), "{v}");
                             *seen.entry("refused").or_default() += 1;
                         }
                     }
@@ -437,7 +439,7 @@ async fn party_secrets_stay_with_their_holder() {
             list(&end["marks"]).iter().map(|m| (num(&m[0]), m[1].as_str().unwrap().to_string())).collect();
         assert_eq!(curses.len(), 10, "every cursed tile is revealed, even the loose ones");
         assert_eq!(end["marks"], bob.state["game"]["marks"]);
-        assert!(list(&end["effects"]).is_empty());
+        assert!(list(&end["curses"]).is_empty() && list(&end["tools"]).is_empty());
         let placed = list(&end["words"]).iter().flat_map(|w| list(&w["tiles"]));
         let letters: HashMap<u64, String> = placed
             .chain(list(&end["pot"]))
@@ -460,7 +462,7 @@ async fn party_secrets_stay_with_their_holder() {
             secrets.seen.iter().for_each(|(what, n)| *seen.entry(what).or_default() += n);
         }
         println!("after game {round}: {seen:?}");
-        let all = ["fogged", "active", "stacked", "long log", "refused", "face down", "spied", "poster", "own poster", "map", "announced"];
+        let all = ["fogged", "active", "stacked", "long log", "refused", "face down", "spied", "bounty", "own bounty", "map", "announced"];
         if all.iter().all(|what| seen.get(what).is_some_and(|n| *n > 0)) {
             break;
         }

@@ -73,7 +73,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
     let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
     let mut flip_at;
     while g.phase != Phase::Over {
-        // Bots don't need to read about a blessing.
+        // Bots don't need to read about a tool.
         g.resume(now);
         {
             t.pot.push(g.board.pot.len());
@@ -82,7 +82,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
             for i in 0..n {
                 let id = i as u32;
                 if ideas[i].as_ref().map_or(true, |x| now < x.2) {
-                    let level = levels[i].with_help(g.blessings(id));
+                    let level = levels[i].with_help(g.tools(id));
                     ideas[i] = (g.asleep_for(id) == 0)
                         .then(|| bot::look(dict, bait, &g.sight(id), id, level, &mut rng))
                         .flatten()
@@ -157,14 +157,14 @@ fn lab() {
 #[ignore]
 fn party_lab() {
     const GAMES: u64 = 60;
-    use word_pirates::party::Amount;
+    use word_pirates::curses::Amount;
     use Level::*;
     let dict = Dictionary::embedded();
     let lineups = [vec![Medium, Hard], vec![Medium, Medium, Hard], vec![Easy, Medium]];
     let mut setups = vec![("normal", Config::default())];
     let lots = Config { party: true, party_amount: Amount::Many, ..Config::default() };
-    setups.push(("lots, no blessings", Config { blessings: vec![], ..lots.clone() }));
-    setups.push(("blessings only", Config { hexes: vec![], ..lots.clone() }));
+    setups.push(("lots, no tools", Config { tools: vec![], ..lots.clone() }));
+    setups.push(("tools only", Config { curses: vec![], ..lots.clone() }));
     setups.push(("lots", lots));
     let all: Vec<_> = lineups.iter().flat_map(|l| setups.iter().map(move |(name, config)| (l, name, config))).collect();
     let tallies = run(&dict, &all.iter().map(|(l, _, config)| (*config, &l[..], GAMES)).collect::<Vec<_>>());

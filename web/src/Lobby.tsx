@@ -2,8 +2,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
-import { HEXES } from "./party";
-import { BAG_SIZE, type Config, type Hex, type Level } from "./protocol";
+import { CURSES, TOOLS } from "./party";
+import { BAG_SIZE, type Config, type Curse, type Level, type Tool } from "./protocol";
 
 const LEVELS: Record<Level, string> = { easy: "Easy", medium: "Medium", hard: "Hard", tutor: "Tutor" };
 
@@ -173,41 +173,37 @@ function Settings({ config, editable, change }: { config: Config; editable: bool
 }
 
 function PartySettings({ config, set, amount }: { config: Config; set(part: Partial<Config>): void; amount: ComponentChildren }) {
-  const kinds = Object.keys(HEXES) as Hex[];
-  const list = (title: string, key: "hexes" | "blessings", blessing?: true) => {
-    const chosen: Hex[] = config[key];
-    return (
-      <div class={blessing ? "blessing" : "curse"}>
-        <h3>{title}</h3>
-        {kinds.filter((h) => HEXES[h].blessing === blessing).map((h) => (
-          <label class="tick" key={h}>
-            <input
-              type="checkbox"
-              checked={chosen.includes(h)}
-              onChange={(e) => set({ [key]: e.currentTarget.checked ? [...chosen, h] : chosen.filter((x) => x !== h) })}
-            />
-            <span><b>{HEXES[h].name}.</b> {HEXES[h].about}</span>
-          </label>
-        ))}
-      </div>
-    );
-  };
+  const list = <K extends string>(title: string, look: string, all: Record<K, { name: string; about: string }>, chosen: K[], choose: (c: K[]) => void) => (
+    <div class={look}>
+      <h3>{title}</h3>
+      {(Object.keys(all) as K[]).map((k) => (
+        <label class="tick" key={k}>
+          <input
+            type="checkbox"
+            checked={chosen.includes(k)}
+            onChange={(e) => choose(e.currentTarget.checked ? [...chosen, k] : chosen.filter((x) => x !== k))}
+          />
+          <span><b>{all[k].name}.</b> {all[k].about}</span>
+        </label>
+      ))}
+    </div>
+  );
   return (
     <div class={`party ${config.party ? "on" : ""}`}>
       <label class="tick big">
         <input type="checkbox" checked={config.party} onChange={(e) => set({ party: e.currentTarget.checked })} />
         <span>
           <b>Party mode.</b> Some tiles are secretly cursed, and only whoever takes one finds out. The more you hold, the
-          worse it gets. Whoever is last gets a blessing to help them catch up.
+          worse it gets. Whoever is last gets a pirate tool to help them catch up.
         </span>
       </label>
       {config.party && (
         <>
           {amount}
           <details>
-            <summary>What can turn up ({config.hexes.length + config.blessings.length} of {kinds.length})</summary>
-            {list("Curses", "hexes")}
-            {list("Blessings", "blessings", true)}
+            <summary>What can turn up ({config.curses.length + config.tools.length} of {Object.keys(CURSES).length + Object.keys(TOOLS).length})</summary>
+            {list<Curse>("Curses", "curse", CURSES, config.curses, (curses) => set({ curses }))}
+            {list<Tool>("Pirate tools", "tool", TOOLS, config.tools, (tools) => set({ tools }))}
           </details>
         </>
       )}
