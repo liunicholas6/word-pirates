@@ -123,7 +123,7 @@ export const Rules = () => (
   <section class="rules">
     <h2>How to play</h2>
     <p>
-      Take turns fishing up letter tiles with the spacebar, or wait 10 seconds to fish up a tile automatically.
+      Take turns fishing up letter tiles. You can fish a tile with the space bar, or wait until the tile is fished up automatically.
     </p>
     <p>
       Take letter tiles by calling words. You can call a word by anagramming tiles in the middle.
