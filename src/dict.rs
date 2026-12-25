@@ -63,8 +63,6 @@ pub struct Entry {
 pub struct Dictionary {
     entries: Vec<Entry>,
     index: HashMap<Box<str>, u32>,
-    /// Well-known words by their letters with any one taken out. Filled in when first needed.
-    one_more: OnceLock<HashMap<Counts, Vec<u32>>>,
     /// Filled in when first needed.
     by_frequency: OnceLock<ByFrequency>,
 }
@@ -76,9 +74,6 @@ struct ByFrequency {
     /// Positions in `Dictionary::entries`.
     entries: Vec<u32>,
 }
-
-/// Words at least this common are well known (see `Entry::frequency`).
-const WELL_KNOWN: u8 = 45;
 
 /// Used only for words in a custom list that the prepared data doesn't know.
 const ENDINGS: &[&str] = &["s", "es", "d", "ed", "r", "er", "ing", "ly", "y", "ness", "less", "ful"];
@@ -116,7 +111,7 @@ impl Dictionary {
 
     fn from_entries(entries: Vec<Entry>) -> Self {
         let index = entries.iter().enumerate().map(|(i, e)| (e.text.clone(), i as u32)).collect();
-        Self { entries, index, one_more: OnceLock::new(), by_frequency: OnceLock::new() }
+        Self { entries, index, by_frequency: OnceLock::new() }
     }
 
     /// Swap in another word list (one word per line), keeping what we know about shared words.
@@ -148,22 +143,6 @@ impl Dictionary {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
-    }
-
-    /// Well-known words that are the letters of `word` and one more, in any order.
-    pub fn one_letter_more(&self, word: &str) -> impl Iterator<Item = &Entry> {
-        let by_letters = self.one_more.get_or_init(|| {
-            let mut map: HashMap<Counts, Vec<u32>> = HashMap::new();
-            for (i, e) in self.entries.iter().enumerate().filter(|(_, e)| e.frequency >= WELL_KNOWN) {
-                for letter in (0..26).filter(|&l| e.counts[l] > 0) {
-                    let mut rest = e.counts;
-                    rest[letter] -= 1;
-                    map.entry(rest).or_default().push(i as u32);
-                }
-            }
-            map
-        });
-        by_letters.get(&counts(word)).into_iter().flatten().map(|&i| &self.entries[i as usize])
     }
 
     /// Words of these lengths and at least this common that contain all of `least` and nothing beyond

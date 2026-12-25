@@ -15,12 +15,13 @@
 //! time has no memory (it is exponential), so looking again neither helps nor hurts, and bots of
 //! the same level have equal chances however often the board changes.
 
-use crate::dict::Dictionary;
+use crate::dict::{counts, Counts, Dictionary, FormRule};
 use crate::game::{Board, Config, PlayerId};
 use crate::party::{Blessing, Sight};
 use rand::distributions::{Distribution, WeightedIndex};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -181,16 +182,41 @@ fn similarity(old: &str, new: &str) -> f64 {
     longest.saturating_sub(1) as f64 / (a.len().max(2) - 1) as f64
 }
 
-/// How many well-known words are `word` and one more letter.
-fn ways_to_steal(dict: &Dictionary, sight: &Sight, word: &str) -> usize {
-    dict.one_letter_more(word).filter(|e| !dict.is_form_of(&e.text, word, sight.forms)).count()
+/// Words at least this common are ones a beginner might steal with (see `Entry::frequency`).
+const WELL_KNOWN: u8 = 45;
+
+/// Tells a generous bot which words are easy to steal. Depends only on the word list, so one is
+/// enough for every game.
+pub struct Bait {
+    /// Well-known words by their letters with any one taken out.
+    one_more: HashMap<Counts, Vec<Box<str>>>,
+}
+
+impl Bait {
+    pub fn new(dict: &Dictionary) -> Self {
+        let mut one_more: HashMap<Counts, Vec<Box<str>>> = HashMap::new();
+        for e in dict.entries().iter().filter(|e| e.frequency >= WELL_KNOWN) {
+            for letter in (0..26).filter(|&l| e.counts[l] > 0) {
+                let mut rest = e.counts;
+                rest[letter] -= 1;
+                one_more.entry(rest).or_default().push(e.text.clone());
+            }
+        }
+        Self { one_more }
+    }
+
+    /// How many well-known words are `word` and one more letter, in any order.
+    fn ways_to_steal(&self, dict: &Dictionary, word: &str, forms: FormRule) -> usize {
+        let longer = self.one_more.get(&counts(word)).into_iter().flatten();
+        longer.filter(|new| !dict.is_form_of(new, word, forms)).count()
+    }
 }
 
 /// A generous bot takes its time once it holds more words than this.
 const PLENTY: usize = 2;
 
 /// Look at the board once.
-pub fn look(dict: &Dictionary, sight: &Sight, player: PlayerId, level: Level, rng: &mut impl Rng) -> Option<Idea> {
+pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, level: Level, rng: &mut impl Rng) -> Option<Idea> {
     let h = level.habits();
     let newest = sight.board.pot.iter().max_by_key(|t| t.id).map(|t| t.letter);
     let weigh = |p: &Play| {
@@ -203,14 +229,14 @@ pub fn look(dict: &Dictionary, sight: &Sight, player: PlayerId, level: Level, rn
         // Eyes go to the tile that was just turned over.
         let fresh = if newest.is_some_and(|l| p.word.contains(l)) { 1.5 } else { 1.0 };
         // Jump at any small word that can be stolen, the easier the better.
-        let bait = match h.generous && p.took.is_empty() {
-            true => match ways_to_steal(dict, sight, &p.word) {
+        let tempting = match h.generous && p.took.is_empty() {
+            true => match bait.ways_to_steal(dict, &p.word, sight.forms) {
                 0 => 0.15,
                 n => 0.6 + n.min(5) as f64 / 5.0,
             },
             false => 1.0,
         };
-        common * length * steals * fresh * bait
+        common * length * steals * fresh * tempting
     };
     let mut options = plays(dict, sight, player, h.vocabulary, h.longest);
     let hard = |p: &Play| h.vocabulary as usize + h.harder as usize * p.word.len().saturating_sub(3);
@@ -255,26 +281,24 @@ pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
 
 #[cfg(test)]
 mod tests {
-    use super::{similarity, ways_to_steal};
+    use super::{similarity, Bait, WELL_KNOWN};
     use crate::dict::{fits, Dictionary, FormRule};
-    use crate::game::{Board, Config};
-    use crate::party::Sight;
 
     #[test]
     fn ways_to_steal_agrees_with_a_full_search() {
         let dict = Dictionary::embedded();
+        let bait = Bait::new(&dict);
         for form_rule in [FormRule::Root, FormRule::Inflections] {
-            let sight = Sight::plain(&Board::default(), &Config { form_rule, ..Config::default() });
             // Everyday words, which have the most ways, and a spread of the rest.
             let some = dict.entries().iter().enumerate().filter(|(i, e)| e.text.len() <= 6 && (i % 40 == 0 || e.frequency >= 52));
             for (_, old) in some {
                 let slow = dict
                     .entries()
                     .iter()
-                    .filter(|e| e.frequency >= 45 && e.text.len() == old.text.len() + 1 && fits(&old.counts, &e.counts))
+                    .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && fits(&old.counts, &e.counts))
                     .filter(|e| !dict.is_form_of(&e.text, &old.text, form_rule))
                     .count();
-                assert_eq!(ways_to_steal(&dict, &sight, &old.text), slow, "{}", old.text);
+                assert_eq!(bait.ways_to_steal(&dict, &old.text, form_rule), slow, "{}", old.text);
             }
         }
     }
