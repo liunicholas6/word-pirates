@@ -9,7 +9,7 @@ The wording here is a copy from when the index was made, so it does not follow y
 
 ## Before you edit
 
-- **Numbers are typed into the text.** The 10 seconds in "How to play" are the default in [game.rs](src/game.rs), and the host can change them. The fog amounts follow [curses.rs](src/curses.rs). "Three treasures" and "a quarter of the game" follow [tools.rs](src/tools.rs). The 20 seconds in the last call lesson follow [lesson.rs](src/lesson.rs). Rewording is safe, but a new number has to change there too.
+- **Numbers are typed into the text.** The fog amounts follow [curses.rs](src/curses.rs). "Three treasures" and "a quarter of the game" follow [tools.rs](src/tools.rs). The 20 seconds in the last call lesson follow [lesson.rs](src/lesson.rs). Rewording is safe, but a new number has to change there too.
 - **The lesson hints depend on the scripted tiles.** TEN, W, H, PAR, TIES and "starts with P" match the letters dealt by [lesson.rs](src/lesson.rs).
 - **Some text shows in several places.** The `about` of a curse or tool is in the lobby and in tooltips, and `now` is in the game and the lessons. Each is written once, in [party.tsx](web/src/party.tsx).
 - **Rebuild the page afterwards:** `cd web && npm install && npm run build`. The server ships `web/dist`, so edits to `web/` do not show until then.
@@ -18,7 +18,7 @@ The wording here is a copy from when the index was made, so it does not follow y
 
 ### Home page
 
-- [Home.tsx:126](web/src/Home.tsx#L126) *How to play:* Take turns fishing up letter tiles with the spacebar, or wait 10 seconds to fish up a tile automatically.
+- [Home.tsx:126](web/src/Home.tsx#L126) *How to play:* Take turns fishing up letter tiles. You can fish a tile with the space bar, or wait until the tile is fished up automatically.
 - [Home.tsx:129](web/src/Home.tsx#L129) Take letter tiles by calling words. You can call a word by anagramming tiles in the middle.
 - [Home.tsx:132](web/src/Home.tsx#L132) Additionally, you can steal a word on the board by using all of its letters and adding at least one more from the middle:
 - [Home.tsx:135](web/src/Home.tsx#L135) *Example:* care + s = scare
