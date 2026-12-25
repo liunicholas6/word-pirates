@@ -24,6 +24,8 @@ const PROBLEMS: Record<ErrorKind, string> = {
 export interface Refusal {
   word: string;
   reason: Reason;
+  /** The word had been waiting for the next tile. */
+  queued: boolean;
   at: number;
 }
 
@@ -100,9 +102,9 @@ function App() {
         setReceived(performance.now());
         if (s.stage !== "over") setSteals({});
       },
-      reject(word, reason) {
+      reject(word, reason, queued) {
         play("no");
-        setRefusal({ word, reason, at: performance.now() });
+        setRefusal({ word, reason, queued, at: performance.now() });
       },
       steals: (word, found) => setSteals((all) => ({ ...all, [word]: found })),
       error(kind) {

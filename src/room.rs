@@ -411,7 +411,7 @@ impl Room {
             // First things first.
             ClientMsg::Flip if step.is_some_and(|s| !matches!(s, Some(Step::Flip(_)))) => {}
             ClientMsg::Claim { word } if step.is_some_and(|s| !matches!(s, Some(Step::Call(..)))) => {
-                self.refuse(id, &word, Reject::Paused);
+                self.refuse(id, &word, Reject::Paused, false);
             }
             ClientMsg::Config { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::ToLobby
                 if self.coach.is_some() => {}
@@ -422,7 +422,13 @@ impl Room {
             }
             ClientMsg::Claim { word } => {
                 if let Err(reason) = self.claim(id, &word) {
-                    self.refuse(id, &word, reason);
+                    self.refuse(id, &word, reason, false);
+                }
+            }
+            ClientMsg::Unqueue => {
+                if let Some(g) = &mut self.game {
+                    g.unqueue(id);
+                    self.dirty = true;
                 }
             }
             ClientMsg::Ready => self.ready(id),
@@ -602,7 +608,27 @@ impl Room {
         let now = self.now();
         let bot = self.player(id).is_some_and(|p| p.bot.is_some());
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
-        let events = game.call(id, word, now, &self.dict)?;
+        let events = match game.call(id, word, now, &self.dict) {
+            // Not yet, but with the next tile it will be. Bots don't plan ahead.
+            Err(why) if !bot && game.paused_for(now) == 0 => match game.queue(id, word, &self.dict) {
+                Ok(()) => {
+                    self.dirty = true;
+                    return Ok(());
+                }
+                // The letters are there, or will be, but that's not all it takes.
+                Err(not_even_then) if why == Reject::MissingLetters => return Err(not_even_then),
+                Err(_) => return Err(why),
+            },
+            called => called?,
+        };
+        self.took(id, word, events);
+        Ok(())
+    }
+
+    /// `id` made `word`, which led to these events.
+    fn took(&mut self, id: PlayerId, word: &str, events: Vec<Event>) {
+        let bot = self.player(id).is_some_and(|p| p.bot.is_some());
+        let Some(game) = &mut self.game else { return };
         // Any word made of the marked letters will do. Bots don't look at the map, so all of theirs
         // count.
         let map = self.finds.get(&id).and_then(|f| f.map.as_ref());
@@ -610,7 +636,29 @@ impl Room {
             game.found_treasure(id);
         }
         self.game_events(events);
-        Ok(())
+    }
+
+    /// Tiles moved. Take the words that were waiting for the tile that just came up, or drop those
+    /// that somebody's word has made impossible.
+    fn check_queue(&mut self, flipped: bool, taken_by: Option<PlayerId>) {
+        let now = self.now();
+        let Some(game) = &mut self.game else { return };
+        let mut off = vec![];
+        if let Some(by) = taken_by {
+            off = game.recheck_queue(by, &self.dict);
+        }
+        if flipped {
+            for (id, word) in game.queue_due() {
+                let Some(game) = &mut self.game else { return };
+                match game.take(id, &word, now, &self.dict) {
+                    Ok(events) => self.took(id, &word, events),
+                    Err(why) => off.push((id, word, why)),
+                }
+            }
+        }
+        for (id, word, why) in off {
+            self.refuse(id, &word, why, true);
+        }
     }
 
     /// Go on with the game as soon as everyone has read about the tool.
@@ -627,14 +675,14 @@ impl Room {
         }
     }
 
-    fn refuse(&mut self, id: PlayerId, word: &str, mut reason: Reject) {
+    fn refuse(&mut self, id: PlayerId, word: &str, mut reason: Reject, queued: bool) {
         // A refusal names the word it is about, which may be one this player can't see.
         if let (Some(g), Reject::SameRoot { word } | Reject::OnlyRearranged { word }) = (&self.game, &mut reason) {
             hide(word, g, &g.fogged(id));
         }
         let word: String = word.chars().take(20).collect();
         if let Some((_, out)) = self.player(id).and_then(|p| p.conn.as_ref()) {
-            send(out, &ServerMsg::Reject { word: &word, reason });
+            send(out, &ServerMsg::Reject { word: &word, reason, queued });
         }
     }
 
@@ -657,6 +705,11 @@ impl Room {
             self.ready.clear();
             self.shift_bots(pause as i64);
         }
+        let flipped = events.iter().any(|e| matches!(e, Event::Flip { .. }));
+        let taken_by = events.iter().find_map(|e| match e {
+            Event::Claim(c) => Some(c.player),
+            _ => None,
+        });
         self.teach(&events);
         self.events.extend(events.into_iter().map(RoomEvent::Game));
         if over {
@@ -666,6 +719,7 @@ impl Room {
                 game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.player).collect();
             self.players.iter_mut().filter(|p| winners.contains(&p.id)).for_each(|p| p.wins += 1);
         }
+        self.check_queue(flipped, taken_by);
         self.board_changed();
     }
 
@@ -1010,7 +1064,10 @@ impl Room {
         let view = |t: &HeldTool| ToolView {
             tiles: t.until - g.drawn,
             shows: match t.tool {
-                Tool::Spyglass => Shows::Spyglass { next: g.next_tile() },
+                Tool::Spyglass => Shows::Spyglass {
+                    next: g.next_tile(),
+                    queued: g.queued(player).map(String::from),
+                },
                 Tool::BountyLicense => {
                     Shows::BountyLicense { bounties: found.map_or(vec![], |f| bounties(g, player, &f.bounties)) }
                 }
@@ -1212,6 +1269,152 @@ mod tests {
         assert!(after == flip_at || after == flip_at - 6000);
         room.ready(bob);
         assert_eq!(room.game.as_ref().unwrap().deadline, room.now() + 10_000, "only once");
+    }
+
+    /// Ann has a Spyglass until the fifth tile, when the next tool is due. Bob flips first.
+    struct Lookout {
+        room: Room,
+        ann: PlayerId,
+        bob: PlayerId,
+        to_ann: mpsc::Receiver<Utf8Bytes>,
+        to_bob: mpsc::Receiver<Utf8Bytes>,
+        _ideas: mpsc::Receiver<Cmd>,
+    }
+
+    impl Lookout {
+        fn new(tiles: &str, pot: &str) -> Self {
+            let (tx, _ideas) = mpsc::channel(4096);
+            let mut room = test_room(tx);
+            let mut join = |name| {
+                let (out, inbox) = mpsc::channel(4096);
+                (room.join(name, None, out).unwrap().player, inbox)
+            };
+            let ((ann, to_ann), (bob, to_bob)) = (join("Ann"), join("Bob"));
+            let config = Config { party: true, curses: vec![], ..Config::default() };
+            let mut g = Game::stacked(config, &[bob, ann], &format!("{tiles:z<20}"), 1, 0);
+            g.give_tool(ann, Tool::Spyglass, 5);
+            g.put_in_pot(pot);
+            room.game = Some(g);
+            Self { room, ann, bob, to_ann, to_bob, _ideas }
+        }
+
+        fn game(&mut self) -> &mut Game {
+            self.room.game.as_mut().unwrap()
+        }
+
+        fn flip(&mut self) {
+            let g = self.game();
+            let events = g.tick(g.deadline);
+            self.room.game_events(events);
+        }
+
+        fn queued(&self) -> Option<&str> {
+            self.room.game.as_ref().unwrap().queued(self.ann)
+        }
+
+        fn owner(&self, word: &str) -> Option<PlayerId> {
+            self.room.game.as_ref().unwrap().board.words.iter().find(|w| w.text == word).map(|w| w.owner)
+        }
+
+        /// The refusals that Ann and Bob have been sent since last time.
+        fn refusals(&mut self) -> [Vec<String>; 2] {
+            [&mut self.to_ann, &mut self.to_bob].map(|inbox| {
+                let all = std::iter::from_fn(|| inbox.try_recv().ok()).map(|m| m.to_string());
+                all.filter(|m| m.contains(r#""t":"reject""#)).collect()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_word_can_wait_for_the_tile_in_the_spyglass() {
+        let mut t = Lookout::new("s", "care");
+        let (ann, bob) = (t.ann, t.bob);
+        t.room.claim(bob, "care").unwrap();
+        // Only with a Spyglass, and only if the next tile will do.
+        assert_eq!(t.room.claim(bob, "scare"), Err(Reject::MissingLetters));
+        assert_eq!(t.room.claim(ann, "cream"), Err(Reject::MissingLetters));
+        assert_eq!(t.room.claim(ann, "cares"), Err(Reject::SameRoot { word: "care".into() }));
+        assert_eq!(t.queued(), None);
+        t.room.claim(ann, "scare").unwrap();
+        assert_eq!((t.queued(), t.owner("scare")), (Some("scare"), None));
+        t.room.message(ann, ClientMsg::Unqueue);
+        assert_eq!(t.queued(), None);
+
+        // The latest one counts, and a call that fails leaves it alone.
+        t.room.claim(ann, "races").unwrap();
+        t.room.claim(ann, "scare").unwrap();
+        t.room.claim(ann, "cream").unwrap_err();
+        // It's a secret.
+        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains("scare");
+        assert_eq!((sees(&t, ann), sees(&t, bob)), (true, false));
+
+        // It's taken along with the tile, and Ann flips next.
+        t.room.events.clear();
+        t.flip();
+        assert_eq!((t.owner("scare"), t.queued()), (Some(ann), None));
+        assert!(matches!(t.room.events[..], [RoomEvent::Game(Event::Flip { .. }), RoomEvent::Game(Event::Claim(_))]));
+        assert_eq!(t.game().current(), Some(ann));
+        assert_eq!(t.refusals(), [vec![], vec![]] as [Vec<String>; 2]);
+    }
+
+    #[tokio::test]
+    async fn a_waiting_word_is_dropped_once_it_cant_be_made() {
+        let mut t = Lookout::new("m", "tea");
+        let (ann, bob) = (t.ann, t.bob);
+        t.room.claim(ann, "team").unwrap();
+        t.room.claim(bob, "tea").unwrap();
+        assert_eq!(t.queued(), Some("team"), "it can be stolen from TEA instead");
+        t.game().put_in_pot("r");
+        t.room.claim(bob, "tear").unwrap();
+        assert_eq!(t.queued(), None);
+        let [told, others] = t.refusals();
+        assert!(told.len() == 1 && told[0].contains("too_late") && told[0].contains(r#""queued":true"#), "{told:?}");
+        assert!(others.is_empty());
+
+        // Making the word some other way is no reason to complain.
+        t.game().put_in_pot("ra");
+        t.room.claim(ann, "ram").unwrap();
+        assert_eq!(t.queued(), Some("ram"));
+        t.game().put_in_pot("m");
+        t.room.claim(ann, "ram").unwrap();
+        assert_eq!((t.owner("ram"), t.queued()), (Some(ann), None));
+        assert_eq!(t.refusals()[0].len(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_last_tile_in_the_spyglass_counts_too() {
+        let mut t = Lookout::new("vvvvd", "zebrasog");
+        let (ann, bob) = (t.ann, t.bob);
+        t.room.claim(bob, "zebras").unwrap();
+        (0..4).for_each(|_| t.flip());
+        t.room.claim(ann, "dog").unwrap();
+        t.flip();
+        // The game has stopped to announce the next tool, and Ann no longer has a Spyglass.
+        let now = t.room.now();
+        assert!(t.game().paused_for(now) > 0 && !t.game().has_tool(ann, Tool::Spyglass));
+        assert_eq!((t.owner("dog"), t.queued()), (Some(ann), None));
+        let deadline = t.game().deadline;
+        assert!(deadline > now + 15_000, "a full turn after the pause");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_word_needs_its_player_awake() {
+        for stacks in [1, 2] {
+            let mut t = Lookout::new("m", "teahip");
+            let ann = t.ann;
+            t.room.claim(ann, "team").unwrap();
+            // Ann then takes HIP, which has rum on it.
+            let hip: Vec<u16> = t.game().board.pot.iter().filter(|t| "hip".contains(t.letter)).map(|t| t.id).collect();
+            for id in &hip[..stacks] {
+                t.game().party.as_mut().unwrap().curses.tiles.insert(*id, Curse::Rum);
+            }
+            t.room.claim(ann, "hip").unwrap();
+            assert_eq!(t.game().asleep_for(ann), stacks as u16);
+            assert_eq!(t.queued().is_some(), stacks == 1, "one tile wakes them up in time");
+            t.flip();
+            assert_eq!(t.owner("team"), (stacks == 1).then_some(ann));
+            assert_eq!(t.refusals()[0].len(), stacks - 1);
+        }
     }
 
     /// Whoever makes the word on the map, or any other word of the same letters, has found it.

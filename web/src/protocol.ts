@@ -35,7 +35,7 @@ export type HeldTool = {
   /** How many tiles until it's gone. */
   tiles: number;
 } & (
-  | { tool: "spyglass"; /** The next tile. */ next: string | null }
+  | { tool: "spyglass"; /** The next tile. */ next: string | null; /** The word I'll take with it. */ queued: string | null }
   | { tool: "bounty_license"; bounties: Bounty[] }
   | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
 );
@@ -183,12 +183,13 @@ export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "bad_m
 export type ServerMsg =
   | { t: "welcome"; you: number; code: string; token: string }
   | ({ t: "state" } & State)
-  | { t: "reject"; word: string; reason: Reason }
+  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting for the next tile. */ queued: boolean }
   | { t: "steals"; word: number; steals: Steal[] }
   | { t: "error"; error: ErrorKind };
 
 export type ClientMsg =
   | { t: "ready" }
+  | { t: "unqueue" }
   | { t: "next" }
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }

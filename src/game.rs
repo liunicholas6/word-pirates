@@ -523,6 +523,7 @@ impl Game {
         if let Some(s) = self.seats.iter_mut().find(|s| s.player == player) {
             s.present = false;
         }
+        self.unqueue(player);
         if was_current {
             self.pass_turn();
             self.restart_clock(now);
@@ -624,10 +625,36 @@ impl Game {
 
     /// `player` calls out `word`. On success they own it and flip the next tile.
     pub fn call(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
-        let seat = self.seat(player)?;
         if self.paused_for(now) > 0 {
             return Err(Reject::Paused);
         }
+        self.take(player, word, now, dict)
+    }
+
+    /// Like `call`, but even while a tool is announced.
+    pub(crate) fn take(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
+        let (seat, word) = self.may_call(player, word, dict)?;
+        let plan = self.plan_for(player, &word, now, dict)?;
+
+        self.before = Some((self.board.clone(), player, now));
+        let claim = self.apply(player, word, plan);
+        if self.queued(player) == Some(&claim.word) {
+            self.unqueue(player);
+        }
+        self.claims.push(claim.clone());
+        self.turn = seat;
+        self.restart_clock(now);
+        self.took_word(player);
+        self.record(now);
+        let events = vec![Event::Claim(claim)];
+        self.log.extend(events.iter().cloned());
+        Ok(events)
+    }
+
+    /// Everything that can be wrong with a call, except where its letters come from. Returns the
+    /// player's seat and the word in lower case.
+    pub(crate) fn may_call(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(usize, String), Reject> {
+        let seat = self.seat(player)?;
         let word = word.trim().to_ascii_lowercase();
         if word.chars().count() < self.config.min_len as usize {
             return Err(Reject::TooShort { min: self.config.min_len });
@@ -641,18 +668,7 @@ impl Game {
         if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
             return Err(Reject::Ballast { min });
         }
-        let plan = self.plan_for(player, &word, now, dict)?;
-
-        self.before = Some((self.board.clone(), player, now));
-        let claim = self.apply(player, word, plan);
-        self.claims.push(claim.clone());
-        self.turn = seat;
-        self.restart_clock(now);
-        self.took_word(player);
-        self.record(now);
-        let events = vec![Event::Claim(claim)];
-        self.log.extend(events.iter().cloned());
-        Ok(events)
+        Ok((seat, word))
     }
 
     fn seat(&self, player: PlayerId) -> Result<usize, Reject> {

@@ -50,10 +50,10 @@ export const CURSES: Record<Curse, CurseText> = {
 export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
-    about: "Tile ahoy! See the next tile before anyone else does.",
-    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Look for it under the water, and have a word ready.` : "The bag is empty. Nothing left to see."),
-    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Look for it among the loose tiles.",
-    theirs: "They can see the next tile before anyone else does.",
+    about: "Tile ahoy! See the next tile before anyone else does, and call a word with it before it's even there.",
+    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Call a word with it right away, and it's yours the moment that tile comes up.` : "The bag is empty. Nothing left to see."),
+    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Call a word with it right away, and you'll take it the moment the tile comes up.",
+    theirs: "They can see the next tile before anyone else does, and take a word the moment it comes up.",
   },
   bounty_license: {
     name: "Bounty License",

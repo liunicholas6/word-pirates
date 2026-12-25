@@ -32,7 +32,7 @@ export const tab = store("session");
 export interface Handlers {
   welcome(you: number, session: Session): void;
   state(state: State): void;
-  reject(word: string, reason: Reason): void;
+  reject(word: string, reason: Reason, queued: boolean): void;
   steals(word: number, steals: Steal[]): void;
   error(error: ErrorKind): void;
   online(online: boolean): void;
@@ -104,7 +104,7 @@ export class Connection {
         this.on.state(msg);
         break;
       case "reject":
-        this.on.reject(msg.word, msg.reason);
+        this.on.reject(msg.word, msg.reason, msg.queued);
         break;
       case "steals":
         this.on.steals(msg.word, msg.steals);

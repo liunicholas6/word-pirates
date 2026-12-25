@@ -21,6 +21,8 @@ pub enum ClientMsg {
     // While playing:
     Flip,
     Claim { word: String },
+    /// Forget the word that is waiting for the next tile.
+    Unqueue,
     /// Done reading about a tool.
     Ready,
     /// In a lesson: done reading.
@@ -42,7 +44,8 @@ pub enum ClientMsg {
 pub enum ServerMsg<'a> {
     Welcome { you: PlayerId, code: &'a str, token: &'a str },
     State(Box<State<'a>>),
-    Reject { word: &'a str, reason: Reject },
+    /// `queued`: the word had been waiting for the next tile.
+    Reject { word: &'a str, reason: Reject, queued: bool },
     Steals { word: WordId, steals: &'a [Steal] },
     Error { error: ErrorKind },
 }
@@ -191,6 +194,8 @@ pub enum Shows {
     Spyglass {
         /// The next tile.
         next: Option<char>,
+        /// The word that will be taken with it.
+        queued: Option<String>,
     },
     BountyLicense {
         bounties: Vec<BountyView>,
