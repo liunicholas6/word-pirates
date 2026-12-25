@@ -1,7 +1,7 @@
 //! One task per room. It owns the game, so calls are judged strictly in the order they arrive.
 
 use crate::advice::{self, Poster};
-use crate::bot::{self, Idea, Level, Play};
+use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::dict::{counts, letters, Dictionary};
 use crate::game::{Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
 use crate::hindsight::{self, Steal};
@@ -71,12 +71,14 @@ pub struct RoomHandle {
 
 pub struct Harbor {
     dict: Arc<Dictionary>,
+    bait: Arc<Bait>,
     rooms: Mutex<HashMap<String, RoomHandle>>,
 }
 
 impl Harbor {
     pub fn new(dict: Arc<Dictionary>) -> Arc<Self> {
-        Arc::new(Self { dict, rooms: Mutex::default() })
+        let bait = Arc::new(Bait::new(&dict));
+        Arc::new(Self { dict, bait, rooms: Mutex::default() })
     }
 
     pub fn find(&self, code: &str) -> Option<RoomHandle> {
@@ -101,7 +103,7 @@ impl Harbor {
         let handle = RoomHandle { code: code.clone(), tx: tx.clone() };
         rooms.insert(code.clone(), handle.clone());
         let harbor = self.clone();
-        let room = Room::new(code.clone(), self.dict.clone(), tx);
+        let room = Room::new(code.clone(), self.dict.clone(), self.bait.clone(), tx);
         tokio::spawn(async move {
             // Run inside its own task so that even a panic removes the room from the list.
             let _ = tokio::spawn(room.run(rx)).await;
@@ -146,6 +148,7 @@ impl Player {
 struct Room {
     code: String,
     dict: Arc<Dictionary>,
+    bait: Arc<Bait>,
     tx: mpsc::Sender<Cmd>,
     started: Instant,
     rng: StdRng,
@@ -171,10 +174,11 @@ struct Room {
 }
 
 impl Room {
-    fn new(code: String, dict: Arc<Dictionary>, tx: mpsc::Sender<Cmd>) -> Self {
+    fn new(code: String, dict: Arc<Dictionary>, bait: Arc<Bait>, tx: mpsc::Sender<Cmd>) -> Self {
         Self {
             code,
             dict,
+            bait,
             tx,
             started: Instant::now(),
             rng: StdRng::from_entropy(),
@@ -697,7 +701,7 @@ impl Room {
         if thinkers.is_empty() && watchers.is_empty() {
             return;
         }
-        let dict = self.dict.clone();
+        let (dict, bait) = (self.dict.clone(), self.bait.clone());
         let (tx, version) = (self.tx.clone(), self.version);
         tokio::task::spawn_blocking(move || {
             for (player, sight, to_come, was, map, poster) in watchers {
@@ -708,7 +712,7 @@ impl Room {
                 let _ = tx.blocking_send(Cmd::Finds { player, version, finds });
             }
             for (player, level, sight) in thinkers {
-                let idea = bot::look(&dict, &sight, player, level, &mut rand::thread_rng());
+                let idea = bot::look(&dict, &bait, &sight, player, level, &mut rand::thread_rng());
                 let _ = tx.blocking_send(Cmd::BotIdea { player, version, idea });
             }
         });
@@ -1079,11 +1083,17 @@ pub fn send(out: &Outbox, msg: &ServerMsg) {
 mod tests {
     use super::*;
 
+    fn test_room(tx: mpsc::Sender<Cmd>) -> Room {
+        let dict = Arc::new(Dictionary::embedded());
+        let bait = Arc::new(Bait::new(&dict));
+        Room::new("TEST".into(), dict, bait, tx)
+    }
+
     /// Ann gets every blessing, and Bob a curse.
     #[tokio::test]
     async fn blessings_show_what_they_should_to_the_right_player() {
         let (tx, mut rx) = mpsc::channel(8);
-        let mut room = Room::new("TEST".into(), Arc::new(Dictionary::embedded()), tx);
+        let mut room = test_room(tx);
         let (out, _states) = mpsc::channel(64);
         let ann = room.join("Ann", None, out.clone()).unwrap().player;
         let (out, mut to_bob) = mpsc::channel(64);
@@ -1140,7 +1150,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn play_goes_on_once_everyone_is_ready() {
         let (tx, _rx) = mpsc::channel(4096);
-        let mut room = Room::new("TEST".into(), Arc::new(Dictionary::embedded()), tx);
+        let mut room = test_room(tx);
         let join = |room: &mut Room, name| {
             let (out, states) = mpsc::channel(4096);
             (room.join(name, None, out).unwrap().player, states)
@@ -1179,7 +1189,7 @@ mod tests {
     #[tokio::test]
     async fn words_from_the_map_are_counted() {
         let (tx, _rx) = mpsc::channel(4096);
-        let mut room = Room::new("TEST".into(), Arc::new(Dictionary::embedded()), tx);
+        let mut room = test_room(tx);
         let (out, _states) = mpsc::channel(64);
         let ann = room.join("Ann", None, out).unwrap().player;
         room.config.party = true;
@@ -1215,7 +1225,7 @@ mod tests {
     impl Class {
         fn new(lesson: Lesson) -> Self {
             let (tx, _ideas) = mpsc::channel(4096);
-            let mut room = Room::new("TEST".into(), Arc::new(Dictionary::embedded()), tx);
+            let mut room = test_room(tx);
             let (out, _states) = mpsc::channel(4096);
             let me = room.join("Ann", None, out).unwrap().player;
             room.learn(lesson, me);
