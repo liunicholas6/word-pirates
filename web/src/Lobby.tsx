@@ -193,8 +193,8 @@ function PartySettings({ config, set, amount }: { config: Config; set(part: Part
       <label class="tick big">
         <input type="checkbox" checked={config.party} onChange={(e) => set({ party: e.currentTarget.checked })} />
         <span>
-          <b>Party mode.</b> Some tiles are secretly cursed, and only whoever takes one finds out. The more you hold, the
-          worse it gets. Whoever is last gets a pirate tool to help them catch up.
+          <b>Party mode.</b> Some tiles are secretly cursed. The more curses you hold, the more restrictions you have on the plays you can make.
+          Every quarter of the game, whoever is last gets a pirate tool to help them catch up.
         </span>
       </label>
       {config.party && (
