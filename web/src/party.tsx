@@ -32,17 +32,17 @@ const fog = (c: HeldCurse) => FOG[Math.min(c.stacks, 4) - 1];
 export const CURSES: Record<Curse, CurseText> = {
   ballast: {
     name: "Ballast",
-    about: "Short words won't do. Every word you call must have at least 4 letters, then 5, then 6.",
-    now: (c) => `Short words won't do! You may not call any word with fewer than ${c.min_len} letters, not even to steal.`,
+    about: "Short words won't do. Every word you call must be at least a certain length.",
+    now: (c) => `Short words won't do! You may not call any word with fewer than ${c.min_len} letters.`,
   },
   fog: {
     name: "Fog",
-    about: "Fog hides a quarter of your opponents' words, oldest first. Then half, then three quarters, then everything.",
+    about: "Fog obscures your opponent's words.",
     now: (c) => `Fog rolls in and hides ${fog(c)[1]} of your opponents' words${c.stacks < 4 ? ", oldest first" : ""}. If you remember what's in there, you may still steal it.`,
   },
   rum: {
     name: "Rum",
-    about: "After taking a word, fall asleep until a tile is flipped. Then 2 tiles, then 3, and so on. You won't see those tiles until you wake up.",
+    about: "After taking a word, fall asleep until a number of tiles are fished up. You can't call words or see those tiles until you wake up.",
     now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} flipped. While you are asleep, you may not call any words, and new tiles stay face down.`,
   },
 };

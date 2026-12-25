@@ -53,7 +53,6 @@ export function Home({ problem, busy, enter }: Props) {
       <header>
         <Bunting text="WORD PIRATES" />
         <h1>Word Pirates</h1>
-        <p>Call words from the tiles on the table. Then steal everyone else's.</p>
       </header>
 
       <form
@@ -124,11 +123,13 @@ export const Rules = () => (
   <section class="rules">
     <h2>How to play</h2>
     <p>
-      Take turns flipping tiles into the middle. The moment you see a word, call it, whether or not it's your turn. It's
-      yours, and you flip next.
+      Take turns fishing up letter tiles with the spacebar, or wait 10 seconds to fish up a tile automatically.
     </p>
     <p>
-      Steal any word by using all of its letters and adding at least one more from the middle:
+      Take letter tiles by calling words. You can call a word by anagramming tiles in the middle.
+    </p>
+    <p>
+      Additionally, you can steal a word on the board by using all of its letters and adding at least one more from the middle:
     </p>
     <p class="example">
       <Letters text="care" /> <b>+</b> <Letters text="s" /> <b>=</b> <Letters text="scare" />
@@ -142,7 +143,7 @@ export const Rules = () => (
       CAREFUL.
     </p>
     <p>
-      When the bag is empty, everyone gets a last call. Each new word restarts it. Most letters wins.
+      When the bag is empty, everyone gets a last call. Each new word restarts it. Whoever has the most tiles at the end wins.
     </p>
   </section>
 );
