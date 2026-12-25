@@ -18,7 +18,7 @@ use std::collections::HashMap;
 const BALLAST_MIN: [u8; 3] = [4, 5, 6];
 /// Fog: how many quarters of the other players' words are hidden.
 const FOG_QUARTERS: [usize; 4] = [1, 2, 3, 4];
-/// Rum: how many tiles each stack adds to the ones that must be flipped before a player wakes up
+/// Rum: how many tiles each stack adds to the ones that must be fished before a player wakes up
 /// after taking a word.
 const RUM_TILES: u16 = 1;
 
@@ -48,7 +48,7 @@ pub enum Curse {
     Ballast,
     /// The oldest words of the other players are hidden.
     Fog,
-    /// No calls after taking a word until some more tiles are flipped, and those stay face down.
+    /// No calls after taking a word until some more tiles are fished, and those stay face down.
     Rum,
 }
 
@@ -145,19 +145,19 @@ impl Game {
         others
     }
 
-    /// How many more tiles must be flipped before `player` wakes from their Rum. Losing the Rum
+    /// How many more tiles must be fished before `player` wakes from their Rum. Losing the Rum
     /// wakes them at once, and so does the end of the bag, or they'd never get up.
     pub fn asleep_for(&self, player: PlayerId) -> u16 {
         let took_at = self.party.as_ref().and_then(|p| p.curses.took_at.get(&player));
         match took_at {
-            Some(at) if self.phase == Phase::Flipping => {
+            Some(at) if self.phase == Phase::Fishing => {
                 (at + rum_tiles(self.stacks(player, Curse::Rum))).saturating_sub(self.drawn)
             }
             _ => 0,
         }
     }
 
-    /// Loose tiles that were flipped while `player` was asleep. They can't see those until they wake.
+    /// Loose tiles that were fished while `player` was asleep. They can't see those until they wake.
     pub fn face_down(&self, player: PlayerId) -> Vec<u16> {
         if self.asleep_for(player) == 0 {
             return vec![];

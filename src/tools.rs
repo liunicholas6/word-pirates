@@ -23,7 +23,7 @@ const TREASURES: u8 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
-    /// Shows the next tile in the bag, and takes a word with it the moment it's flipped.
+    /// Shows the next tile in the bag, and takes a word with it the moment it's fished.
     Spyglass,
     /// Shows which letters would steal or extend the best words on the table.
     BountyLicense,
@@ -157,7 +157,7 @@ impl Game {
         off
     }
 
-    /// Whether `player` will be able to take `word` as soon as the next tile is flipped.
+    /// Whether `player` will be able to take `word` as soon as the next tile is fished.
     fn with_next_tile(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
         // That tile wakes up whoever has only one to go.
         if let tiles @ 2.. = self.asleep_for(player) {
@@ -176,7 +176,7 @@ impl Game {
     pub(crate) fn tile_drawn(&mut self) -> Option<Event> {
         let drawn = self.drawn;
         // The last one stays through last call.
-        let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Flipping)?.tools;
+        let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Fishing)?.tools;
         tools.held.values_mut().for_each(|held| held.retain(|t| drawn < t.until));
         let student = tools.student;
         let due = tools.awards.iter().position(|(_, when)| when.contains(&drawn))?;

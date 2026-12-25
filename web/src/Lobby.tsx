@@ -122,7 +122,7 @@ function Settings({ config, editable, change }: { config: Config; editable: bool
   const set = (part: Partial<Config>) => change({ ...config, ...part });
   const most = config.replacement ? 300 : BAG_SIZE[config.tile_set];
 
-  const number = (label: string, key: "tiles" | "flip_secs" | "last_call_secs" | "min_len", min: number, max: number, unit: string, step = 1) => (
+  const number = (label: string, key: "tiles" | "fish_secs" | "last_call_secs" | "min_len", min: number, max: number, unit: string, step = 1) => (
     <label class="slider">
       <span>{label}</span>
       <output>{config[key]} {unit}</output>
@@ -158,7 +158,7 @@ function Settings({ config, editable, change }: { config: Config; editable: bool
         tiles: v ? config.tiles : Math.min(config.tiles, BAG_SIZE[config.tile_set]),
       }))}
       {number("Game length", "tiles", 10, most, "tiles")}
-      {number("Time to flip", "flip_secs", 2, 60, "seconds")}
+      {number("Time to fish", "fish_secs", 2, 60, "seconds")}
       {number("Last call", "last_call_secs", 3, 60, "seconds")}
       {number("Shortest word", "min_len", 3, 6, "letters")}
       {choice("A steal can't be", "form_rule", [["root", "Any word with the same root"], ["inflections", "A plural, tense or comparison"]])}

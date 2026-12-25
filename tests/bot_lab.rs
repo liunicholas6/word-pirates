@@ -71,7 +71,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
     let mut g = Game::new(config.clone(), &ids, seed, 0);
     let mut now = 0u64;
     let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
-    let mut flip_at;
+    let mut fish_at;
     while g.phase != Phase::Over {
         // Bots don't need to read about a tool.
         g.resume(now);
@@ -89,10 +89,10 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
                         .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
                 }
             }
-            flip_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].flip_delay(&mut rng));
+            fish_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].fish_delay(&mut rng));
         }
         let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.1, i))).min();
-        let end = flip_at.min(g.deadline);
+        let end = fish_at.min(g.deadline);
         match next {
             Some((at, i)) if at <= end => {
                 now = at;
@@ -108,7 +108,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
             }
             _ => {
                 now = end;
-                if let Some(c) = g.current() { g.flip(c, now); } else { g.tick(now); }
+                if let Some(c) = g.current() { g.fish(c, now); } else { g.tick(now); }
             }
         }
     }

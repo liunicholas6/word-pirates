@@ -19,7 +19,7 @@ pub enum ClientMsg {
     /// Start a lesson. Also allowed after one, for another.
     Learn { name: String, lesson: Lesson },
     // While playing:
-    Flip,
+    Fish,
     Claim { word: String },
     /// Forget the word that is waiting for the next tile.
     Unqueue,
@@ -104,7 +104,7 @@ pub struct GameView<'a> {
     pub ms_total: u64,
     pub paused: bool,
     pub tiles_left: u16,
-    /// Tiles flipped while this player was asleep have a question mark for a letter.
+    /// Tiles fished while this player was asleep have a question mark for a letter.
     pub pot: Cow<'a, [Tile]>,
     pub words: Vec<WordView<'a>>,
     /// What happened lately.
@@ -160,7 +160,7 @@ pub struct StepView {
 pub enum StepKind {
     /// Read something.
     Card,
-    Flip,
+    Fish,
     /// See what the bot does.
     Watch,
     /// Call a word.

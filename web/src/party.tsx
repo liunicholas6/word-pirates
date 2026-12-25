@@ -43,7 +43,7 @@ export const CURSES: Record<Curse, CurseText> = {
   rum: {
     name: "Rum",
     about: "After taking a word, fall asleep until a number of tiles are fished up. You can't call words or see those tiles until you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} flipped. While you are asleep, you may not call any words, and new tiles stay face down.`,
+    now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} fished up. While you are asleep, you may not call any words, and new tiles stay face down.`,
   },
 };
 
@@ -238,7 +238,7 @@ export function Holdings({ curses, tools, fresh, learned, learn }: {
                 onFocus={(ev) => ev.currentTarget.matches(":focus-visible") && setPointed(x.id)}
                 onBlur={() => setPointed(null)}
                 onClick={(ev) => {
-                  // Clicked with a mouse or finger. Give the space bar back to flipping.
+                  // Clicked with a mouse or finger. Give the space bar back to fishing.
                   if (ev.detail) ev.currentTarget.blur();
                   setPointed(null);
                   setPinned(pinned === x.id ? null : x.id);

@@ -14,8 +14,8 @@ use std::collections::HashMap;
 pub type PlayerId = u32;
 pub type WordId = u32;
 
-/// Nobody can flip twice in a row faster than this, so a double tap doesn't turn two tiles.
-pub const MIN_FLIP_GAP_MS: u64 = 700;
+/// Nobody can fish twice in a row faster than this, so a double tap doesn't fish two tiles.
+pub const MIN_FISH_GAP_MS: u64 = 700;
 
 // ---------------------------------------------------------------------------- settings
 
@@ -49,7 +49,7 @@ pub struct Config {
     pub replacement: bool,
     /// How many tiles are drawn over the whole game.
     pub tiles: u16,
-    pub flip_secs: u16,
+    pub fish_secs: u16,
     pub last_call_secs: u16,
     pub min_len: u8,
     pub form_rule: FormRule,
@@ -70,7 +70,7 @@ impl Default for Config {
             tile_set: TileSet::Bananagrams,
             replacement: false,
             tiles: 144,
-            flip_secs: 10,
+            fish_secs: 10,
             last_call_secs: 10,
             min_len: 3,
             form_rule: FormRule::Root,
@@ -87,7 +87,7 @@ impl Config {
     pub fn clamped(mut self) -> Self {
         let most = if self.replacement { 300 } else { self.tile_set.size() };
         self.tiles = self.tiles.clamp(10, most);
-        self.flip_secs = self.flip_secs.clamp(2, 60);
+        self.fish_secs = self.fish_secs.clamp(2, 60);
         self.last_call_secs = self.last_call_secs.clamp(3, 60);
         self.min_len = self.min_len.clamp(3, 6);
         self.curses = Curse::ALL.into_iter().filter(|c| self.curses.contains(c)).collect();
@@ -142,7 +142,7 @@ pub enum Reject {
     /// CARE -> CARES.
     SameRoot { word: String },
     // Party mode:
-    /// Rum: still sleeping it off, until this many more tiles are flipped.
+    /// Rum: still sleeping it off, until this many more tiles are fished.
     Asleep { tiles: u16 },
     /// Too short to call.
     Ballast { min: u8 },
@@ -323,7 +323,7 @@ impl<'a> Search<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
-    Flipping,
+    Fishing,
     /// The bag is empty. Any play restarts the countdown.
     LastCall,
     Over,
@@ -332,7 +332,7 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
-    Flip { player: PlayerId, tile: Tile, timed_out: bool },
+    Fish { player: PlayerId, tile: Tile, timed_out: bool },
     Claim(Claim),
     /// Party mode: whoever is last got some help.
     Equipped { player: PlayerId, tool: Tool },
@@ -384,11 +384,11 @@ pub struct Game {
     pub over_at: u64,
     pub drawn: u16,
     bag: Vec<char>,
-    /// The tile that will be flipped next.
+    /// The tile that will be fished next.
     next: Option<char>,
     seats: Vec<Seat>,
     turn: usize,
-    last_flip: Option<(PlayerId, u64)>,
+    last_fish: Option<(PlayerId, u64)>,
     next_word: WordId,
     /// The board before the latest claim, to tell "too late" from "never there".
     before: Option<(Board, PlayerId, u64)>,
@@ -416,10 +416,10 @@ impl Game {
         let turn = rng.gen_range(0..players.len());
         let party = Party::new(&config, &mut rng);
         let mut game = Self {
-            deadline: now + config.flip_secs as u64 * 1000,
+            deadline: now + config.fish_secs as u64 * 1000,
             resume_at: 0,
             board: Board::default(),
-            phase: Phase::Flipping,
+            phase: Phase::Fishing,
             claims: vec![],
             log: vec![],
             party,
@@ -431,7 +431,7 @@ impl Game {
             next: None,
             seats: players.iter().map(|&player| Seat { player, present: true }).collect(),
             turn,
-            last_flip: None,
+            last_fish: None,
             next_word: 1,
             before: None,
             rng,
@@ -471,12 +471,12 @@ impl Game {
         self.config.tiles - self.drawn
     }
 
-    /// The tile that will be flipped next. A secret, except from a Spyglass.
+    /// The tile that will be fished next. A secret, except from a Spyglass.
     pub fn next_tile(&self) -> Option<char> {
         self.next
     }
 
-    /// How many of each letter will still be flipped, or could be if tiles go back into the bag.
+    /// How many of each letter will still be fished, or could be if tiles go back into the bag.
     pub(crate) fn undrawn(&self) -> Counts {
         let n = match self.tiles_left() {
             0 => 0,
@@ -488,9 +488,9 @@ impl Game {
         c
     }
 
-    /// Whose turn it is to flip.
+    /// Whose turn it is to fish.
     pub fn current(&self) -> Option<PlayerId> {
-        (self.phase == Phase::Flipping).then(|| self.seats[self.turn].player)
+        (self.phase == Phase::Fishing).then(|| self.seats[self.turn].player)
     }
 
     pub fn turn_order(&self) -> impl Iterator<Item = PlayerId> + '_ {
@@ -530,8 +530,8 @@ impl Game {
         }
     }
 
-    pub fn flip(&mut self, player: PlayerId, now: u64) -> Option<Vec<Event>> {
-        let too_soon = self.last_flip.is_some_and(|(p, t)| p == player && now < t + MIN_FLIP_GAP_MS);
+    pub fn fish(&mut self, player: PlayerId, now: u64) -> Option<Vec<Event>> {
+        let too_soon = self.last_fish.is_some_and(|(p, t)| p == player && now < t + MIN_FISH_GAP_MS);
         let paused = self.paused_for(now) > 0;
         (self.current() == Some(player) && !too_soon && !paused).then(|| self.draw(now, false))
     }
@@ -542,7 +542,7 @@ impl Game {
             return vec![];
         }
         match self.phase {
-            Phase::Flipping => self.draw(now, true),
+            Phase::Fishing => self.draw(now, true),
             Phase::LastCall => self.finish(now),
             Phase::Over => vec![],
         }
@@ -582,8 +582,8 @@ impl Game {
         let tile = Tile { id: self.drawn, letter };
         self.drawn += 1;
         self.board.pot.push(tile);
-        self.last_flip = Some((self.seats[self.turn].player, now));
-        let mut events = vec![Event::Flip { player: self.seats[self.turn].player, tile, timed_out }];
+        self.last_fish = Some((self.seats[self.turn].player, now));
+        let mut events = vec![Event::Fish { player: self.seats[self.turn].player, tile, timed_out }];
         self.pass_turn();
         if self.tiles_left() == 0 {
             self.phase = Phase::LastCall;
@@ -616,14 +616,14 @@ impl Game {
     /// Give whoever's turn it is their full time.
     pub fn restart_clock(&mut self, now: u64) {
         let secs = match self.phase {
-            Phase::Flipping => self.config.flip_secs,
+            Phase::Fishing => self.config.fish_secs,
             Phase::LastCall => self.config.last_call_secs,
             Phase::Over => return,
         };
         self.deadline = now.max(self.resume_at) + secs as u64 * 1000;
     }
 
-    /// `player` calls out `word`. On success they own it and flip the next tile.
+    /// `player` calls out `word`. On success they own it and fish the next tile.
     pub fn call(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
         if self.paused_for(now) > 0 {
             return Err(Reject::Paused);

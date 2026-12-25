@@ -46,7 +46,7 @@ export interface Table {
 
 function soundFor(s: State, you: number, before: State | null) {
   for (const e of s.events) {
-    if (e.kind === "flip") play("flip");
+    if (e.kind === "fish") play("fish");
     else if (e.kind === "claim") {
       if (e.took.some((t) => t.owner === you) && e.player !== you) play("robbed");
       else if (e.player === you && e.took.some((t) => t.owner !== you)) play("steal");

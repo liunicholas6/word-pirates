@@ -55,7 +55,7 @@ struct Habits {
     scrambled: f64,
     react_ms: (u64, u64),
     type_ms: u64,
-    flip_ms: (u64, u64),
+    fish_ms: (u64, u64),
 }
 
 impl Level {
@@ -72,7 +72,7 @@ impl Level {
                 scrambled: 0.01,
                 react_ms: (900, 2000),
                 type_ms: 320,
-                flip_ms: (3000, 6000),
+                fish_ms: (3000, 6000),
             },
             Level::Medium => Habits {
                 vocabulary: 37,
@@ -85,7 +85,7 @@ impl Level {
                 scrambled: 0.03,
                 react_ms: (600, 1400),
                 type_ms: 230,
-                flip_ms: (2500, 5000),
+                fish_ms: (2500, 5000),
             },
             Level::Hard => Habits {
                 vocabulary: 30,
@@ -98,7 +98,7 @@ impl Level {
                 scrambled: 0.12,
                 react_ms: (400, 900),
                 type_ms: 150,
-                flip_ms: (2000, 4000),
+                fish_ms: (2000, 4000),
             },
             Level::Tutor => Habits {
                 vocabulary: 36,
@@ -111,7 +111,7 @@ impl Level {
                 scrambled: 0.02,
                 react_ms: (600, 1200),
                 type_ms: 200,
-                flip_ms: (4000, 7000),
+                fish_ms: (4000, 7000),
             },
         }
     }
@@ -126,8 +126,8 @@ impl Level {
         }
     }
 
-    pub fn flip_delay(self, rng: &mut impl Rng) -> u64 {
-        let (lo, hi) = self.habits().flip_ms;
+    pub fn fish_delay(self, rng: &mut impl Rng) -> u64 {
+        let (lo, hi) = self.habits().fish_ms;
         rng.gen_range(lo..hi)
     }
 }
@@ -227,7 +227,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
         let free = if p.took.is_empty() { 3 } else { 1 };
         let length = h.per_letter.powi(loose.saturating_sub(free) as i32);
         let steals = h.scrambled.powf(p.took.iter().map(|old| 1.0 - similarity(old, &p.word)).sum());
-        // Eyes go to the tile that was just turned over.
+        // Eyes go to the tile that was just fished.
         let fresh = if newest.is_some_and(|l| p.word.contains(l)) { 1.5 } else { 1.0 };
         // Jump at any small word that can be stolen, the easier the better.
         let tempting = match h.generous && p.took.is_empty() {
