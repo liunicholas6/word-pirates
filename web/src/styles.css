@@ -200,9 +200,33 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .pot { width: 100%; min-height: 0; display: grid; place-content: center; justify-items: center; }
 .pot > div { display: grid; grid-template-columns: repeat(var(--cols, 12), var(--tile)); gap: calc(var(--tile) * .1); }
 .pot .tile { cursor: pointer; touch-action: manipulation; }
-.pot .tile.newest { animation: turnover .32s ease-out; box-shadow: inset 0 calc(var(--s) * -.09) 0 var(--bone-edge), 0 0 0 3px var(--yellow); }
+.pot .tile.newest { z-index: 4; animation: fished .55s ease-out; box-shadow: inset 0 calc(var(--s) * -.09) 0 var(--bone-edge), 0 0 0 3px var(--yellow); }
 .pot .tile.used { opacity: .38; }
-@keyframes turnover { from { transform: rotateY(90deg) scale(1.25); } }
+/* Pulled out of the water on a line. The letter can be read from the start. */
+@keyframes fished {
+  0% { background-color: #6cb5af; transform: scale(.88); }
+  35% { background-color: var(--bone); transform: translateY(-30%) scale(1.12) rotate(-5deg); }
+  70% { transform: translateY(3%) scale(.98); }
+}
+.pot .tile.newest::before, .pot .tile.newest::after { content: ""; position: absolute; pointer-events: none; opacity: 0; }
+.pot .tile.newest::before { bottom: 100%; left: calc(50% - 1px); width: 2px; height: calc(var(--s) * 1.6); background: linear-gradient(transparent, var(--foam)); transform-origin: top; animation: line .5s ease-in; }
+.pot .tile.newest::after { inset: 0; border: 2px solid var(--foam); border-radius: 50%; animation: ripple .7s ease-out; }
+@keyframes line { 0%, 45% { opacity: 1; } 100% { opacity: 0; transform: scaleY(0); } }
+@keyframes ripple { from { opacity: .9; transform: scale(.7); } to { opacity: 0; transform: scale(1.9); } }
+
+/* The next tile, still under water. Its colour comes from water.tsx. */
+.sunk { position: relative; width: var(--tile); height: var(--tile); display: grid; place-items: center; }
+.sunk > * { grid-area: 1 / 1; }
+.sunk .body { width: 100%; height: 100%; border-radius: calc(var(--tile) * .16); }
+.sunk .body, .sunk b { animation: bob 3.4s ease-in-out infinite alternate; }
+@keyframes bob { from { translate: 0 -2%; rotate: -2.5deg; } to { translate: 0 3%; rotate: 2.5deg; } }
+/* Seen through a Spyglass. */
+.sunk b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; border: max(2px, calc(var(--tile) * .06)) solid var(--yellow); color: var(--yellow); text-shadow: 0 0 .1em var(--ink), 0 0 .1em var(--ink), 0 0 .1em var(--ink), 0 0 .2em var(--ink), 0 0 .2em var(--ink); font: 800 calc(var(--tile) * .6)/1 var(--text); text-transform: uppercase; }
+.bubble { width: calc(var(--tile) * .15); height: calc(var(--tile) * .15); border-radius: 50%; border: 1.5px solid var(--foam); opacity: 0; animation: bubble 2.6s ease-in infinite; }
+.bubble:nth-last-child(1) { margin-left: 55%; }
+.bubble:nth-last-child(2) { margin-right: 50%; scale: .7; animation-delay: -.9s; }
+.bubble:nth-last-child(3) { margin-left: 10%; scale: .8; animation-delay: -1.7s; }
+@keyframes bubble { from { opacity: 0; transform: translateY(80%); } 30% { opacity: .75; } to { opacity: 0; transform: translateY(-420%); } }
 
 .fuse { width: 100%; height: 6px; border-radius: 9px; background: var(--shoal); }
 .fuse div { height: 100%; border-radius: 9px; background: var(--foam); position: relative; animation: burn linear both; }
@@ -340,7 +364,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 @media (max-width: 760px) { .results { grid-template-columns: minmax(0, 1fr); gap: 2rem; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .pot .tile.newest, .shake { animation: none; }
+  .pot .tile.newest, .pot .tile.newest::before, .pot .tile.newest::after, .shake, .sunk .body, .sunk b, .bubble { animation: none; }
+  .bubble { opacity: .6; }
 }
 
 /* ------------------------------------------------------------ party mode */
@@ -356,6 +381,14 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .pot .tile.treasure { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .word.treasure .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .pot .tile.treasure.newest { box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00, 0 0 0 3px var(--bone); }
+
+/* The path to it runs behind the letters, from an anchor to an X. */
+.tile:has(.trail) { isolation: isolate; }
+.trail { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; fill: #8a3a00; pointer-events: none; }
+.trail > circle { opacity: .5; }
+.trail > path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .6; }
+.trail .anchor { fill: #2f6be0; opacity: .9; }
+.trail .anchor circle { fill: none; stroke: #2f6be0; stroke-width: 1.1; }
 
 /* What the Bounty License says: letters pinned to the word they would take. */
 .need { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; padding: 0 3px 0 2px; border-radius: calc(var(--tile) * .16); border: 1.5px dashed var(--yellow); color: var(--yellow); font: 800 calc(var(--tile) * .6)/1 var(--text); height: var(--tile); text-transform: uppercase; }
@@ -375,7 +408,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tool .badge { background: #17409c; }
 /* Never read on this device. */
 .new { position: absolute; z-index: 1; top: -5px; right: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--foam); border: 2px solid var(--deep); }
-.peek { text-transform: uppercase; letter-spacing: .12em; color: hsl(var(--hue) 75% 80%); font-weight: 800; }
 
 .reading { position: absolute; z-index: 5; top: calc(100% + .35rem); left: 0; right: 0; display: grid; gap: .3rem; padding: .5rem .7rem; border-radius: 8px; background: var(--ink); border: 2px solid var(--red); font-size: .92rem; line-height: 1.25; overflow: auto; }
 .reading.tool { border-color: var(--yellow); }
@@ -383,7 +415,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .reading.tool h3 { color: var(--tool); }
 .reading .about { font-size: .82rem; opacity: .85; }
 .reading .known { color: hsl(var(--hue) 75% 80%); font-weight: 700; }
-.peek .letters { --tile: 1.6rem; letter-spacing: 0; vertical-align: middle; }
 
 .fresh .face, .buttons .fresh .icon, .fold.fresh b { animation: pulse .6s ease-in-out 4; }
 @keyframes pulse { 50% { transform: scale(1.3); } }
@@ -411,8 +442,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 @container (min-width: 7.6rem) { .howto span { display: inline; } }
 .keyboard .holdings { padding-block: 0; }
 .keyboard .holdings button { min-height: 2.15rem; }
-.keyboard .peek { font-size: .88rem; letter-spacing: .05em; }
-.narrow .holdings .peek { margin: 0 .3rem 0 .1rem; }
 .narrow .reading { display: block; padding: .5rem .65rem; font-size: .9rem; line-height: 1.25; }
 .narrow .reading h3, .narrow .reading h3 + p { display: inline; font-size: inherit; margin-right: .5em; }
 .narrow .reading .about { margin-top: .3rem; }

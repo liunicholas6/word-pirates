@@ -206,12 +206,16 @@ pub enum Shows {
 #[derive(Debug, Serialize)]
 pub struct MapView {
     pub first: char,
+    pub last: char,
     pub length: usize,
     /// How common the word is, from 0 (rare) to 100 (everyday).
     pub known: u8,
     /// Loose tiles it needs, and whole words it takes.
     pub tiles: Vec<u16>,
     pub words: Vec<WordId>,
+    /// The tiles for its first and last letter, loose or in one of those words.
+    pub start: u16,
+    pub end: u16,
 }
 
 /// A word worth taking, and the letters that would do it.
