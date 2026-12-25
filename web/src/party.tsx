@@ -70,9 +70,9 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
     now: (t) =>
       t.map
-        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with the ${t.map.first.toUpperCase()} at the dot and ends with the ${t.map.last.toUpperCase()} at the X. Use all of them. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
+        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with the ${t.map.first.toUpperCase()} at the anchor and ends with the ${t.map.last.toUpperCase()} at the X. Use all of them. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
         : "X marks the spot! But there's no treasure on the table right now.",
-    mine: "X marks the spot! The yellow tiles and words hide something valuable. Its first letter has a dot and its last an X. Use all of them to dig it up. The map is good for three treasures.",
+    mine: "X marks the spot! The yellow tiles and words hide something valuable. Its first letter has an anchor and its last an X. Use all of them to dig it up. The map is good for three treasures.",
     theirs: "They can see which tiles hide a valuable word, three times.",
   },
 };

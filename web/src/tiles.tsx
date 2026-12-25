@@ -34,13 +34,13 @@ export function moveTiles() {
 export type Trail = "start" | "middle" | "end";
 export const trailAt = (map: TreasureMap, tile: number): Trail => (tile === map.start ? "start" : tile === map.end ? "end" : "middle");
 
-/** A dotted line behind a tile's letter: from a dot, straight through, or to an X. */
+/** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. */
 export const TrailMark = ({ at }: { at: Trail }) => (
   <svg class="trail" viewBox="0 0 24 24" aria-hidden="true">
     {[3, 9, 15, 21]
       .filter((x) => at === "middle" || (at === "start" ? x > 20 : x < 4))
       .map((x) => <circle key={x} cx={x} cy={x % 12 === 3 ? 10.6 : 11.8} r="1.5" />)}
-    {at === "start" && <circle cx="11.5" cy="11.2" r="6.5" />}
+    {at === "start" && <path class="anchor" d="M11.5 6.4v13M7.6 9h7.8M5.1 12.8c.5 4 3.2 6.6 6.4 6.6s5.9-2.6 6.4-6.6M11.5 6.4a2 2 0 1 0 0-4 2 2 0 0 0 0 4" />}
     {at === "end" && <path d="m6.5 5.2 12 12M18.5 5.2l-12 12" />}
   </svg>
 );
