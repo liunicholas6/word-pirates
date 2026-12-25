@@ -41,7 +41,12 @@ export const TrailMark = ({ at }: { at: Trail }) => (
       .filter((x) => at === "middle" || (at === "start" ? x > 20 : x < 4))
       .map((x) => <circle key={x} cx={x} cy={x % 12 === 3 ? 10.6 : 11.8} r="1.5" />)}
     {/* Both ends are 16 wide and high with their line widths, so they leave the same margins. */}
-    {at === "start" && <path class="anchor" d="m4.9 4.6 11.27 11.27M10.44 4.6 4.9 10.14M6.83 15.87a6.6 6.6 0 0 0 9.34-9.34" />}
+    {at === "start" && (
+      <g class="anchor">
+        <path d="m4.9 4.6 11.27 11.27M10.44 4.6 4.9 10.14M8.2 16.92a6.6 6.6 0 0 0 9.02-9.02" />
+        <path class="fluke" d="M19.03 6.85 15.62 5.13 15.4 8.95ZM7.15 18.73 5.43 15.32 9.25 15.1Z" />
+      </g>
+    )}
     {at === "end" && <path d="m6.5 5.2 12 12M18.5 5.2l-12 12" />}
   </svg>
 );
