@@ -707,7 +707,7 @@ impl Room {
             for (player, sight, to_come, was, map, poster) in watchers {
                 let finds = Finds {
                     map: map.then(|| advice::treasure(&dict, &sight, player, was.map.as_deref())).flatten(),
-                    posters: if poster { advice::wanted(&dict, &sight, &to_come, player, &was.posters) } else { vec![] },
+                    posters: if poster { advice::wanted(&dict, &sight, &to_come, &was.posters) } else { vec![] },
                 };
                 let _ = tx.blocking_send(Cmd::Finds { player, version, finds });
             }
@@ -1039,12 +1039,11 @@ impl Room {
     }
 }
 
-/// The posters that still hold: about a word this player can see and doesn't own, and letters that
-/// may still turn up.
+/// The posters that still hold: about a word this player can see, and letters that may still turn up.
 fn posters(g: &Game, player: PlayerId, found: &[Poster]) -> Vec<PosterView> {
     let board = g.sight(player).board;
     let (pot, to_come) = (board.pot_counts(), g.to_come(player));
-    let there = |p: &&Poster| board.words.iter().any(|w| w.id == p.word && w.owner != player);
+    let there = |p: &&Poster| board.words.iter().any(|w| w.id == p.word);
     found
         .iter()
         .filter(there)

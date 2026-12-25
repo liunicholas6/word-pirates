@@ -101,7 +101,7 @@ The game stops to announce a blessing. It goes on once everyone has tapped "Got 
 | Blessing | What it shows |
 | --- | --- |
 | Spyglass | The next tile in the bag |
-| Wanted Poster | The 1 or 2 letters that would steal each of your opponents' three best words, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
+| Wanted Poster | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
 | Treasure Map | The tiles and words that hide a valuable, well-known word, with its first letter and its length. It's used up after three of those |
 
 Each blessing turns up once a game, in any order. A bot with a blessing plays like the next level up.

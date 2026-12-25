@@ -120,6 +120,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     turn: game.current === p.id,
     blessings: game.blessings.filter((b) => b.player === p.id).map((b) => b.hex),
     treasure: mark?.words,
+    posters,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -150,7 +151,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
         {!wide && hexes}
         <div class="decks" ref={decks}>
           {others.map((p) => (
-            <Deck key={p.id} {...deck(p)} posters={posters} />
+            <Deck key={p.id} {...deck(p)} />
           ))}
         </div>
       </div>

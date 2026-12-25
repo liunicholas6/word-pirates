@@ -26,7 +26,7 @@ pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<
     Some(same.unwrap_or(best).word.clone())
 }
 
-/// A word worth stealing, and the loose letters that would do it.
+/// A word worth stealing, or extending if it's the player's own, and the loose letters that would do it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Poster {
     pub word: WordId,
@@ -48,16 +48,16 @@ impl Poster {
     }
 }
 
-/// The longest of the opponents' words that a well-known word can take with 1 loose letter, or
-/// failing that with 2. The letters are either there already or still to come. A poster that is
-/// already up stays for as long as it's true, unless another one could be used right away.
-pub fn wanted(dict: &Dictionary, sight: &Sight, to_come: &Counts, player: PlayerId, up: &[Poster]) -> Vec<Poster> {
+/// The longest words, whoever has them, that a well-known word can take with 1 loose letter, or
+/// failing that with 2. The player's own words count as much as the rest, because extending a word
+/// also keeps it from being stolen. The letters are either there already or still to come. A poster
+/// that is already up stays for as long as it's true, unless another one could be used right away.
+pub fn wanted(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Poster]) -> Vec<Poster> {
     let pot = sight.board.pot_counts();
     let mut found: Vec<_> = sight
         .board
         .words
         .iter()
-        .filter(|w| w.owner != player)
         .filter_map(|w| {
             let have = counts(&w.text);
             let reach: Counts = std::array::from_fn(|i| have[i] + pot[i] + to_come[i]);

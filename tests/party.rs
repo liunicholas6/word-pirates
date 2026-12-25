@@ -359,7 +359,7 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
 
 /// What a Wanted Poster shows A, as words and letters.
 fn posters(g: &Game, up: &[Poster]) -> Vec<Poster> {
-    wanted(dict(), &g.sight(A), &g.to_come(A), A, up)
+    wanted(dict(), &g.sight(A), &g.to_come(A), up)
 }
 
 fn spelled(g: &Game, p: &Poster) -> (String, String) {
@@ -370,20 +370,19 @@ fn spelled(g: &Game, p: &Poster) -> (String, String) {
 #[test]
 fn a_wanted_poster_is_about_the_three_best_words() {
     let mut g = party(&[A, B, C]);
-    own(&mut g, A, "zebra", None, 0);
-    for (p, w) in [(B, "ring"), (C, "tea"), (B, "stain"), (B, "cat"), (B, "around")] {
+    for (p, w) in [(B, "ring"), (C, "tea"), (A, "stain"), (B, "cat"), (B, "around")] {
         own(&mut g, p, w, None, 0);
     }
     let up = posters(&g, &[]);
     let words: Vec<String> = up.iter().map(|p| spelled(&g, p).0).collect();
     // No common word is AROUND and one more letter, so it only comes after words with an easy steal.
-    assert_eq!(words, ["stain", "ring", "cat"], "longest first, whoever has them");
+    assert_eq!(words, ["stain", "ring", "cat"], "longest first, whoever has them, A included");
     for p in &up {
         let (word, letters) = spelled(&g, p);
         assert!(!p.ready(&g.board.pot_counts()) && letters.len() == 1, "{word} + {letters}");
         // The letter really is enough for a word people know.
         let mut g = party(&[A, B]);
-        own(&mut g, B, &word, None, 0);
+        own(&mut g, if word == "stain" { A } else { B }, &word, None, 0);
         g.put_in_pot(&letters);
         let found = bot::plays(dict(), &g.sight(A), A, 40, 6);
         assert!(found.iter().any(|x| x.took == [&*word] && x.word.len() == word.len() + 1), "{word} + {letters}");
@@ -569,8 +568,8 @@ fn party_games_hold_together() {
                     continue;
                 }
                 let t = std::time::Instant::now();
-                for poster in wanted(dict(), &g.sight(p), &g.to_come(p), p, &[]) {
-                    assert!(g.board.words.iter().any(|w| w.id == poster.word && w.owner != p));
+                for poster in wanted(dict(), &g.sight(p), &g.to_come(p), &[]) {
+                    assert!(g.board.words.iter().any(|w| w.id == poster.word));
                 }
                 if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep_for(p) == 0) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
