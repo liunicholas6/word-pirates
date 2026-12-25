@@ -1,10 +1,12 @@
 //! The rules of the game. No clocks, sockets or global state: callers pass in the time
 //! (milliseconds), so every rule can be tested exactly.
 
+use crate::curses::{Amount, Curse};
 use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
 use crate::hindsight::Moment;
 use crate::lesson::Lesson;
-use crate::party::{known_hexes, Amount, Hex, Party, AWARD_MS};
+use crate::party::{known, Party};
+use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -51,15 +53,15 @@ pub struct Config {
     pub last_call_secs: u16,
     pub min_len: u8,
     pub form_rule: FormRule,
-    /// Curses on some tiles, and blessings for whoever is behind.
+    /// Curses on some tiles, and pirate tools for whoever is behind.
     pub party: bool,
     pub party_amount: Amount,
     /// Which curses can turn up.
-    #[serde(deserialize_with = "known_hexes")]
-    pub hexes: Vec<Hex>,
-    /// Which blessings can turn up.
-    #[serde(deserialize_with = "known_hexes")]
-    pub blessings: Vec<Hex>,
+    #[serde(deserialize_with = "known")]
+    pub curses: Vec<Curse>,
+    /// Which pirate tools can turn up.
+    #[serde(deserialize_with = "known")]
+    pub tools: Vec<Tool>,
 }
 
 impl Default for Config {
@@ -74,8 +76,8 @@ impl Default for Config {
             form_rule: FormRule::Root,
             party: false,
             party_amount: Amount::Some,
-            hexes: Hex::CURSES.to_vec(),
-            blessings: Hex::BLESSINGS.to_vec(),
+            curses: Curse::ALL.to_vec(),
+            tools: Tool::ALL.to_vec(),
         }
     }
 }
@@ -88,8 +90,8 @@ impl Config {
         self.flip_secs = self.flip_secs.clamp(2, 60);
         self.last_call_secs = self.last_call_secs.clamp(3, 60);
         self.min_len = self.min_len.clamp(3, 6);
-        self.hexes = Hex::CURSES.into_iter().filter(|h| self.hexes.contains(h)).collect();
-        self.blessings = Hex::BLESSINGS.into_iter().filter(|h| self.blessings.contains(h)).collect();
+        self.curses = Curse::ALL.into_iter().filter(|c| self.curses.contains(c)).collect();
+        self.tools = Tool::ALL.into_iter().filter(|t| self.tools.contains(t)).collect();
         self
     }
 }
@@ -144,7 +146,7 @@ pub enum Reject {
     Asleep { tiles: u16 },
     /// Too short to call.
     Ballast { min: u8 },
-    /// The game has stopped to announce a blessing.
+    /// The game has stopped to announce a tool.
     Paused,
 }
 
@@ -333,7 +335,7 @@ pub enum Event {
     Flip { player: PlayerId, tile: Tile, timed_out: bool },
     Claim(Claim),
     /// Party mode: whoever is last got some help.
-    Blessed { player: PlayerId, hex: Hex },
+    Equipped { player: PlayerId, tool: Tool },
     LastCall,
     Over,
 }
@@ -370,7 +372,7 @@ pub struct Game {
     pub board: Board,
     pub phase: Phase,
     pub deadline: u64,
-    /// Nobody can do anything until then, while a blessing is announced.
+    /// Nobody can do anything until then, while a tool is announced.
     resume_at: u64,
     pub claims: Vec<Claim>,
     /// Claims and party events, in order.
@@ -391,7 +393,7 @@ pub struct Game {
     /// The board before the latest claim, to tell "too late" from "never there".
     before: Option<(Board, PlayerId, u64)>,
     pub(crate) rng: StdRng,
-    /// Whoever runs the game announces blessings, so it doesn't stop by itself.
+    /// Whoever runs the game announces tools, so it doesn't stop by itself.
     quiet: bool,
 }
 
@@ -453,9 +455,7 @@ impl Game {
     pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
         let mut game = Self::stacked(lesson.config(), &[player, bot], lesson.tiles(), seed, now);
         game.quiet = true;
-        if let Some(party) = &mut game.party {
-            party.for_lesson(player, game.config.tiles);
-        }
+        game.party = game.party.map(|_| Party::for_lesson(player, game.config.tiles));
         game
     }
 

@@ -17,7 +17,8 @@
 
 use crate::dict::{counts, Counts, Dictionary, FormRule};
 use crate::game::{Board, Config, PlayerId};
-use crate::party::{Blessing, Sight};
+use crate::party::Sight;
+use crate::tools::HeldTool;
 use rand::distributions::{Distribution, WeightedIndex};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -115,10 +116,10 @@ impl Level {
         }
     }
 
-    /// Blessings lend a skill. A bot with one plays like the next level up.
-    pub fn with_help(self, blessings: &[Blessing]) -> Self {
+    /// Pirate tools lend a skill. A bot with one plays like the next level up.
+    pub fn with_help(self, tools: &[HeldTool]) -> Self {
         match self {
-            _ if blessings.is_empty() => self,
+            _ if tools.is_empty() => self,
             Level::Easy => Level::Medium,
             Level::Medium | Level::Hard => Level::Hard,
             Level::Tutor => Level::Tutor,

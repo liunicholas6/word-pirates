@@ -1,13 +1,15 @@
 //! One task per room. It owns the game, so calls are judged strictly in the order they arrive.
 
-use crate::advice::{self, Poster};
+use crate::advice::{self, Bounty};
 use crate::bot::{self, Bait, Idea, Level, Play};
+use crate::curses::Curse;
 use crate::dict::{counts, letters, Dictionary};
 use crate::game::{Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
 use crate::hindsight::{self, Steal};
-use crate::lesson::{Coach, Lesson, Step};
-use crate::party::{how_known, Hex};
+use crate::lesson::{Coach, Lesson, Note, Step};
+use crate::party::how_known;
 use crate::protocol::*;
+use crate::tools::{HeldTool, Tool};
 use axum::extract::ws::Utf8Bytes;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::borrow::Cow;
@@ -46,12 +48,12 @@ pub enum Cmd {
     Finds { player: PlayerId, version: u64, finds: Finds },
 }
 
-/// What a player's blessings have found for them.
+/// What a player's tools have found for them.
 #[derive(Clone, Default)]
 pub struct Finds {
     /// The word the Treasure Map leads to.
     map: Option<String>,
-    posters: Vec<Poster>,
+    bounties: Vec<Bounty>,
 }
 
 /// A player on one particular connection. Old connections are ignored after a rejoin.
@@ -162,7 +164,7 @@ struct Room {
     /// Answers to "how could this have been stolen?", worked out once each.
     steals: HashMap<WordId, Vec<Steal>>,
     finds: HashMap<PlayerId, Finds>,
-    /// Who is done reading about the latest blessing.
+    /// Who is done reading about the latest tool.
     ready: Vec<PlayerId>,
     /// This room is a lesson.
     coach: Option<Coach>,
@@ -574,11 +576,11 @@ impl Room {
         for e in events {
             match e {
                 Event::Claim(c) if c.player == me => {
-                    if let Some(&(from, hex)) = coach.lesson.curses().get(coach.cursed) {
+                    if let Some(&(from, curse)) = coach.lesson.curses().get(coach.cursed) {
                         if game.drawn >= from {
                             coach.cursed += 1;
-                            game.curse(c.word_id, hex);
-                            coach.explain_hex("cursed", hex);
+                            game.curse(c.word_id, curse);
+                            coach.explain_new(Note::Cursed(curse));
                         }
                     }
                     if matches!(coach.step(), Some(Step::Call(..))) {
@@ -588,7 +590,7 @@ impl Room {
                 Event::Claim(c) if c.took.iter().any(|w| w.owner == me) => {
                     coach.explain(if game.curses(me).count() < coach.held { "curse_taken" } else { "robbed" });
                 }
-                Event::Blessed { hex, .. } => coach.explain_hex("blessed", *hex),
+                Event::Equipped { tool, .. } => coach.explain_new(Note::Equipped(*tool)),
                 Event::LastCall => coach.explain("last_call"),
                 _ => {}
             }
@@ -611,7 +613,7 @@ impl Room {
         Ok(())
     }
 
-    /// Go on with the game as soon as everyone has read about the blessing.
+    /// Go on with the game as soon as everyone has read about the tool.
     fn ready(&mut self, id: PlayerId) {
         let now = self.now();
         let Some(game) = self.game.as_mut().filter(|g| g.paused_for(now) > 0) else { return };
@@ -651,7 +653,7 @@ impl Room {
         }
         let over = events.contains(&Event::Over);
         let pause = self.game.as_ref().map_or(0, |g| g.paused_for(self.now()));
-        if pause > 0 && events.iter().any(|e| matches!(e, Event::Blessed { .. })) {
+        if pause > 0 && events.iter().any(|e| matches!(e, Event::Equipped { .. })) {
             self.ready.clear();
             self.shift_bots(pause as i64);
         }
@@ -684,18 +686,18 @@ impl Room {
                 }
                 // Whoever is asleep looks again once they wake up.
                 if playing && !holding && b.idea.is_none() && game.asleep_for(p.id) == 0 {
-                    thinkers.push((p.id, b.level.with_help(game.blessings(p.id)), game.sight(p.id)));
+                    thinkers.push((p.id, b.level.with_help(game.tools(p.id)), game.sight(p.id)));
                 }
             }
         }
         let mut watchers = vec![];
-        self.finds.retain(|p, _| playing && !game.blessings(*p).is_empty());
+        self.finds.retain(|p, _| playing && !game.tools(*p).is_empty());
         for p in self.players.iter().filter(|p| playing && !p.left && p.bot.is_none()) {
-            let (map, poster) = (game.blessed(p.id, Hex::TreasureMap), game.blessed(p.id, Hex::WantedPoster));
-            if map || poster {
+            let (map, license) = (game.has_tool(p.id, Tool::TreasureMap), game.has_tool(p.id, Tool::BountyLicense));
+            if map || license {
                 // What was found before stays up until the new finds are in.
                 let was = self.finds.get(&p.id).cloned().unwrap_or_default();
-                watchers.push((p.id, game.sight(p.id), game.to_come(p.id), was, map, poster));
+                watchers.push((p.id, game.sight(p.id), game.to_come(p.id), was, map, license));
             }
         }
         if thinkers.is_empty() && watchers.is_empty() {
@@ -704,10 +706,10 @@ impl Room {
         let (dict, bait) = (self.dict.clone(), self.bait.clone());
         let (tx, version) = (self.tx.clone(), self.version);
         tokio::task::spawn_blocking(move || {
-            for (player, sight, to_come, was, map, poster) in watchers {
+            for (player, sight, to_come, was, map, license) in watchers {
                 let finds = Finds {
                     map: map.then(|| advice::treasure(&dict, &sight, player, was.map.as_deref())).flatten(),
-                    posters: if poster { advice::wanted(&dict, &sight, &to_come, &was.posters) } else { vec![] },
+                    bounties: if license { advice::bounties(&dict, &sight, &to_come, &was.bounties) } else { vec![] },
                 };
                 let _ = tx.blocking_send(Cmd::Finds { player, version, finds });
             }
@@ -885,7 +887,7 @@ impl Room {
         let game = self.game.as_ref().map(|g| {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.flip_secs };
-            let mark = |t: &Tile| Some((t.id, *g.party.as_ref()?.tiles.get(&t.id)?));
+            let mark = |t: &Tile| Some((t.id, *g.party.as_ref()?.curses.tiles.get(&t.id)?));
             let known = g.board.words.iter().filter(|w| over || Some(w.owner) == viewer).flat_map(|w| &w.tiles);
             let loose = g.board.pot.iter().filter(|_| over);
             GameView {
@@ -919,15 +921,16 @@ impl Room {
                 log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| masked(e, g, &fog, &down)).collect(),
                 claims: if over { &g.claims } else { &[] },
                 marks: known.chain(loose).filter_map(mark).collect(),
-                effects: viewer.map_or(vec![], |v| self.effects(g, v)),
-                blessings: g
+                curses: viewer.map_or(vec![], |v| curses(g, v)),
+                tools: viewer.map_or(vec![], |v| self.tools(g, v)),
+                holders: g
                     .turn_order()
-                    .flat_map(|player| g.blessings(player).iter().map(move |b| (player, b)))
-                    .map(|(player, b)| BlessingView { player, hex: b.hex, tiles: b.until - g.drawn })
+                    .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
+                    .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn })
                     .collect(),
                 award: g.log.iter().rev().find_map(|e| match e {
-                    Event::Blessed { player, hex } if g.paused_for(now) > 0 => {
-                        Some(AwardView { player: *player, hex: *hex, ms_left: g.paused_for(now), ready: &self.ready })
+                    Event::Equipped { player, tool } if g.paused_for(now) > 0 => {
+                        Some(AwardView { player: *player, tool: *tool, ms_left: g.paused_for(now), ready: &self.ready })
                     }
                     _ => None,
                 }),
@@ -978,7 +981,14 @@ impl Room {
     fn coach_view(&self, c: &Coach) -> CoachView {
         let step = match (c.note(), c.step()) {
             _ if !self.holding() => None,
-            (Some(n), _) => Some(StepView { kind: StepKind::Card, id: n.id, hex: n.hex, word: None }),
+            (Some(note), _) => {
+                let (id, curse, tool) = match note {
+                    Note::Event(id) => (id, None, None),
+                    Note::Cursed(curse) => ("cursed", Some(curse), None),
+                    Note::Equipped(tool) => ("equipped", None, Some(tool)),
+                };
+                Some(StepView { kind: StepKind::Card, id, curse, tool, word: None })
+            }
             (_, Some(step)) => {
                 let bots_turn = self.game.as_ref().and_then(Game::current) == Some(c.bot);
                 let (kind, id, word) = match step {
@@ -987,35 +997,30 @@ impl Room {
                     Step::Flip(_) | Step::Rob(_) => (StepKind::Watch, "watch", None),
                     Step::Call(id, word) => (StepKind::Call, id, Some(word)),
                 };
-                Some(StepView { kind, id, hex: None, word })
+                Some(StepView { kind, id, curse: None, tool: None, word })
             }
             _ => None,
         };
         CoachView { lesson: c.lesson, step }
     }
 
-    /// What `player` holds, and what their blessings show them.
-    fn effects(&self, g: &Game, player: PlayerId) -> Vec<EffectView> {
-        let curses = Hex::CURSES.into_iter().filter_map(|hex| {
-            let stacks = g.stacks(player, hex);
-            (stacks > 0).then(|| EffectView {
-                stacks,
-                count: g.ballast(player).filter(|_| hex == Hex::Ballast),
-                tiles: Some(g.asleep_for(player)).filter(|&n| hex == Hex::Rum && n > 0),
-                ..EffectView::of(hex)
-            })
-        });
+    /// The tools `player` has, and what those show them.
+    fn tools(&self, g: &Game, player: PlayerId) -> Vec<ToolView> {
         let found = self.finds.get(&player);
-        let blessings = g.blessings(player).iter().map(|b| {
-            let view = EffectView { stacks: 1, tiles: Some(b.until - g.drawn), count: b.treasures, ..EffectView::of(b.hex) };
-            match (b.hex, found) {
-                (Hex::Spyglass, _) => EffectView { next: g.next_tile(), ..view },
-                (Hex::TreasureMap, Some(f)) => EffectView { map: f.map.as_ref().and_then(|w| self.map(g, player, w)), ..view },
-                (Hex::WantedPoster, Some(f)) => EffectView { posters: posters(g, player, &f.posters), ..view },
-                _ => view,
-            }
-        });
-        curses.chain(blessings).collect()
+        let view = |t: &HeldTool| ToolView {
+            tiles: t.until - g.drawn,
+            shows: match t.tool {
+                Tool::Spyglass => Shows::Spyglass { next: g.next_tile() },
+                Tool::BountyLicense => {
+                    Shows::BountyLicense { bounties: found.map_or(vec![], |f| bounties(g, player, &f.bounties)) }
+                }
+                Tool::TreasureMap => Shows::TreasureMap {
+                    left: t.treasures.unwrap_or(0),
+                    map: found.and_then(|f| self.map(g, player, f.map.as_ref()?)),
+                },
+            },
+        };
+        g.tools(player).iter().map(view).collect()
     }
 
     /// Mark a word on the map, if it can still be made.
@@ -1039,16 +1044,27 @@ impl Room {
     }
 }
 
-/// The posters that still hold: about a word this player can see, and letters that may still turn up.
-fn posters(g: &Game, player: PlayerId, found: &[Poster]) -> Vec<PosterView> {
+/// The curses `player` has, and what they do for now.
+fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
+    let view = |curse| CurseView {
+        curse,
+        stacks: g.stacks(player, curse),
+        min_len: g.ballast(player).filter(|_| curse == Curse::Ballast),
+        asleep: Some(g.asleep_for(player)).filter(|&n| curse == Curse::Rum && n > 0),
+    };
+    Curse::ALL.into_iter().map(view).filter(|c| c.stacks > 0).collect()
+}
+
+/// The bounties that still hold: about a word this player can see, and letters that may still turn up.
+fn bounties(g: &Game, player: PlayerId, found: &[Bounty]) -> Vec<BountyView> {
     let board = g.sight(player).board;
     let (pot, to_come) = (board.pot_counts(), g.to_come(player));
-    let there = |p: &&Poster| board.words.iter().any(|w| w.id == p.word);
+    let there = |b: &&Bounty| board.words.iter().any(|w| w.id == b.word);
     found
         .iter()
         .filter(there)
-        .filter(|p| p.possible(&pot, &to_come))
-        .map(|p| PosterView { word: p.word, letters: letters(&p.letters).collect(), ready: p.ready(&pot) })
+        .filter(|b| b.possible(&pot, &to_come))
+        .map(|b| BountyView { word: b.word, letters: letters(&b.letters).collect(), ready: b.ready(&pot) })
         .collect()
 }
 
@@ -1088,9 +1104,9 @@ mod tests {
         Room::new("TEST".into(), dict, bait, tx)
     }
 
-    /// Ann gets every blessing, and Bob a curse.
+    /// Ann gets every tool, and Bob a curse.
     #[tokio::test]
-    async fn blessings_show_what_they_should_to_the_right_player() {
+    async fn tools_show_what_they_should_to_the_right_player() {
         let (tx, mut rx) = mpsc::channel(8);
         let mut room = test_room(tx);
         let (out, _states) = mpsc::channel(64);
@@ -1100,36 +1116,36 @@ mod tests {
         room.config.party = true;
         room.start();
         let g = room.game.as_mut().unwrap();
-        g.party.as_mut().unwrap().tiles.clear();
+        g.party.as_mut().unwrap().curses.tiles.clear();
         g.put_in_pot("care");
         g.call(bob, "care", 0, &room.dict).unwrap();
         g.put_in_pot("sq");
-        Hex::BLESSINGS.into_iter().for_each(|h| g.bless(ann, h, 36));
+        Tool::ALL.into_iter().for_each(|t| g.give_tool(ann, t, 36));
         let next = g.next_tile().unwrap();
         room.board_changed();
         let finds = rx.recv().await.unwrap();
         room.handle(finds);
 
         let view = |room: &Room, p| serde_json::to_value(room.state(Some(p)).game.unwrap()).unwrap();
-        let effect = |v: &serde_json::Value, hex: &str| {
-            v["effects"].as_array().unwrap().iter().find(|e| e["hex"] == hex).cloned().unwrap()
+        let tool = |v: &serde_json::Value, name: &str| {
+            v["tools"].as_array().unwrap().iter().find(|t| t["tool"] == name).cloned().unwrap()
         };
         let seen = view(&room, ann);
         let care = room.game.as_ref().unwrap().board.words[0].id;
-        assert_eq!(effect(&seen, "spyglass")["next"], next.to_string());
-        assert_eq!(effect(&seen, "spyglass")["tiles"], 36);
-        let poster = &effect(&seen, "wanted_poster")["posters"][0];
-        assert_eq!((&poster["word"], &poster["letters"], &poster["ready"]), (&care.into(), &serde_json::json!(["s"]), &true.into()));
-        let map = &effect(&seen, "treasure_map")["map"];
+        assert_eq!(tool(&seen, "spyglass")["next"], next.to_string());
+        assert_eq!(tool(&seen, "spyglass")["tiles"], 36);
+        let bounty = &tool(&seen, "bounty_license")["bounties"][0];
+        assert_eq!((&bounty["word"], &bounty["letters"], &bounty["ready"]), (&care.into(), &serde_json::json!(["s"]), &true.into()));
+        let map = &tool(&seen, "treasure_map")["map"];
         assert_eq!((&map["length"], &map["words"]), (&5.into(), &serde_json::json!([care])), "{map}");
         let s = seen["pot"].as_array().unwrap().iter().find(|t| t["letter"] == "s").unwrap()["id"].clone();
         assert_eq!(map["tiles"], serde_json::json!([s]));
 
-        // Everyone knows which blessings Ann has, but not what they show.
+        // Everyone knows which tools Ann has, but not what they show.
         let bobs = view(&room, bob);
-        assert_eq!(bobs["effects"], serde_json::json!([]));
-        assert_eq!(bobs["blessings"].as_array().unwrap().len(), 3);
-        assert_eq!(bobs["blessings"], seen["blessings"]);
+        assert_eq!((&bobs["curses"], &bobs["tools"]), (&serde_json::json!([]), &serde_json::json!([])));
+        assert_eq!(bobs["holders"].as_array().unwrap().len(), 3);
+        assert_eq!(bobs["holders"], seen["holders"]);
 
         // A refusal doesn't spell out a word that is hidden in Fog.
         let g = room.game.as_mut().unwrap();
@@ -1138,14 +1154,14 @@ mod tests {
         g.put_in_pot("foxs");
         g.call(bob, "fox", 0, &room.dict).unwrap();
         let fog = g.board.words[0].tiles[0].id;
-        g.party.as_mut().unwrap().tiles.insert(fog, Hex::Fog);
+        g.party.as_mut().unwrap().curses.tiles.insert(fog, Curse::Fog);
         while to_bob.try_recv().is_ok() {}
         room.message(bob, ClientMsg::Claim { word: "dogs".into() });
         let refusal = to_bob.try_recv().unwrap();
         assert!(refusal.contains("same_root") && refusal.contains("???") && !refusal.contains("\"dog\""), "{refusal}");
     }
 
-    /// A blessing stops the game until every person has read about it. Bots don't need to.
+    /// A new tool stops the game until every person has read about it. Bots don't need to.
     #[tokio::test(start_paused = true)]
     async fn play_goes_on_once_everyone_is_ready() {
         let (tx, _rx) = mpsc::channel(4096);
@@ -1157,7 +1173,7 @@ mod tests {
         let (ann, _a) = join(&mut room, "Ann");
         let (bob, _b) = join(&mut room, "Bob");
         room.add_player("Bess", Some(Level::Easy));
-        room.config = Config { party: true, hexes: vec![], ..Config::default() };
+        room.config = Config { party: true, curses: vec![], ..Config::default() };
         room.start();
         let g = room.game.as_mut().unwrap();
         g.put_in_pot("zebra");
@@ -1194,17 +1210,17 @@ mod tests {
         room.config.party = true;
         room.start();
         let g = room.game.as_mut().unwrap();
-        g.party.as_mut().unwrap().tiles.clear();
-        g.bless(ann, Hex::TreasureMap, 36);
+        g.party.as_mut().unwrap().curses.tiles.clear();
+        g.give_tool(ann, Tool::TreasureMap, 36);
         g.put_in_pot("staredogsaint");
-        room.finds.insert(ann, Finds { map: Some("rates".into()), posters: vec![] });
+        room.finds.insert(ann, Finds { map: Some("rates".into()), bounties: vec![] });
         room.claim(ann, "dog").unwrap();
-        let left = |room: &Room| room.game.as_ref().unwrap().blessings(ann).first().and_then(|b| b.treasures);
+        let left = |room: &Room| room.game.as_ref().unwrap().tools(ann).first().and_then(|t| t.treasures);
         assert_eq!(left(&room), Some(3), "not on the map");
         room.claim(ann, "stare").unwrap();
         assert_eq!(left(&room), Some(2));
         for left_after in [Some(1), None] {
-            room.finds.insert(ann, Finds { map: Some("saint".into()), posters: vec![] });
+            room.finds.insert(ann, Finds { map: Some("saint".into()), bounties: vec![] });
             room.game.as_mut().unwrap().put_in_pot("saint");
             room.claim(ann, "stain").unwrap();
             assert_eq!(left(&room), left_after);
@@ -1364,32 +1380,35 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_party_lesson_has_every_curse_and_blessing() {
+    async fn the_party_lesson_has_every_curse_and_tool() {
         let mut c = Class::new(Lesson::Party);
         c.read("party_welcome");
         c.say(ClientMsg::Flip);
         c.wait(3).await;
         c.say(ClientMsg::Flip);
         c.call("dog");
-        assert_eq!((c.game().stacks(c.me, Hex::Rum), c.game().asleep_for(c.me)), (1, 1));
+        assert_eq!((c.game().stacks(c.me, Curse::Rum), c.game().asleep_for(c.me)), (1, 1));
         c.read("curse");
         c.wait(1).await;
         c.say(ClientMsg::Flip);
         c.wait(3).await;
         let bot = c.room.coach.as_ref().unwrap().bot;
-        assert_eq!((c.game().stacks(c.me, Hex::Rum), c.game().stacks(bot, Hex::Rum)), (0, 1), "GOLD took it along");
+        assert_eq!((c.game().stacks(c.me, Curse::Rum), c.game().stacks(bot, Curse::Rum)), (0, 1), "GOLD took it along");
         c.read("party_go");
 
-        let mut seen: Vec<Hex> = vec![];
+        let mut seen = vec![];
         let words = ["zebra", "quick", "jumpy"];
         let mut said = 0;
         while c.game().phase == Phase::Flipping {
             if let Some((StepKind::Card, id)) = c.step() {
-                let hex = c.room.coach.as_ref().unwrap().note().unwrap().hex;
-                assert!(["cursed", "blessed"].contains(&id));
-                seen.push(hex.unwrap());
-                // Whoever is behind, blessings are for the player.
-                assert!(id == "cursed" || c.game().blessed(c.me, hex.unwrap()));
+                let note = c.room.coach.as_ref().unwrap().note().unwrap();
+                match note {
+                    Note::Cursed(_) => assert_eq!(id, "cursed"),
+                    // Whoever is behind, tools are for the player.
+                    Note::Equipped(tool) => assert!(id == "equipped" && c.game().has_tool(c.me, tool)),
+                    Note::Event(_) => panic!("{note:?}"),
+                }
+                seen.push(note);
                 c.wait(50).await;
                 c.say(ClientMsg::Next);
             }
@@ -1400,8 +1419,15 @@ mod tests {
             }
             c.wait(1).await;
         }
-        use Hex::*;
-        assert_eq!(seen, [Fog, Spyglass, Ballast, WantedPoster, TreasureMap]);
+        use Note::*;
+        let all = [
+            Cursed(Curse::Fog),
+            Equipped(Tool::Spyglass),
+            Cursed(Curse::Ballast),
+            Equipped(Tool::BountyLicense),
+            Equipped(Tool::TreasureMap),
+        ];
+        assert_eq!(seen, all);
     }
 
     #[tokio::test]

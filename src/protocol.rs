@@ -2,10 +2,11 @@
 //! `web/src/protocol.ts` mirrors this file.
 
 use crate::bot::{Level, Play};
+use crate::curses::Curse;
 use crate::game::{Claim, Config, Event, Phase, PlayerId, Reject, Standing, Tile, WordId};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
-use crate::party::Hex;
+use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
@@ -20,7 +21,7 @@ pub enum ClientMsg {
     // While playing:
     Flip,
     Claim { word: String },
-    /// Done reading about a blessing.
+    /// Done reading about a tool.
     Ready,
     /// In a lesson: done reading.
     Next,
@@ -109,10 +110,13 @@ pub struct GameView<'a> {
     pub claims: &'a [Claim],
     /// Cursed tiles this player knows about, and whether each is active: their own, or all of
     /// them once the game is over.
-    pub marks: Vec<(u16, Hex)>,
-    /// Curses and blessings this player holds, and what those show. Nobody else is told.
-    pub effects: Vec<EffectView>,
-    pub blessings: Vec<BlessingView>,
+    pub marks: Vec<(u16, Curse)>,
+    /// The curses this player has. Nobody else is told.
+    pub curses: Vec<CurseView>,
+    /// The tools this player has, and what those show. Nobody else is told what they show.
+    pub tools: Vec<ToolView>,
+    /// Who has which tools.
+    pub holders: Vec<HolderView>,
     /// The game has stopped to announce this.
     pub award: Option<AwardView<'a>>,
     pub standings: Option<Vec<Standing>>,
@@ -140,8 +144,10 @@ pub struct CoachView {
 pub struct StepView {
     pub kind: StepKind,
     pub id: &'static str,
-    /// The curse or blessing it's about.
-    pub hex: Option<Hex>,
+    /// The curse it's about, if any.
+    pub curse: Option<Curse>,
+    /// Or the tool.
+    pub tool: Option<Tool>,
     /// A word that would do, for whoever can't find one.
     pub word: Option<&'static str>,
 }
@@ -158,28 +164,42 @@ pub enum StepKind {
     Call,
 }
 
-/// A curse or blessing a player holds, with whatever its description needs.
+/// A curse a player has, with whatever its description needs.
 #[derive(Debug, Serialize)]
-pub struct EffectView {
-    pub hex: Hex,
-    /// Tiles of this curse. More make it stronger. Always 1 for a blessing.
+pub struct CurseView {
+    pub curse: Curse,
+    /// Tiles of this curse. More make it stronger.
     pub stacks: usize,
-    /// The next tile (Spyglass).
-    pub next: Option<char>,
-    /// The shortest word that can be called (Ballast), or how many more treasures there are (Treasure
-    /// Map).
-    pub count: Option<u8>,
-    /// How many tiles from now they wake up (Rum), or a blessing wears off.
-    pub tiles: Option<u16>,
-    pub map: Option<MapView>,
-    /// For a Wanted Poster.
-    pub posters: Vec<PosterView>,
+    /// The shortest word that can be called (Ballast).
+    pub min_len: Option<u8>,
+    /// How many tiles from now they wake up, if they're asleep (Rum).
+    pub asleep: Option<u16>,
 }
 
-impl EffectView {
-    pub fn of(hex: Hex) -> Self {
-        Self { hex, stacks: 0, next: None, count: None, tiles: None, map: None, posters: vec![] }
-    }
+/// A tool a player has, and what it shows them.
+#[derive(Debug, Serialize)]
+pub struct ToolView {
+    /// How many tiles until it's gone.
+    pub tiles: u16,
+    #[serde(flatten)]
+    pub shows: Shows,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum Shows {
+    Spyglass {
+        /// The next tile.
+        next: Option<char>,
+    },
+    BountyLicense {
+        bounties: Vec<BountyView>,
+    },
+    TreasureMap {
+        /// How many more treasures it's good for.
+        left: u8,
+        map: Option<MapView>,
+    },
 }
 
 /// Where the Treasure Map says to look.
@@ -194,27 +214,28 @@ pub struct MapView {
     pub words: Vec<WordId>,
 }
 
+/// A word worth taking, and the letters that would do it.
 #[derive(Debug, Serialize)]
-pub struct PosterView {
+pub struct BountyView {
     pub word: WordId,
     pub letters: Vec<char>,
     /// All of the letters are in the middle right now.
     pub ready: bool,
 }
 
-/// Which blessings people have is no secret, only what they show.
+/// Which tools people have is no secret, only what they show.
 #[derive(Debug, Serialize)]
-pub struct BlessingView {
+pub struct HolderView {
     pub player: PlayerId,
-    pub hex: Hex,
-    /// How many tiles until it wears off.
+    pub tool: Tool,
+    /// How many tiles until it's gone.
     pub tiles: u16,
 }
 
 #[derive(Debug, Serialize)]
 pub struct AwardView<'a> {
     pub player: PlayerId,
-    pub hex: Hex,
+    pub tool: Tool,
     /// Until play goes on, if somebody isn't ready by then.
     pub ms_left: u64,
     pub ready: &'a [PlayerId],

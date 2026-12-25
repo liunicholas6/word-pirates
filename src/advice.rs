@@ -1,4 +1,4 @@
-//! Pointing things out: the Treasure Map and the Wanted Poster.
+//! Pointing things out: the Treasure Map and the Bounty License.
 
 use crate::bot::{plays, Play};
 use crate::dict::{counts, fits, Counts, Dictionary};
@@ -10,8 +10,8 @@ use std::cmp::Reverse;
 const KNOWN: u8 = 40;
 /// A map keeps pointing at the same word until another is worth this many letters more.
 const WORTH_MOVING: usize = 3;
-/// How many posters are up at once.
-const POSTERS: usize = 3;
+/// How many bounties are up at once.
+const BOUNTIES: usize = 3;
 
 /// The well-known word that would change the scores most, or the one the map shows `now` if that's
 /// still about as good.
@@ -28,12 +28,12 @@ pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<
 
 /// A word worth stealing, or extending if it's the player's own, and the loose letters that would do it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Poster {
+pub struct Bounty {
     pub word: WordId,
     pub letters: Counts,
 }
 
-impl Poster {
+impl Bounty {
     pub fn ready(&self, pot: &Counts) -> bool {
         fits(&self.letters, pot)
     }
@@ -50,9 +50,9 @@ impl Poster {
 
 /// The longest words, whoever has them, that a well-known word can take with 1 loose letter, or
 /// failing that with 2. The player's own words count as much as the rest, because extending a word
-/// also keeps it from being stolen. The letters are either there already or still to come. A poster
+/// also keeps it from being stolen. The letters are either there already or still to come. A bounty
 /// that is already up stays for as long as it's true, unless another one could be used right away.
-pub fn wanted(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Poster]) -> Vec<Poster> {
+pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty]) -> Vec<Bounty> {
     let pot = sight.board.pot_counts();
     let mut found: Vec<_> = sight
         .board
@@ -62,21 +62,21 @@ pub fn wanted(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Poster])
             let have = counts(&w.text);
             let reach: Counts = std::array::from_fn(|i| have[i] + pot[i] + to_come[i]);
             let len = (w.text.len() + 1).max(sight.min_len as usize)..=w.text.len() + 2;
-            let options: Vec<(Poster, u8)> = dict
+            let options: Vec<(Bounty, u8)> = dict
                 .between(&have, &reach, len, KNOWN)
-                .map(|e| (e, Poster { word: w.id, letters: subtract(&e.counts, &have) }))
+                .map(|e| (e, Bounty { word: w.id, letters: subtract(&e.counts, &have) }))
                 .filter(|(e, _)| !dict.is_form_of(&e.text, &w.text, sight.forms))
-                .map(|(e, p)| (p, e.frequency))
+                .map(|(e, b)| (b, e.frequency))
                 .collect();
-            let easy = options.iter().any(|(p, _)| p.size() == 1);
-            let kind = |p: &Poster| (p.ready(&pot), p.size() == 1);
-            let best = options.iter().max_by_key(|(p, known)| (kind(p), chance(&p.letters, &pot, to_come), *known))?;
-            let same = options.iter().find(|(p, _)| up.contains(p) && kind(p) == kind(&best.0));
+            let easy = options.iter().any(|(b, _)| b.size() == 1);
+            let kind = |b: &Bounty| (b.ready(&pot), b.size() == 1);
+            let best = options.iter().max_by_key(|(b, known)| (kind(b), chance(&b.letters, &pot, to_come), *known))?;
+            let same = options.iter().find(|(b, _)| up.contains(b) && kind(b) == kind(&best.0));
             Some(((easy, w.text.len(), w.id), same.unwrap_or(best).0.clone()))
         })
         .collect();
     found.sort_by_key(|(rank, _)| Reverse(*rank));
-    found.into_iter().take(POSTERS).map(|(_, p)| p).collect()
+    found.into_iter().take(BOUNTIES).map(|(_, b)| b).collect()
 }
 
 /// How likely the missing letters are to turn up, on no particular scale.
