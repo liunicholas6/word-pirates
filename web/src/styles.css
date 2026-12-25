@@ -386,7 +386,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tile:has(.trail) { isolation: isolate; }
 .trail { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; fill: #8a3a00; pointer-events: none; }
 .trail circle { opacity: .5; }
-.trail path { fill: none; stroke: #e8202a; stroke-width: 4; stroke-linecap: round; opacity: .5; }
+.trail path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .42; }
 /* Both ends are light, so that the letter on top stands out. The group fades as one, or overlaps would show. */
 .trail .anchor { opacity: .7; }
 .trail .anchor path { stroke: #3d8bff; stroke-width: 2.8; opacity: 1; }
