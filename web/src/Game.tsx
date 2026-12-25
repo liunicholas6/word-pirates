@@ -6,10 +6,11 @@ import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
 import { Award, CURSES, Holdings, idOf, TOOLS, toolIn, useFresh, useLearned } from "./party";
-import type { Bounty, Curse, LogEntry, Player, Tile, Tool, Word } from "./protocol";
+import type { Bounty, Curse, LogEntry, Player, Tile, Tool, TreasureMap, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, play, setMuted } from "./sound";
-import { TileFace } from "./tiles";
+import { TileFace, trailAt, TrailMark } from "./tiles";
+import { NextTile } from "./water";
 
 export function Game({ you, code, state, deadline, received, refusal, send, leave }: Table) {
   const game = state.game!;
@@ -20,7 +21,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   // On a phone the log covers the game, so it never opens by itself.
   const [reading, setReading] = useState(false);
   const [holdingsOpen, setHoldingsOpen] = useState(local.get<boolean>("holdings") ?? true);
-  const [slots, shuffle] = useSlots(game.pot);
+  // Tiles are numbered in the order they come up.
+  const sunk = game.phase === "flipping" && game.tiles_left > 0 ? state.config.tiles - game.tiles_left : null;
+  const [slots, shuffle] = useSlots(game.pot, sunk);
   const myTurn = game.current === you;
   const marks = new Map(game.marks);
   const asleep = game.curses.find((c) => c.curse === "rum")?.asleep ?? 0;
@@ -29,6 +32,8 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const step = coach?.step;
   /** Where the Treasure Map leads. */
   const mark = toolIn(game, "treasure_map")?.map;
+  /** What my Spyglass shows. */
+  const spied = toolIn(game, "spyglass")?.next ?? null;
   const fresh = useFresh(game);
   const memory = useLearned();
   const taps = useTaps();
@@ -39,10 +44,6 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   const [award, since] = useAward(game.award, received);
   const done = () => send({ t: "ready" });
-  useEffect(() => {
-    // Whatever it shows is next to its icon.
-    if (game.award?.player === you || step?.tool) setHoldingsOpen(true);
-  }, [!game.award, step?.id]);
   useEffect(() => {
     // Called a moment after the game stopped. Keep it for when play goes on.
     if (refusal?.reason.why === "paused") setDraft((d) => d || refusal.word);
@@ -120,7 +121,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     words: game.words.filter((w) => w.owner === p.id),
     turn: game.current === p.id,
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
-    treasure: mark?.words,
+    map: mark,
     bounties,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
@@ -162,7 +163,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
         <div class="pot" ref={pot}>
           <div aria-label="Loose tiles">
           {slots.map((t, i) =>
-            t?.letter === "?" ? (
+            t && t.id === sunk ? (
+              <NextTile key={`sunk${t.id}`} id={t.id} letter={spied} deadline={deadline} total={game.ms_total} held={!!step} />
+            ) : t?.letter === "?" ? (
               <span key={t.id} class="tile down" data-tile={t.id} role="img" aria-label="Face down until you wake up" />
             ) : t ? (
               <button
@@ -173,13 +176,14 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
                 onClick={(e) => (e.currentTarget.blur(), add(t.letter))}
               >
                 {t.letter}
+                {mark?.tiles.includes(t.id) && <TrailMark at={trailAt(mark, t.id)} />}
               </button>
             ) : (
               <i key={`gap${i}`} />
             ),
           )}
           </div>
-          {!game.pot.length && <p>No loose tiles</p>}
+          {!slots.length && <p>No loose tiles</p>}
         </div>
         {wide ? (
           <div class="turnline">
@@ -317,10 +321,14 @@ function useTaps() {
   };
 }
 
-/** Keep each loose tile in one spot. New tiles fill the gaps, so the table doesn't reshuffle as you read it. */
-function useSlots(pot: Tile[]): [(Tile | null)[], () => void] {
+/**
+ * Keep each loose tile in one spot. New tiles fill the gaps, so the table doesn't reshuffle as you read it.
+ * The next tile has a spot too, and stays there when it comes up.
+ */
+function useSlots(loose: Tile[], sunk: number | null): [(Tile | null)[], () => void] {
   const kept = useRef<(Tile | null)[]>([]);
   const [, redraw] = useState(0);
+  const pot = sunk === null ? loose : [...loose, { id: sunk, letter: "" }];
   const here = new Map(pot.map((t) => [t.id, t]));
   const next = kept.current.map((t) => (t && here.get(t.id)) || null);
   const placed = new Set(next.map((t) => t?.id));
@@ -349,13 +357,12 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, treasure, bounties, marks, mine, el }: {
+function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
   tools: Tool[];
-  /** Words that the Treasure Map says to take. */
-  treasure?: number[];
+  map?: TreasureMap | null;
   /** What the Bounty License says about these words. */
   bounties?: Map<number, Bounty>;
   marks?: Map<number, Curse>;
@@ -374,11 +381,12 @@ function Deck({ player, words, turn, tools, treasure, bounties, marks, mine, el 
       <div class="words">
         {words.map((w) => {
           const bounty = bounties?.get(w.id);
+          const treasure = map?.words.includes(w.id);
           return (
-            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure?.includes(w.id) ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
+            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
               {w.tiles.map((t) => {
                 const curse = marks?.get(t.id);
-                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />;
+                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
               })}
               {bounty && <span class="need" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.ready ? ", ready" : ""}`}>+{bounty.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
             </span>

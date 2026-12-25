@@ -6,7 +6,6 @@ import { useFit } from "./layout";
 import { local } from "./net";
 import type { Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
-import { Letters } from "./tiles";
 
 interface CurseText {
   name: string;
@@ -52,8 +51,8 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
     about: "Tile ahoy! See the next tile before anyone else does.",
-    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Have a word ready.` : "The bag is empty. Nothing left to see."),
-    mine: "Tile ahoy! You can see the next tile before anyone else does. Look for it next to the spyglass.",
+    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Look for it under the water, and have a word ready.` : "The bag is empty. Nothing left to see."),
+    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Look for it among the loose tiles.",
     theirs: "They can see the next tile before anyone else does.",
   },
   bounty_license: {
@@ -71,9 +70,9 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
     now: (t) =>
       t.map
-        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles, starting with ${t.map.first.toUpperCase()}. Use all of them. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
+        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with the ${t.map.first.toUpperCase()} at the dot and ends with the ${t.map.last.toUpperCase()} at the X. Use all of them. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
         : "X marks the spot! But there's no treasure on the table right now.",
-    mine: "X marks the spot! The yellow tiles and words hide something valuable. Use all of them to dig it up. The map is good for three treasures.",
+    mine: "X marks the spot! The yellow tiles and words hide something valuable. Its first letter has a dot and its last an X. Use all of them to dig it up. The map is good for three treasures.",
     theirs: "They can see which tiles hide a valuable word, three times.",
   },
 };
@@ -164,8 +163,6 @@ interface Item {
   icon: ComponentChildren;
   /** The number that matters most, small enough for the corner of the icon. */
   corner?: string | number | null;
-  /** What a tool shows, next to its icon. */
-  peek?: ComponentChildren;
   now: string;
   /** More about what it's doing now. */
   more?: ComponentChildren;
@@ -194,7 +191,6 @@ const toolItem = (t: HeldTool): Item => ({
   name: TOOLS[t.tool].name,
   icon: <ToolIcon tool={t.tool} />,
   corner: t.tool === "treasure_map" ? t.left : null,
-  peek: <Peek t={t} />,
   now: (TOOLS[t.tool].now as (t: HeldTool) => string)(t),
   more: t.tool === "treasure_map" && t.map && <p class="known" style={hue(t.map.known)}>{familiarity(t.map.known)}</p>,
   about: (
@@ -204,16 +200,6 @@ const toolItem = (t: HeldTool): Item => ({
     </>
   ),
 });
-
-function Peek({ t }: { t: HeldTool }) {
-  if (t.tool === "spyglass" && t.next) {
-    return <span class="peek"><Letters text={t.next} /><span class="sr"> is next</span></span>;
-  }
-  if (t.tool === "treasure_map" && t.map) {
-    return <span class="peek" style={hue(t.map.known)} aria-label={`${t.map.first} and ${t.map.length - 1} more letters`}>{t.map.first}{"_".repeat(t.map.length - 1)}</span>;
-  }
-  return null;
-}
 
 /** Everything I hold, as icons. One at a time can be read: tap it, or point at it with a mouse. */
 export function Holdings({ curses, tools, fresh, learned, learn }: {
@@ -264,7 +250,6 @@ export function Holdings({ curses, tools, fresh, learned, learn }: {
                   {isNew && <i class="new" />}
                 </span>
                 <span class="name">{x.name}<span class="sr">{isNew && ", new"}</span></span>
-                {x.peek}
               </button>
             </li>
           );

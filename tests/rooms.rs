@@ -318,6 +318,13 @@ impl Secrets {
             assert!((1..=3).contains(&num(&tools["treasure_map"]["left"])));
             assert!(list(&m["tiles"]).iter().all(|t| !down.contains(&num(t))));
             assert!(list(&m["words"]).iter().all(seen));
+            // The path starts and ends on two of the marked tiles.
+            let taken = others.iter().chain(&mine).filter(|w| list(&m["words"]).contains(&w["id"])).flat_map(|w| list(&w["tiles"]));
+            let used: HashSet<u64> = taken.map(|t| num(&t["id"])).chain(list(&m["tiles"]).iter().map(num)).collect();
+            let (start, end) = (num(&m["start"]), num(&m["end"]));
+            assert_eq!(used.len() as u64, num(&m["length"]));
+            assert!(start != end && used.contains(&start) && used.contains(&end));
+            assert_eq!((&m["first"], &m["last"]), (&json!(self.letters[&start]), &json!(self.letters[&end])));
             self.note("map", 1);
         }
         self.note("face down", down.len());

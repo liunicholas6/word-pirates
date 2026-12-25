@@ -4,7 +4,7 @@ use crate::advice::{self, Bounty};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::curses::Curse;
 use crate::dict::{counts, letters, Dictionary};
-use crate::game::{Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
+use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::party::how_known;
@@ -1034,12 +1034,21 @@ impl Room {
             *n -= take as u8;
             take
         };
+        let loose: Vec<Tile> = sight.board.pot.iter().filter(needed).copied().collect();
+        let taken: Vec<&BoardWord> = plan.steals.iter().map(|&i| &sight.board.words[i]).collect();
+        let (first, last) = (word.chars().next()?, word.chars().last()?);
+        let mut used = loose.iter().chain(taken.iter().flat_map(|w| &w.tiles));
+        let start = used.clone().find(|t| t.letter == first)?.id;
+        let end = used.find(|t| t.letter == last && t.id != start)?.id;
         Some(MapView {
-            first: word.chars().next()?,
+            first,
+            last,
             length: word.len(),
             known: how_known(self.dict.get(word)?.frequency),
-            tiles: sight.board.pot.iter().filter(needed).map(|t| t.id).collect(),
-            words: plan.steals.iter().map(|&i| sight.board.words[i].id).collect(),
+            tiles: loose.iter().map(|t| t.id).collect(),
+            words: taken.iter().map(|w| w.id).collect(),
+            start,
+            end,
         })
     }
 }
@@ -1140,6 +1149,11 @@ mod tests {
         assert_eq!((&map["length"], &map["words"]), (&5.into(), &serde_json::json!([care])), "{map}");
         let s = seen["pot"].as_array().unwrap().iter().find(|t| t["letter"] == "s").unwrap()["id"].clone();
         assert_eq!(map["tiles"], serde_json::json!([s]));
+        // The path goes from one of the marked tiles to another: the word's first and last letter.
+        let used: Vec<&serde_json::Value> = [&seen["pot"], &seen["words"][0]["tiles"]].iter().flat_map(|l| l.as_array().unwrap()).collect();
+        let letter = |id: &serde_json::Value| &used.iter().find(|t| t["id"] == *id).unwrap()["letter"];
+        assert_eq!((letter(&map["start"]), letter(&map["end"])), (&map["first"], &map["last"]), "{map}");
+        assert_ne!(map["start"], map["end"]);
 
         // Everyone knows which tools Ann has, but not what they show.
         let bobs = view(&room, bob);

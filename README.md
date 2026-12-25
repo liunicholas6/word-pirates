@@ -100,9 +100,9 @@ The game stops to announce a tool. It goes on once everyone has tapped "Got it",
 
 | Tool | What it shows |
 | --- | --- |
-| Spyglass | The next tile in the bag |
+| Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter |
 | Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
-| Treasure Map | The tiles and words that hide a valuable, well-known word, with its first letter and its length. It's used up after three of those |
+| Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from a dot on its first letter to an X on its last. It's used up after three of those |
 
 Each tool turns up once a game, in any order. A bot with a tool plays like the next level up.
 

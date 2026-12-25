@@ -42,11 +42,15 @@ export type HeldTool = {
 
 export interface TreasureMap {
   first: string;
+  last: string;
   length: number;
   /** How common the word is, 0 (rare) to 100 (everyday). */
   known: number;
   tiles: number[];
   words: number[];
+  /** The tiles for its first and last letter, loose or in one of those words. */
+  start: number;
+  end: number;
 }
 
 /** A word worth taking, and the letters that would do it. */
