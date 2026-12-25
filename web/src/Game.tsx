@@ -534,7 +534,7 @@ function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; na
     missing_letters: () => `The letters for ${w} aren't all in play.`,
     too_late: () => `${name((r as { by: number }).by)} got there first.`,
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
-    asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished.`,
+    asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished up.`,
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, everyone's reading."),
     same_root: () => `${w} is a form of ${(r as { word: string }).word.toUpperCase()}, so it can't steal it.`,
