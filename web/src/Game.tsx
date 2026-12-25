@@ -33,7 +33,10 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   /** Where the Treasure Map leads. */
   const mark = toolIn(game, "treasure_map")?.map;
   /** What my Spyglass shows. */
-  const spied = toolIn(game, "spyglass")?.next ?? null;
+  const spyglass = toolIn(game, "spyglass");
+  const spied = spyglass?.next ?? null;
+  /** The word I'll take when that comes up. */
+  const queued = spyglass?.queued ?? null;
   const fresh = useFresh(game);
   const memory = useLearned();
   const taps = useTaps();
@@ -56,6 +59,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     last.current = draft;
     setDraft("");
   };
+  const unqueue = () => send({ t: "unqueue" });
   const mayFlip = !award && (!step || step.kind === "flip");
   const flip = () => myTurn && mayFlip && send({ t: "flip" });
   const next = () => send({ t: "next" });
@@ -85,7 +89,11 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     }
     if (/^[a-z]$/i.test(e.key)) add(e.key.toLowerCase());
     else if (e.key === "Backspace") setDraft((d) => d.slice(0, -1));
-    else if (e.key === "Escape") (setDraft(""), setReading(false));
+    else if (e.key === "Escape") {
+      if (!draft && !reading && queued) unqueue();
+      setDraft("");
+      setReading(false);
+    }
     else if (e.key === "ArrowUp") setDraft(last.current);
     else if (e.key === "Enter" && !(onButton && !draft)) call();
     else if (e.key === " " && !onButton) flip();
@@ -220,8 +228,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
         {!wide && turn}
         <div class="draft" style={{ "--letters": draft.length }} onClick={() => !touch && setDraft("")}>
           {draft ? [...draft].map((c, i) => <span class="tile" key={i} aria-hidden="true">{c}</span>) : (
-            <Prompt asleep={asleep} />
+            !queued && <Prompt asleep={asleep} />
           )}
+          {queued && <Queued word={queued} letter={spied} cancel={unqueue} />}
           {touch && <TypingBox draft={draft} setDraft={setDraft} flip={flip} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
@@ -350,6 +359,21 @@ function useSlots(loose: Tile[], sunk: number | null): [(Tile | null)[], () => v
     redraw((n) => n + 1);
   };
   return [next, shuffle];
+}
+
+/** The word that will be taken with the next tile. Makes way for a word being typed where there's no room for both. */
+function Queued({ word, letter, cancel }: { word: string; letter: string | null; cancel(): void }) {
+  // The letter it's waiting for. If there are more of those, any will do.
+  const last = word.lastIndexOf(letter ?? "");
+  return (
+    <div class="queued" style={{ "--letters": word.length }}>
+      <ToolIcon tool="spyglass" />
+      <span class="letters" role="status" aria-label={`${word.toUpperCase()} is waiting for the next tile`}>
+        {[...word].map((c, i) => <span class={`tile ${i === last ? "awaited" : ""}`} key={i} aria-hidden="true">{c}</span>)}
+      </span>
+      <button aria-label={`Don't take ${word.toUpperCase()}`} title="Don't take it" onClick={(e) => (e.stopPropagation(), e.currentTarget.blur(), cancel())}>×</button>
+    </div>
+  );
 }
 
 /** What the word box says while it's empty. */
@@ -515,7 +539,7 @@ function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; na
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, everyone's reading."),
     same_root: () => `${w} is a form of ${(r as { word: string }).word.toUpperCase()}, so it can't steal it.`,
   }[r.why]();
-  return <p key={shown.at} class={`notice shown ${typing ? "typing" : "shake"}`} role="status">{text}</p>;
+  return <p key={shown.at} class={`notice shown ${typing ? "typing" : "shake"}`} role="status">{shown.queued && `${w} is off. `}{text}</p>;
 }
 
 function TopBar({ title, left, total, host, send, leave, children }: Pick<Table, "send" | "leave"> & {

@@ -100,7 +100,7 @@ The game stops to announce a tool. It goes on once everyone has tapped "Got it",
 
 | Tool | What it shows |
 | --- | --- |
-| Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter |
+| Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter. You can call a word that needs it right away: it waits, and is yours the moment the tile comes up. A new one takes its place |
 | Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
 | Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from an anchor on its first letter to an X on its last. It's used up after three of those |
 
@@ -120,7 +120,7 @@ numbers, edit the top of `src/curses.rs` and `src/tools.rs`, and the matching te
 | Letters | Spell a word |
 | Enter | Call it |
 | Space | Flip a tile, on your turn |
-| Esc | Clear the word |
+| Esc | Clear the word. If there is none, forget the one waiting for the next tile |
 | Up arrow | Bring back your last word |
 
 On a phone, tap the word box to bring up your keyboard. Its space bar flips a tile and its Go key
