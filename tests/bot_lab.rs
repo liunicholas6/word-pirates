@@ -6,7 +6,7 @@ mod common;
 use common::on_all_cores;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
-use word_pirates::bot::{self, Level};
+use word_pirates::bot::{self, Bait, Level};
 use word_pirates::dict::{fits, Counts, Dictionary};
 use word_pirates::game::*;
 
@@ -46,11 +46,12 @@ fn run(dict: &Dictionary, setups: &[(&Config, &[Level], u64)]) -> Vec<Tally> {
     // Common short words. They need no planning, only loose tiles.
     let easy: Vec<Counts> =
         dict.entries().iter().filter(|e| e.frequency >= 48 && e.text.len() <= 4).map(|e| e.counts).collect();
+    let bait = Bait::new(dict);
     let games: Vec<(usize, u64)> =
         setups.iter().enumerate().flat_map(|(i, s)| (0..s.2).map(move |seed| (i, seed))).collect();
     let played = on_all_cores(games.len(), |i| {
         let (setup, seed) = games[i];
-        play(dict, &easy, setups[setup].0, setups[setup].1, seed)
+        play(dict, &bait, &easy, setups[setup].0, setups[setup].1, seed)
     });
     let mut out: Vec<Option<Tally>> = setups.iter().map(|_| None).collect();
     for ((setup, _), t) in games.into_iter().zip(played) {
@@ -62,7 +63,7 @@ fn run(dict: &Dictionary, setups: &[(&Config, &[Level], u64)]) -> Vec<Tally> {
     out.into_iter().map(|t| t.expect("at least one game each")).collect()
 }
 
-fn play(dict: &Dictionary, easy: &[Counts], config: &Config, levels: &[Level], seed: u64) -> Tally {
+fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels: &[Level], seed: u64) -> Tally {
     let n = levels.len();
     let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
     let mut rng = StdRng::seed_from_u64(seed);
@@ -83,7 +84,7 @@ fn play(dict: &Dictionary, easy: &[Counts], config: &Config, levels: &[Level], s
                 if ideas[i].as_ref().map_or(true, |x| now < x.2) {
                     let level = levels[i].with_help(g.blessings(id));
                     ideas[i] = (g.asleep_for(id) == 0)
-                        .then(|| bot::look(dict, &g.sight(id), id, level, &mut rng))
+                        .then(|| bot::look(dict, bait, &g.sight(id), id, level, &mut rng))
                         .flatten()
                         .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
                 }

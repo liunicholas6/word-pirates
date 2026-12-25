@@ -7,7 +7,7 @@ mod common;
 
 use common::on_all_cores;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
-use word_pirates::bot::{self, Level};
+use word_pirates::bot::{self, Bait, Level};
 use word_pirates::dict::Dictionary;
 use word_pirates::game::{Config, Event, Game, Phase};
 use word_pirates::lesson::{Lesson, Step};
@@ -36,7 +36,7 @@ struct Lap {
     bot_secs: f64,
 }
 
-fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, seed: u64) -> Lap {
+fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Level, seed: u64) -> Lap {
     let mut rng = StdRng::seed_from_u64(seed);
     let config = Config { party: false, ..lesson.config() };
     let mut g = Game::stacked(config, &[YOU, BOT], tiles, seed, 0);
@@ -68,7 +68,7 @@ fn lap(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, seed: u64
             for (id, level) in [(YOU, learner), (BOT, Level::Tutor)] {
                 // Someone new to the game is slower than the bots.
                 let slow = if id == YOU { 1.6 } else { 1.0 };
-                ideas[id as usize] = bot::look(dict, &g.sight(id), id, level, &mut rng)
+                ideas[id as usize] = bot::look(dict, bait, &g.sight(id), id, level, &mut rng)
                     .map(|i| (i.word, now + (i.called_in as f64 * slow) as u64));
             }
             let few = g.board.words.iter().filter(|w| w.owner == BOT).count() <= 2;
@@ -145,8 +145,9 @@ fn play(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, laps: u6
 
 /// The same for each order of the tiles.
 fn play_all(dict: &Dictionary, orders: &[&str], lesson: Lesson, learner: Level, laps: u64) -> Vec<Lap> {
+    let bait = Bait::new(dict);
     let n = laps as usize;
-    let all = on_all_cores(orders.len() * n, |i| lap(dict, orders[i / n], lesson, learner, (i % n) as u64));
+    let all = on_all_cores(orders.len() * n, |i| lap(dict, &bait, orders[i / n], lesson, learner, (i % n) as u64));
     all.chunks(n).map(mean).collect()
 }
 
