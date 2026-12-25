@@ -63,7 +63,7 @@ impl Game {
         }
     }
 
-    /// Letters that may still turn up for `player`: tiles that are yet to be flipped, and those that
+    /// Letters that may still turn up for `player`: tiles that are yet to be fished, and those that
     /// are face down until they wake.
     pub fn to_come(&self, player: PlayerId) -> Counts {
         let mut to_come = self.undrawn();

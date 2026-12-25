@@ -254,6 +254,18 @@ kbd { font: 650 .8em var(--text); border: 1.5px solid currentColor; border-radiu
 .notice { grid-area: 1 / 1 / 2 / 2; position: absolute; inset: 0 0 0 auto; z-index: 1; display: grid; align-items: center; padding: 0 1rem; font-weight: 650; color: var(--yellow); pointer-events: none; }
 .draft input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border-radius: 10px; background: none; color: transparent; caret-color: transparent; font-size: 1rem; outline-offset: 0; }
 .draft input::selection { background: none; }
+.call:has(.notice.shown) .queued { visibility: hidden; }
+
+/* Waiting for the tile in the Spyglass. On the right while another word is typed. */
+.queued { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.tile + .queued { margin-left: auto; padding-left: .8rem; }
+.queued .icon { flex: none; width: 1.6rem; height: 1.7rem; }
+.queued .letters { --tile: min(1.9rem, (100cqi - 5.2rem) / var(--letters) - 1px); }
+.queued .tile { --s: var(--tile); }
+.queued .awaited { background: none; box-shadow: inset 0 0 0 2px var(--yellow); color: var(--yellow); }
+/* Above the invisible text box, so that a finger can reach it. */
+.queued button { position: relative; z-index: 1; flex: none; width: 1.9rem; height: 1.9rem; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 1.4rem; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.queued button:hover { background: var(--shoal); }
 .shake { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-7px); } 60% { transform: translateX(6px); } }
 
@@ -298,7 +310,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .narrow .call > * { grid-row: 1; }
 .narrow .notice { grid-column: 2 / 4; left: 0; border-radius: 10px; font-size: .82rem; line-height: 1.08; padding: 0 .6rem; }
 .narrow .notice.shown { background: var(--ink); }
-.narrow .notice.typing { display: none; }
+.narrow .notice.typing, .narrow .tile + .queued { display: none; }
 
 /* The word box stays in reach under the log. */
 .narrow .call { z-index: 7; }
@@ -374,7 +386,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* Loud enough to notice from the corner of an eye. */
 .tile.cursed { background: #0d0d0d; color: #ff4b3e; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
 
-/* Flipped while I was asleep. */
+/* Fished while I was asleep. */
 .tile.down { background: repeating-linear-gradient(45deg, #b9a67a 0 12%, #a8946a 12% 24%); box-shadow: inset 0 0 0 calc(var(--s) * .08) var(--bone), inset 0 calc(var(--s) * -.09) 0 var(--bone-edge); cursor: default; }
 
 /* Where the Treasure Map says to dig. */

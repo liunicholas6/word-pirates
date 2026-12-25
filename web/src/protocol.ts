@@ -8,7 +8,7 @@ export interface Config {
   tile_set: "bananagrams" | "scrabble";
   replacement: boolean;
   tiles: number;
-  flip_secs: number;
+  fish_secs: number;
   last_call_secs: number;
   min_len: number;
   form_rule: "root" | "inflections";
@@ -35,7 +35,7 @@ export type HeldTool = {
   /** How many tiles until it's gone. */
   tiles: number;
 } & (
-  | { tool: "spyglass"; /** The next tile. */ next: string | null }
+  | { tool: "spyglass"; /** The next tile. */ next: string | null; /** The word I'll take with it. */ queued: string | null }
   | { tool: "bounty_license"; bounties: Bounty[] }
   | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
 );
@@ -120,13 +120,13 @@ export interface Standing {
 }
 
 export interface Game {
-  phase: "flipping" | "last_call" | "over";
+  phase: "fishing" | "last_call" | "over";
   current: number | null;
   ms_left: number;
   ms_total: number;
   paused: boolean;
   tiles_left: number;
-  /** Tiles flipped while I was asleep have a question mark for a letter. */
+  /** Tiles fished while I was asleep have a question mark for a letter. */
   pot: Tile[];
   words: Word[];
   log: LogEntry[];
@@ -146,7 +146,7 @@ export interface Game {
 }
 
 export type RoomEvent =
-  | { kind: "flip"; player: number; tile: Tile; timed_out: boolean }
+  | { kind: "fish"; player: number; tile: Tile; timed_out: boolean }
   | LogEntry
   | { kind: "last_call" }
   | { kind: "over" }
@@ -166,7 +166,7 @@ export interface State {
 export interface Coach {
   lesson: Lesson;
   /** What the clock is waiting for, if it stands still. `word` is one that would do. */
-  step: { kind: "card" | "flip" | "watch" | "call"; id: string; curse: Curse | null; tool: Tool | null; word: string | null } | null;
+  step: { kind: "card" | "fish" | "watch" | "call"; id: string; curse: Curse | null; tool: Tool | null; word: string | null } | null;
 }
 
 export type Reason =
@@ -183,17 +183,18 @@ export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "bad_m
 export type ServerMsg =
   | { t: "welcome"; you: number; code: string; token: string }
   | ({ t: "state" } & State)
-  | { t: "reject"; word: string; reason: Reason }
+  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting for the next tile. */ queued: boolean }
   | { t: "steals"; word: number; steals: Steal[] }
   | { t: "error"; error: ErrorKind };
 
 export type ClientMsg =
   | { t: "ready" }
+  | { t: "unqueue" }
   | { t: "next" }
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }
   | { t: "join"; code: string; name: string; token?: string }
-  | { t: "flip" | "leave" | "start" | "end_game" | "to_lobby" }
+  | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
   | { t: "claim"; word: string }
   | { t: "steals"; word: number }
   | { t: "config"; config: Config }

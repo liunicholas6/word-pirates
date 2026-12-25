@@ -94,9 +94,9 @@ async fn lobby_settings_and_host_powers() {
 
     bob.say(ClientMsg::Config { config: Config { tiles: 30, ..Config::default() } }).await;
     bob.say(ClientMsg::Start).await;
-    ann.say(ClientMsg::Config { config: Config { tiles: 50, flip_secs: 0, ..Config::default() } }).await;
+    ann.say(ClientMsg::Config { config: Config { tiles: 50, fish_secs: 0, ..Config::default() } }).await;
     let s = ann.until("settings change", |s| s["config"]["tiles"] == 50).await;
-    assert_eq!(s["config"]["flip_secs"], 2);
+    assert_eq!(s["config"]["fish_secs"], 2);
     assert_eq!(s["stage"], "lobby", "only the host can start");
 
     ann.say(ClientMsg::Remove { player: bob.id() }).await;
@@ -286,9 +286,9 @@ impl Secrets {
             assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then_some(asleep)));
         }
 
-        // Tiles flipped while I'm asleep have no letter, wherever they are mentioned.
+        // Tiles fished while I'm asleep have no letter, wherever they are mentioned.
         let mut down = HashSet::new();
-        let events: Vec<&Value> = list(&state["events"]).iter().filter(|e| e["kind"] == "flip").map(|e| &e["tile"]).collect();
+        let events: Vec<&Value> = list(&state["events"]).iter().filter(|e| e["kind"] == "fish").map(|e| &e["tile"]).collect();
         for t in list(&g["pot"]).iter().chain(events) {
             let id = num(&t["id"]);
             let hidden = asleep > 0 && id >= self.took_at;
@@ -387,7 +387,7 @@ async fn party_secrets_stay_with_their_holder() {
     let room = harbor().open().unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let mut bob = Client::join(&room, "Bob").await;
-    let config = Config { party: true, party_amount: Amount::Many, tiles: 90, flip_secs: 2, ..Config::default() };
+    let config = Config { party: true, party_amount: Amount::Many, tiles: 90, fish_secs: 2, ..Config::default() };
     ann.say(ClientMsg::Config { config }).await;
     let mut seen: HashMap<&'static str, usize> = HashMap::new();
     for round in 1.. {

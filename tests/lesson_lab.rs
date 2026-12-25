@@ -44,10 +44,10 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
     for step in lesson.script() {
         now += 1000;
         match step {
-            Step::Flip(n) => {
+            Step::Fish(n) => {
                 while g.drawn < *n {
                     now += 1000;
-                    g.flip(g.current().unwrap(), now).unwrap();
+                    g.fish(g.current().unwrap(), now).unwrap();
                 }
             }
             Step::Rob(w) => drop(g.call(BOT, w, now, dict).unwrap()),
@@ -58,11 +58,11 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
     let (begin, from) = (now, g.drawn);
     let mut l = Lap::default();
     let (mut dry, mut steps) = (0, 0);
-    // What each has in mind, and when they'll flip.
+    // What each has in mind, and when they'll fish.
     let mut ideas: [Option<(String, u64)>; 2] = [None, None];
     let mut changed = true;
     let mut waits = vec![];
-    let mut flip_at = 0;
+    let mut fish_at = 0;
     while g.phase != Phase::Over {
         if changed {
             for (id, level) in [(YOU, learner), (BOT, Level::Tutor)] {
@@ -73,18 +73,18 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             }
             let few = g.board.words.iter().filter(|w| w.owner == BOT).count() <= 2;
             waits.extend(ideas[1].as_ref().filter(|_| few).map(|i| (i.1 - now) as f64 / 1000.0));
-            flip_at = now + if g.current() == Some(YOU) { rng.gen_range(3000..9000) } else { Level::Tutor.flip_delay(&mut rng) };
+            fish_at = now + if g.current() == Some(YOU) { rng.gen_range(3000..9000) } else { Level::Tutor.fish_delay(&mut rng) };
         }
-        let flip = if g.phase == Phase::Flipping { flip_at } else { g.deadline };
+        let fish = if g.phase == Phase::Fishing { fish_at } else { g.deadline };
         let next = ideas.iter().enumerate().filter_map(|(i, x)| Some((x.as_ref()?.1, i))).min();
         let events = match next {
-            Some((at, i)) if at < flip => {
+            Some((at, i)) if at < fish => {
                 now = at.max(now);
                 let (word, _) = ideas[i].take().unwrap();
                 g.call(i as u32, &word, now, dict).unwrap_or_default()
             }
             _ => {
-                now = flip;
+                now = fish;
                 // Look at what there is to do just before the next tile.
                 let found = bot::plays(dict, &g.sight(YOU), YOU, 45, 7);
                 let easy = found.iter().any(|p| p.took.len() == 1 && p.swing > p.word.len() && p.word.len() == p.took[0].len() + 1);
@@ -94,7 +94,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
                 l.drought = l.drought.max(dry as f64);
                 steps += 1;
                 match g.current() {
-                    Some(p) => g.flip(p, now).unwrap_or_default(),
+                    Some(p) => g.fish(p, now).unwrap_or_default(),
                     None => g.tick(now),
                 }
             }

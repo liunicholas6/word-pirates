@@ -23,8 +23,8 @@ pub enum Lesson {
 pub enum Step {
     /// Something to read. Goes on when the player says so.
     Card(&'static str),
-    /// Both flip in turn until this many tiles have been flipped.
-    Flip(u16),
+    /// Both fish in turn until this many tiles have been fished.
+    Fish(u16),
     /// The bot calls this word.
     Rob(&'static str),
     /// The player calls a word. Any will do, but there's always at least this one.
@@ -38,25 +38,25 @@ impl Lesson {
         match self {
             Lesson::Basics => &[
                 Card("welcome"),
-                Flip(3),
+                Fish(3),
                 Call("first", "cat"),
-                Flip(6),
+                Fish(6),
                 Rob("ten"),
-                Flip(7),
+                Fish(7),
                 Call("steal", "went"),
                 Card("rules"),
-                Flip(8),
+                Fish(8),
                 Call("build", "chat"),
                 // Nothing is loose by now, so whatever they call has to join words.
-                Flip(11),
+                Fish(11),
                 Rob("par"),
-                Flip(15),
+                Fish(15),
                 Rob("ties"),
                 Call("fuse", "pirates"),
                 Card("go"),
             ],
             Lesson::Party => {
-                &[Card("party_welcome"), Flip(3), Call("party_first", "dog"), Card("curse"), Flip(4), Rob("gold"), Card("party_go")]
+                &[Card("party_welcome"), Fish(3), Call("party_first", "dog"), Card("curse"), Fish(4), Rob("gold"), Card("party_go")]
             }
         }
     }
@@ -69,7 +69,7 @@ impl Lesson {
     }
 
     /// The curses the player is sure to get: on the first word they take once this many tiles have
-    /// been flipped.
+    /// been fished.
     pub fn curses(self) -> &'static [(u16, Curse)] {
         match self {
             Lesson::Basics => &[],
@@ -80,7 +80,7 @@ impl Lesson {
     pub fn config(self) -> Config {
         Config {
             tiles: self.tiles().len() as u16,
-            flip_secs: 15,
+            fish_secs: 15,
             last_call_secs: 20,
             party: self == Lesson::Party,
             ..Config::default()

@@ -1,6 +1,6 @@
 # Word Pirates
 
-A real-time word game for 2 to 8 players, based on Merriam-Webster's Pilfer. Flip tiles, call
+A real-time word game for 2 to 8 players, based on Merriam-Webster's Pilfer. Fish tiles, call
 words, steal everyone else's. Runs on your laptop; everyone else joins from a browser.
 
 ## Play
@@ -52,8 +52,8 @@ and nothing on your router changes. The link and QR code in the room switch to i
 
 ## Rules
 
-- Players take turns flipping a tile. If you don't flip in 10 seconds, it flips for you.
-- Anyone can call a word at any time. Whoever takes a word flips next, and play goes on from them.
+- Players take turns fishing a tile. If you don't fish in 10 seconds, the game does it for you.
+- Anyone can call a word at any time. Whoever takes a word fishes next, and play goes on from them.
 - A steal uses **every** letter of one or more words, plus loose tiles. Taking a single word needs
   at least one loose tile. Joining two or more needs none: TEA + RING makes GRANITE.
 - You can extend and join your own words too.
@@ -84,7 +84,7 @@ told. The more tiles of one curse you hold, the worse it gets:
 | --- | --- | --- | --- | --- |
 | Ballast: the shortest word you can call, steals included | 4 letters | 5 | 6 | 6 |
 | Fog: how much of your opponents' words is hidden, oldest first. You can still steal them | A quarter | Half | Three quarters | All |
-| Rum: after taking a word, how many tiles must be flipped before you can call another. You don't see those until you wake up. Last call wakes everyone | 1 tile | 2 | 3 | 1 for each |
+| Rum: after taking a word, how many tiles must be fished before you can call another. You don't see those until you wake up. Last call wakes everyone | 1 tile | 2 | 3 | 1 for each |
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 
@@ -100,8 +100,8 @@ The game stops to announce a tool. It goes on once everyone has tapped "Got it",
 
 | Tool | What it shows |
 | --- | --- |
-| Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter |
-| Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be flipped, and light up when they're all in the middle |
+| Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter. You can call a word that needs it right away: it waits, and is yours the moment the tile comes up. A new one takes its place |
+| Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be fished, and light up when they're all in the middle |
 | Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from an anchor on its first letter to an X on its last. It's used up after three of those |
 
 Each tool turns up once a game, in any order. A bot with a tool plays like the next level up.
@@ -119,11 +119,11 @@ numbers, edit the top of `src/curses.rs` and `src/tools.rs`, and the matching te
 | --- | --- |
 | Letters | Spell a word |
 | Enter | Call it |
-| Space | Flip a tile, on your turn |
-| Esc | Clear the word |
+| Space | Fish a tile, on your turn |
+| Esc | Clear the word. If there is none, forget the one waiting for the next tile |
 | Up arrow | Bring back your last word |
 
-On a phone, tap the word box to bring up your keyboard. Its space bar flips a tile and its Go key
+On a phone, tap the word box to bring up your keyboard. Its space bar fishes a tile and its Go key
 calls the word. The buttons beside the loose tiles open the log, shuffle, and show or hide your curses
 and pirate tools. Phones suit two players best; for more, use laptops.
 

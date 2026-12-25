@@ -13,7 +13,9 @@ export function rememberTiles() {
 export function moveTiles() {
   if (!before.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return before.clear();
   document.querySelectorAll<HTMLElement>("[data-tile]").forEach((el) => {
-    const a = before.get(el.dataset.tile!);
+    const id = el.dataset.tile!;
+    // A word called through a Spyglass takes its tile straight out of the water.
+    const a = before.get(id) ?? (el.closest(".word") ? before.get(`sunk${id}`) : undefined);
     if (!a) return;
     const b = el.getBoundingClientRect();
     const [dx, dy] = [a.left - b.left, a.top - b.top];

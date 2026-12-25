@@ -24,6 +24,8 @@ const PROBLEMS: Record<ErrorKind, string> = {
 export interface Refusal {
   word: string;
   reason: Reason;
+  /** The word had been waiting for the next tile. */
+  queued: boolean;
   at: number;
 }
 
@@ -44,7 +46,7 @@ export interface Table {
 
 function soundFor(s: State, you: number, before: State | null) {
   for (const e of s.events) {
-    if (e.kind === "flip") play("flip");
+    if (e.kind === "fish") play("fish");
     else if (e.kind === "claim") {
       if (e.took.some((t) => t.owner === you) && e.player !== you) play("robbed");
       else if (e.player === you && e.took.some((t) => t.owner !== you)) play("steal");
@@ -100,9 +102,9 @@ function App() {
         setReceived(performance.now());
         if (s.stage !== "over") setSteals({});
       },
-      reject(word, reason) {
+      reject(word, reason, queued) {
         play("no");
-        setRefusal({ word, reason, at: performance.now() });
+        setRefusal({ word, reason, queued, at: performance.now() });
       },
       steals: (word, found) => setSteals((all) => ({ ...all, [word]: found })),
       error(kind) {

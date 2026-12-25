@@ -4,10 +4,11 @@
 //! whoever is last, and everybody is told. It lends a skill that good players have, until the
 //! quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
-use crate::game::{Config, Event, Game, Phase, PlayerId};
+use crate::dict::Dictionary;
+use crate::game::{Config, Event, Game, Phase, PlayerId, Reject, Tile};
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 /// The game is split into this many parts. Each but the first brings one tool, until it's over.
@@ -22,7 +23,7 @@ const TREASURES: u8 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
-    /// Shows the next tile in the bag.
+    /// Shows the next tile in the bag, and takes a word with it the moment it's fished.
     Spyglass,
     /// Shows which letters would steal or extend the best words on the table.
     BountyLicense,
@@ -50,6 +51,8 @@ pub struct Tools {
     /// Tools still to come, and when, in tiles drawn. In a close game one waits until somebody is
     /// far enough behind, or goes to nobody if its part of the game ends first.
     awards: Vec<(Tool, Range<u16>)>,
+    /// Words waiting for the next tile, called through a Spyglass. One for each player at most.
+    queued: BTreeMap<PlayerId, String>,
     /// In a lesson, all tools go to this player.
     student: Option<PlayerId>,
 }
@@ -65,12 +68,22 @@ impl Tools {
         // Dealt like a deck, so that none comes twice before all have come once.
         let mut deck = config.tools.clone();
         deck.shuffle(rng);
-        Self { held: HashMap::new(), awards: schedule(deck.into_iter().cycle(), config.tiles), student: None }
+        Self {
+            held: HashMap::new(),
+            awards: schedule(deck.into_iter().cycle(), config.tiles),
+            queued: BTreeMap::new(),
+            student: None,
+        }
     }
 
     /// In a lesson, `student` gets each tool in turn, whoever is last.
     pub(crate) fn for_lesson(student: PlayerId, tiles: u16) -> Self {
-        Self { held: HashMap::new(), awards: schedule(Tool::ALL.into_iter(), tiles), student: Some(student) }
+        Self {
+            held: HashMap::new(),
+            awards: schedule(Tool::ALL.into_iter(), tiles),
+            queued: BTreeMap::new(),
+            student: Some(student),
+        }
     }
 }
 
@@ -99,11 +112,71 @@ impl Game {
         }
     }
 
+    /// The word `player` will take with the next tile.
+    pub fn queued(&self, player: PlayerId) -> Option<&str> {
+        self.party.as_ref()?.tools.queued.get(&player).map(String::as_str)
+    }
+
+    /// `player` calls a word that needs the tile in their Spyglass. If that will do, the word waits
+    /// for the tile, in place of any other they had waiting.
+    pub fn queue(&mut self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
+        let (_, word) = self.may_call(player, word, dict)?;
+        if !self.has_tool(player, Tool::Spyglass) {
+            return Err(Reject::MissingLetters);
+        }
+        self.with_next_tile(player, &word, dict)?;
+        if let Some(party) = &mut self.party {
+            party.tools.queued.insert(player, word);
+        }
+        Ok(())
+    }
+
+    /// `player` changed their mind.
+    pub fn unqueue(&mut self, player: PlayerId) {
+        if let Some(party) = &mut self.party {
+            party.tools.queued.remove(&player);
+        }
+    }
+
+    /// The next tile is here: these words are to be taken now, before anyone else can call.
+    pub(crate) fn queue_due(&mut self) -> BTreeMap<PlayerId, String> {
+        self.party.as_mut().map(|p| std::mem::take(&mut p.tools.queued)).unwrap_or_default()
+    }
+
+    /// `by` took a word. Drops every waiting word which that has made impossible, and says why.
+    pub(crate) fn recheck_queue(&mut self, by: PlayerId, dict: &Dictionary) -> Vec<(PlayerId, String, Reject)> {
+        let waiting = self.party.iter().flat_map(|p| &p.tools.queued);
+        let off: Vec<_> = waiting
+            .filter_map(|(&player, word)| {
+                let why = self.with_next_tile(player, word, dict).err()?;
+                let beaten = by != player && !matches!(why, Reject::Asleep { .. } | Reject::Ballast { .. });
+                Some((player, word.clone(), if beaten { Reject::TooLate { by } } else { why }))
+            })
+            .collect();
+        off.iter().for_each(|(player, ..)| self.unqueue(*player));
+        off
+    }
+
+    /// Whether `player` will be able to take `word` as soon as the next tile is fished.
+    fn with_next_tile(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
+        // That tile wakes up whoever has only one to go.
+        if let tiles @ 2.. = self.asleep_for(player) {
+            return Err(Reject::Asleep { tiles });
+        }
+        if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
+            return Err(Reject::Ballast { min });
+        }
+        let letter = self.next_tile().ok_or(Reject::MissingLetters)?;
+        let mut board = self.board.clone();
+        board.pot.push(Tile { id: self.drawn, letter });
+        board.plan(word, player, dict, self.config.form_rule).map(|_| ())
+    }
+
     /// A tile was drawn: a tool may be used up, and it may be time for a new one.
     pub(crate) fn tile_drawn(&mut self) -> Option<Event> {
         let drawn = self.drawn;
         // The last one stays through last call.
-        let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Flipping)?.tools;
+        let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Fishing)?.tools;
         tools.held.values_mut().for_each(|held| held.retain(|t| drawn < t.until));
         let student = tools.student;
         let due = tools.awards.iter().position(|(_, when)| when.contains(&drawn))?;

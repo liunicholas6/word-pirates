@@ -155,25 +155,25 @@ fn rum_puts_you_to_sleep_for_longer_each_time() {
 }
 
 #[test]
-fn tiles_flipped_while_asleep_stay_face_down() {
+fn tiles_fished_while_asleep_stay_face_down() {
     let mut g = party(&[A, B]);
     let mut now = 0;
-    let mut flip = |g: &mut Game| {
+    let mut fish = |g: &mut Game| {
         now += 1000;
-        g.flip(g.current().unwrap(), now).unwrap();
+        g.fish(g.current().unwrap(), now).unwrap();
         g.drawn - 1
     };
-    let old = [flip(&mut g), flip(&mut g)];
+    let old = [fish(&mut g), fish(&mut g)];
     let cat = own(&mut g, A, "cat", None, 0);
     for t in &tiles(&g, cat)[..2] {
         g.party.as_mut().unwrap().curses.tiles.insert(*t, Curse::Rum);
     }
     g.board.pot.retain(|t| t.id < 1000);
     assert!(g.face_down(A).is_empty(), "what was there before can still be seen");
-    let new = flip(&mut g);
+    let new = fish(&mut g);
     assert_eq!((g.face_down(A), g.face_down(B)), (vec![new], vec![]));
     assert_eq!(g.sight(A).board.pot.iter().map(|t| t.id).collect::<Vec<_>>(), g.board.pot.iter().map(|t| t.id).filter(|id| old.contains(id)).collect::<Vec<_>>());
-    flip(&mut g);
+    fish(&mut g);
     assert!(g.face_down(A).is_empty() && g.asleep_for(A) == 0, "all are turned over on waking");
 }
 
@@ -188,7 +188,7 @@ fn losing_the_rum_or_the_last_tile_wakes_you_up() {
     g.drawn = g.config.tiles - 1;
     own(&mut g, A, "zebra", Some(Curse::Rum), 0);
     assert_eq!(g.asleep_for(A), 2);
-    g.flip(A, 1000).unwrap();
+    g.fish(A, 1000).unwrap();
     assert_eq!((g.phase, g.asleep_for(A)), (Phase::LastCall, 0));
     assert!(call(&mut g, A, "yurt", 1000).is_ok());
 }
@@ -281,7 +281,7 @@ fn building_on_a_cursed_word_doesnt_lift_the_curse() {
 /// Play on without anyone calling a word, and note when tools are given out and to whom.
 fn play_out(g: &mut Game) -> Vec<(u16, PlayerId, Tool)> {
     let mut given = vec![];
-    while g.phase == Phase::Flipping {
+    while g.phase == Phase::Fishing {
         for e in g.tick(g.deadline) {
             if let Event::Equipped { player, tool } = e {
                 assert!(g.log.contains(&e), "everybody is told");
@@ -335,7 +335,7 @@ fn a_spyglass_shows_the_tile_that_comes_next() {
         let mut g = Game::new(Config { replacement, tiles: 60, ..Config::default() }, &[A, B], 5, 0);
         while let Some(next) = g.next_tile() {
             let e = g.tick(g.deadline);
-            let Event::Flip { tile, .. } = e[0] else { panic!() };
+            let Event::Fish { tile, .. } = e[0] else { panic!() };
             assert_eq!(tile.letter, next);
         }
         assert_eq!((g.drawn, g.phase), (60, Phase::LastCall));
@@ -474,11 +474,11 @@ fn the_game_stops_to_announce_a_tool() {
         g.tick(g.deadline);
     }
     let now = g.deadline - 20_000;
-    assert_eq!(g.paused_for(now), 10_000, "and then the usual 10 seconds to flip");
+    assert_eq!(g.paused_for(now), 10_000, "and then the usual 10 seconds to fish");
     g.put_in_pot("dog");
     let turn = g.current().unwrap();
     assert_eq!(call(&mut g, B, "dog", now + 9_999), Err(Reject::Paused));
-    assert!(g.flip(turn, now + 9_999).is_none() && g.tick(now + 9_999).is_empty());
+    assert!(g.fish(turn, now + 9_999).is_none() && g.tick(now + 9_999).is_empty());
     assert!(call(&mut g, B, "dog", now + 10_000).is_ok());
 
     // Everyone is ready after 3 seconds.
@@ -491,7 +491,7 @@ fn the_game_stops_to_announce_a_tool() {
     assert_eq!((g.resume(now), g.paused_for(now), g.deadline), (7_000, 0, now + 10_000));
     assert_eq!(g.resume(now), 0);
     let turn = g.current().unwrap();
-    assert!(g.flip(turn, now).is_some());
+    assert!(g.fish(turn, now).is_some());
 }
 
 #[test]

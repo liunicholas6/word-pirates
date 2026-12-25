@@ -43,17 +43,17 @@ export const CURSES: Record<Curse, CurseText> = {
   rum: {
     name: "Rum",
     about: "After taking a word, fall asleep until a number of tiles are fished up. You can't call words or see those tiles until you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} flipped. While you are asleep, you may not call any words, and new tiles stay face down.`,
+    now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} fished up. While you are asleep, you may not call any words, and new tiles stay face down.`,
   },
 };
 
 export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
-    about: "Tile ahoy! See the next tile before anyone else does.",
-    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Look for it under the water, and have a word ready.` : "The bag is empty. Nothing left to see."),
-    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Look for it among the loose tiles.",
-    theirs: "They can see the next tile before anyone else does.",
+    about: "Tile ahoy! See the next tile before anyone else does, and call a word with it before it's even there.",
+    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Call a word with it right away, and it's yours the moment that tile comes up.` : "The bag is empty. Nothing left to see."),
+    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Call a word with it right away, and you'll take it the moment the tile comes up.",
+    theirs: "They can see the next tile before anyone else does, and take a word the moment it comes up.",
   },
   bounty_license: {
     name: "Bounty License",
@@ -238,7 +238,7 @@ export function Holdings({ curses, tools, fresh, learned, learn }: {
                 onFocus={(ev) => ev.currentTarget.matches(":focus-visible") && setPointed(x.id)}
                 onBlur={() => setPointed(null)}
                 onClick={(ev) => {
-                  // Clicked with a mouse or finger. Give the space bar back to flipping.
+                  // Clicked with a mouse or finger. Give the space bar back to fishing.
                   if (ev.detail) ev.currentTarget.blur();
                   setPointed(null);
                   setPinned(pinned === x.id ? null : x.id);
