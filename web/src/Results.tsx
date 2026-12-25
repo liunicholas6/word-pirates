@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { PlayerFlag } from "./flags";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
-import { HEXES } from "./party";
+import { CURSES } from "./party";
 import type { Claim, Curse, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
@@ -73,15 +73,15 @@ export function Results({ you, state, steals, send, leave }: Table) {
                 </div>
                 {held.length > 0 && (
                   <p class="held">
-                    {held.map((h) => <span key={h} class="curse" title={HEXES[h].about}>{HEXES[h].name}</span>)}
+                    {held.map((h) => <span key={h} class="curse" title={CURSES[h].about}>{CURSES[h].name}</span>)}
                   </p>
                 )}
                 <div class="words">
                   {words.map((w) => (
                     <button class={`word ${asked === w.id ? "asked" : ""}`} key={w.id} aria-expanded={asked === w.id} onClick={() => ask(w.id)}>
                       {w.tiles.map((t) => {
-                        const hex = marks.get(t.id);
-                        return <TileFace key={t.id} tile={t} state={hex && "cursed"} title={hex && HEXES[hex].name} />;
+                        const curse = marks.get(t.id);
+                        return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />;
                       })}
                     </button>
                   ))}

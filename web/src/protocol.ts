@@ -14,27 +14,31 @@ export interface Config {
   form_rule: "root" | "inflections";
   party: boolean;
   party_amount: "few" | "some" | "many";
-  hexes: Curse[];
-  blessings: Blessing[];
+  curses: Curse[];
+  tools: Tool[];
 }
 
 export type Curse = "ballast" | "fog" | "rum";
-export type Blessing = "spyglass" | "wanted_poster" | "treasure_map";
-export type Hex = Curse | Blessing;
+export type Tool = "spyglass" | "bounty_license" | "treasure_map";
 
-export interface Effect {
-  hex: Hex;
-  /** Tiles of a curse. More make it stronger. */
+export interface HeldCurse {
+  curse: Curse;
+  /** Tiles of this curse. More make it stronger. */
   stacks: number;
-  /** The next tile (Spyglass). */
-  next: string | null;
-  /** The shortest word I may call (Ballast), or how many treasures are left (Treasure Map). */
-  count: number | null;
-  /** How many tiles until I wake up (Rum), or until a blessing wears off. */
-  tiles: number | null;
-  map: TreasureMap | null;
-  posters: Poster[];
+  /** The shortest word I may call (Ballast). */
+  min_len: number | null;
+  /** How many tiles until I wake up, if I'm asleep (Rum). */
+  asleep: number | null;
 }
+
+export type HeldTool = {
+  /** How many tiles until it's gone. */
+  tiles: number;
+} & (
+  | { tool: "spyglass"; /** The next tile. */ next: string | null }
+  | { tool: "bounty_license"; bounties: Bounty[] }
+  | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
+);
 
 export interface TreasureMap {
   first: string;
@@ -45,7 +49,8 @@ export interface TreasureMap {
   words: number[];
 }
 
-export interface Poster {
+/** A word worth taking, and the letters that would do it. */
+export interface Bounty {
   word: number;
   letters: string[];
   /** All of the letters are in the middle right now. */
@@ -61,7 +66,7 @@ export interface Steal {
 
 export type LogEntry =
   | ({ kind: "claim" } & Claim)
-  | { kind: "blessed"; player: number; hex: Blessing };
+  | { kind: "equipped"; player: number; tool: Tool };
 
 export const BAG_SIZE = { bananagrams: 144, scrabble: 98 };
 
@@ -124,11 +129,14 @@ export interface Game {
   claims: Claim[];
   /** Cursed tiles I know about. */
   marks: [number, Curse][];
-  effects: Effect[];
-  /** What everybody has. The rest is in `effects`, for my own. */
-  blessings: { player: number; hex: Blessing; tiles: number }[];
+  /** The curses I have. */
+  curses: HeldCurse[];
+  /** The tools I have, and what they show. */
+  tools: HeldTool[];
+  /** Who has which tools. */
+  holders: { player: number; tool: Tool; tiles: number }[];
   /** The game has stopped to announce this. */
-  award: { player: number; hex: Blessing; ms_left: number; ready: number[] } | null;
+  award: { player: number; tool: Tool; ms_left: number; ready: number[] } | null;
   standings: Standing[] | null;
   missed: { word: string; swing: number; took: string[] }[];
 }
@@ -154,7 +162,7 @@ export interface State {
 export interface Coach {
   lesson: Lesson;
   /** What the clock is waiting for, if it stands still. `word` is one that would do. */
-  step: { kind: "card" | "flip" | "watch" | "call"; id: string; hex: Hex | null; word: string | null } | null;
+  step: { kind: "card" | "flip" | "watch" | "call"; id: string; curse: Curse | null; tool: Tool | null; word: string | null } | null;
 }
 
 export type Reason =

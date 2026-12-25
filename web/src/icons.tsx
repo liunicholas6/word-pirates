@@ -1,7 +1,7 @@
-// One picture per curse and blessing, plus the few that buttons need. Each is drawn in two flat
+// One picture per curse and pirate tool, plus the few that buttons need. Each is drawn in two flat
 // colours on a tile, so it can still be told apart at 26 pixels.
 import type { ComponentChildren } from "preact";
-import type { Hex } from "./protocol";
+import type { Curse, Tool } from "./protocol";
 
 interface Paint {
   /** The colour of the picture. */
@@ -13,7 +13,9 @@ interface Paint {
 const line = (color: string, width = 2) =>
   ({ fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" }) as const;
 
-const PICTURES: Record<Hex, (p: Paint) => ComponentChildren> = {
+type Pictures<K extends string> = Record<K, (p: Paint) => ComponentChildren>;
+
+const CURSES: Pictures<Curse> = {
   // An iron weight
   ballast: ({ ink }) => [
     <circle cx="12" cy="6.2" r="2.7" {...line(ink, 2.2)} />,
@@ -29,6 +31,9 @@ const PICTURES: Record<Hex, (p: Paint) => ComponentChildren> = {
     <path d="M9.4 5.5h5.2" {...line(tile, 1.3)} />,
     <path d="m9.9 13 4.2 4.8M14.1 13l-4.2 4.8" {...line(tile, 1.9)} />,
   ],
+};
+
+const TOOLS: Pictures<Tool> = {
   // Three brass tubes, wide end up
   spyglass: ({ ink }) => (
     <g transform="rotate(-38 12 12)" fill={ink}>
@@ -37,12 +42,12 @@ const PICTURES: Record<Hex, (p: Paint) => ComponentChildren> = {
       <rect x="14.8" y="7.2" width="7.8" height="9.6" rx="1.2" />
     </g>
   ),
-  // A face on a sheet of paper, nailed up
-  wanted_poster: ({ ink, tile }) => [
-    <path d="M4.6 3.2h14.8v18.2l-2.6-1.4-2.4 1.4-2.4-1.4-2.4 1.4-2.4-1.4-2.6 1.4Z" fill={ink} {...{ stroke: ink, "stroke-width": 1, "stroke-linejoin": "round" }} />,
-    <circle cx="12" cy="9.6" r="3" fill={tile} />,
-    <path d="M7 16.4c.5-3 2.500-3.600 5-3.600s4.500.600 5 3.600Z" fill={tile} />,
-    <path d="M7.300 5.600h.01M16.700 5.600h.01" {...line(tile, 1.8)} />,
+  // A signed document with a wax seal, and a ribbon hanging from it
+  bounty_license: ({ ink, tile }) => [
+    <path d="M4.4 3h15.2v16.5H4.4Z" fill={ink} {...{ stroke: ink, "stroke-width": 1.4, "stroke-linejoin": "round" }} />,
+    <path d="M7.4 6.8h9.2M7.4 10.2h9.2M7.4 13.6h2.8" {...line(tile, 1.7)} />,
+    <path d="M13 15.5v7l2.3-1.7 2.3 1.7v-7Z" fill={ink} {...{ stroke: tile, "stroke-width": 1.3, "stroke-linejoin": "round" }} />,
+    <circle cx="15.3" cy="15.3" r="3.4" fill={ink} {...{ stroke: tile, "stroke-width": 1.5 }} />,
   ],
   // A folded map with a path to the X
   treasure_map: ({ ink, tile }) => [
@@ -53,26 +58,26 @@ const PICTURES: Record<Hex, (p: Paint) => ComponentChildren> = {
 };
 
 const CURSE = { ink: "#ff4b3e", tile: "#0d0d0d", edge: "#7d1610" };
-const BLESSING = { ink: "#17409c", tile: "#ffc72c", edge: "#c08a00" };
+const TOOL = { ink: "#17409c", tile: "#ffc72c", edge: "#c08a00" };
 
-export function HexIcon({ hex, blessing }: { hex: Hex; blessing?: boolean }) {
-  const paint = blessing ? BLESSING : CURSE;
-  return (
-    <svg class="icon" viewBox="-2 -2 28 29.5" aria-hidden="true">
-      <rect x="-2" y="-2" width="28" height="29.5" rx="4.5" fill={paint.edge} />
-      <rect x="-2" y="-2" width="28" height="28" rx="4.5" fill={paint.tile} />
-      {PICTURES[hex](paint)}
-    </svg>
-  );
-}
+const Icon = ({ paint, picture }: { paint: Paint & { edge: string }; picture(p: Paint): ComponentChildren }) => (
+  <svg class="icon" viewBox="-2 -2 28 29.5" aria-hidden="true">
+    <rect x="-2" y="-2" width="28" height="29.5" rx="4.5" fill={paint.edge} />
+    <rect x="-2" y="-2" width="28" height="28" rx="4.5" fill={paint.tile} />
+    {picture(paint)}
+  </svg>
+);
 
-/** A tile that's half cursed and half blessed. */
-export const HexesIcon = () => (
+export const CurseIcon = ({ curse }: { curse: Curse }) => <Icon paint={CURSE} picture={CURSES[curse]} />;
+export const ToolIcon = ({ tool }: { tool: Tool }) => <Icon paint={TOOL} picture={TOOLS[tool]} />;
+
+/** A tile that's half curse and half tool. */
+export const PartyIcon = () => (
   <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-    <rect width="24" height="24" rx="4" fill={BLESSING.tile} />
+    <rect width="24" height="24" rx="4" fill={TOOL.tile} />
     <path d="M4 0h20L0 24V4a4 4 0 0 1 4-4Z" fill={CURSE.tile} />
     <path d="m4.5 4.5 6 6M10.5 4.5l-6 6" {...line(CURSE.ink, 2.6)} />
-    <path d="M16.8 12.4v8.2M12.7 16.5h8.2" {...line(BLESSING.ink, 2.6)} />
+    <path d="M16.8 12.4v8.2M12.7 16.5h8.2" {...line(TOOL.ink, 2.6)} />
   </svg>
 );
 

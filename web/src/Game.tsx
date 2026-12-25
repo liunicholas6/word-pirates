@@ -1,12 +1,12 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PlayerFlag } from "./flags";
-import { HexesIcon, HexIcon, LogIcon, ShuffleIcon } from "./icons";
+import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
-import { Award, Hexes, HEXES, useFreshHexes, useLearned } from "./party";
-import type { Blessing, Curse, LogEntry, Player, Poster, Tile, Word } from "./protocol";
+import { Award, CURSES, Holdings, idOf, TOOLS, toolIn, useFresh, useLearned } from "./party";
+import type { Bounty, Curse, LogEntry, Player, Tile, Tool, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, play, setMuted } from "./sound";
 import { TileFace } from "./tiles";
@@ -19,28 +19,29 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const [log, setLog] = useState(local.get<boolean>("log") ?? true);
   // On a phone the log covers the game, so it never opens by itself.
   const [reading, setReading] = useState(false);
-  const [hexesOpen, setHexesOpen] = useState(local.get<boolean>("hexes") ?? true);
+  const [holdingsOpen, setHoldingsOpen] = useState(local.get<boolean>("holdings") ?? true);
   const [slots, shuffle] = useSlots(game.pot);
   const myTurn = game.current === you;
   const marks = new Map(game.marks);
-  const asleep = game.effects.find((e) => e.hex === "rum")?.tiles ?? 0;
-  const posters = new Map(game.effects.flatMap((e) => e.posters).map((p) => [p.word, p]));
+  const asleep = game.curses.find((c) => c.curse === "rum")?.asleep ?? 0;
+  const bounties = new Map(toolIn(game, "bounty_license")?.bounties.map((b) => [b.word, b]));
   const coach = state.coach;
   const step = coach?.step;
   /** Where the Treasure Map leads. */
-  const mark = game.effects.find((e) => e.map)?.map;
-  const fresh = useFreshHexes(game);
+  const mark = toolIn(game, "treasure_map")?.map;
+  const fresh = useFresh(game);
   const memory = useLearned();
   const taps = useTaps();
-  const side = wide && (log || game.effects.length > 0);
+  const holdings = [...game.curses, ...game.tools];
+  const held = holdings.length;
+  const side = wide && (log || held > 0);
   const name = (id: number) => (id === you ? "You" : (state.players.find((p) => p.id === id)?.name ?? "Someone"));
 
   const [award, since] = useAward(game.award, received);
   const done = () => send({ t: "ready" });
   useEffect(() => {
     // Whatever it shows is next to its icon.
-    if (game.award?.player === you) setHexesOpen(true);
-    if (step?.id === "blessed") setHexesOpen(true);
+    if (game.award?.player === you || step?.tool) setHoldingsOpen(true);
   }, [!game.award, step?.id]);
   useEffect(() => {
     // Called a moment after the game stopped. Keep it for when play goes on.
@@ -59,7 +60,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const next = () => send({ t: "next" });
   const card = step?.kind === "card";
   const cardAt = useRef(0);
-  useEffect(() => void (cardAt.current = performance.now()), [card, step?.id, step?.hex]);
+  useEffect(() => void (cardAt.current = performance.now()), [card, step?.id, step?.curse, step?.tool]);
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -118,9 +119,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     player: p,
     words: game.words.filter((w) => w.owner === p.id),
     turn: game.current === p.id,
-    blessings: game.blessings.filter((b) => b.player === p.id).map((b) => b.hex),
+    tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
     treasure: mark?.words,
-    posters,
+    bounties,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -130,10 +131,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   useSmallerIfFull(mine, small, [state, wide, small, keyboard, log]);
   usePotSize(pot, slots.length, wide, keyboard);
 
-  const toggleHexes = () => (setHexesOpen(!hexesOpen), local.set("hexes", !hexesOpen));
-  const held = game.effects.length;
-  const unread = game.effects.some((e) => !memory.learned.includes(e.hex));
-  const hexes = held > 0 && hexesOpen && <Hexes effects={game.effects} fresh={fresh} {...memory} />;
+  const toggleHoldings = () => (setHoldingsOpen(!holdingsOpen), local.set("holdings", !holdingsOpen));
+  const unread = holdings.some((h) => !memory.learned.includes(idOf(h)));
+  const panel = held > 0 && holdingsOpen && <Holdings curses={game.curses} tools={game.tools} fresh={fresh} {...memory} />;
   const turn = <Turn myTurn={myTurn} game={game} deadline={deadline} name={name} flip={flip} full={wide} held={!!step} mayFlip={mayFlip} />;
 
   return (
@@ -148,7 +148,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
       </TopBar>
 
       <div class="far">
-        {!wide && hexes}
+        {!wide && panel}
         <div class="decks" ref={decks}>
           {others.map((p) => (
             <Deck key={p.id} {...deck(p)} />
@@ -188,17 +188,17 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
             <button class="button small" onClick={(e) => (e.currentTarget.blur(), setLog(!log), local.set("log", !log))}>{log ? "Hide log" : "Show log"}</button>
           </div>
         ) : (
-          <div class="tools">
+          <div class="buttons">
             {state.config.party && (
               <button
                 class={`button ${fresh.length ? "fresh" : ""}`}
-                aria-label={`Curses and blessings: ${held}`}
-                aria-expanded={!!hexes}
+                aria-label={`Curses and pirate tools: ${held}`}
+                aria-expanded={!!panel}
                 disabled={!held}
-                onClick={(e) => (e.currentTarget.blur(), toggleHexes())}
+                onClick={(e) => (e.currentTarget.blur(), toggleHoldings())}
               >
-                <HexesIcon /><b>{held}</b>
-                {unread && !hexes && <i class="new" />}
+                <PartyIcon /><b>{held}</b>
+                {unread && !panel && <i class="new" />}
               </button>
             )}
             {!(coach && state.config.party) && <button class="button" aria-label="Log" aria-expanded={reading} onClick={(e) => (e.currentTarget.blur(), setReading(!reading))}><LogIcon /></button>}
@@ -228,11 +228,11 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
         <aside class="side">
           {held > 0 && (
             <section>
-              <button class={`fold ${fresh.length ? "fresh" : ""}`} aria-expanded={!!hexes} onClick={(e) => (e.detail && e.currentTarget.blur(), toggleHexes())}>
-                Curses and blessings <b>{held}</b>
-                {unread && !hexes && <i class="new" />}
+              <button class={`fold ${fresh.length ? "fresh" : ""}`} aria-expanded={!!panel} onClick={(e) => (e.detail && e.currentTarget.blur(), toggleHoldings())}>
+                Curses and pirate tools <b>{held}</b>
+                {unread && !panel && <i class="new" />}
               </button>
-              {hexes}
+              {panel}
             </section>
           )}
           {log && <Feed log={game.log} you={you} name={name} />}
@@ -349,14 +349,15 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, blessings, treasure, posters, marks, mine, el }: {
+function Deck({ player, words, turn, tools, treasure, bounties, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
-  blessings: Blessing[];
+  tools: Tool[];
   /** Words that the Treasure Map says to take. */
   treasure?: number[];
-  posters?: Map<number, Poster>;
+  /** What the Bounty License says about these words. */
+  bounties?: Map<number, Bounty>;
   marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
@@ -366,20 +367,20 @@ function Deck({ player, words, turn, blessings, treasure, posters, marks, mine, 
       <header>
         <PlayerFlag flag={player.flag} size={26} />
         <h2>{player.name}</h2>
-        {blessings.map((h) => <span key={h} class="boon" role="img" aria-label={`Blessed: ${HEXES[h].name}`} title={`${HEXES[h].name}: ${HEXES[h].about}`}><HexIcon hex={h} blessing /></span>)}
+        {tools.map((t) => <span key={t} class="carried" role="img" aria-label={`Has a ${TOOLS[t].name}`} title={`${TOOLS[t].name}: ${TOOLS[t].about}`}><ToolIcon tool={t} /></span>)}
         {(player.left || !player.online) && <span class="note">{player.left ? "left" : "reconnecting"}</span>}
         <span class="score" aria-label={`${player.score} letters`}>{player.score}</span>
       </header>
       <div class="words">
         {words.map((w) => {
-          const poster = posters?.get(w.id);
+          const bounty = bounties?.get(w.id);
           return (
-            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure?.includes(w.id) ? "treasure" : ""} ${poster ? "wanted" : ""} ${poster?.ready ? "ready" : ""}`}>
+            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure?.includes(w.id) ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
               {w.tiles.map((t) => {
-                const hex = marks?.get(t.id);
-                return <TileFace key={t.id} tile={t} state={hex && "cursed"} title={hex && HEXES[hex].name} />;
+                const curse = marks?.get(t.id);
+                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />;
               })}
-              {poster && <span class="need" aria-label={`, wanted: ${poster.letters.join(" and ")}${poster.ready ? ", ready" : ""}`}>+{poster.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
+              {bounty && <span class="need" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.ready ? ", ready" : ""}`}>+{bounty.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
             </span>
           );
         })}
@@ -388,7 +389,7 @@ function Deck({ player, words, turn, blessings, treasure, posters, marks, mine, 
   );
 }
 
-/** The blessing being announced, until its time is up, and when it was first seen. */
+/** The tool being announced, until its time is up, and when it was first seen. */
 function useAward(award: NonNullable<Table["state"]["game"]>["award"], received: number) {
   const since = useRef(0);
   const [over, setOver] = useState(0);
@@ -470,8 +471,8 @@ function Feed({ log, you, name }: { log: LogEntry[]; you: number; name(id: numbe
       case "claim":
         if (!e.took.length) return <>{name(e.player)} called <b>{e.word}</b></>;
         return <>{name(e.player)} turned {e.took.map((t, i) => <>{i > 0 && " and "}{of(t.owner, e.player)} <b>{t.word}</b></>)} into <b>{e.word}</b></>;
-      case "blessed":
-        return <>{e.player === you ? "You were" : `${name(e.player)} was`} blessed with a <em>{HEXES[e.hex].name}</em></>;
+      case "equipped":
+        return <>{name(e.player)} got a <em>{TOOLS[e.tool].name}</em></>;
     }
   };
   const hurt = (e: LogEntry) => e.kind === "claim" && e.player !== you && e.took.some((t) => t.owner === you);

@@ -218,7 +218,7 @@ kbd { font: 650 .8em var(--text); border: 1.5px solid currentColor; border-radiu
 .feed li { opacity: .75; font-size: .95rem; line-height: 1.3; }
 .feed li:first-child { opacity: 1; font-size: 1.05rem; }
 .feed li.ouch { color: #ffb3a8; }
-.feed em { font-style: normal; font-weight: 700; color: var(--blessing); }
+.feed em { font-style: normal; font-weight: 700; color: var(--tool); }
 .feed b { text-transform: uppercase; color: var(--bone); }
 
 .call { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: stretch; width: min(100%, 60rem); justify-self: center; }
@@ -245,8 +245,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* The last length evens out the padding, which my own deck has on the outside. */
 .far { flex: var(--others) 1 .45rem; min-height: 2.6rem; display: flex; flex-direction: column; gap: inherit; }
 /* The icons take their room from the words below them and leave the table where it is, unless that's too little. */
-.far:has(.hexes) { min-height: max(6.1rem, min(33%, 7rem)); }
-.far .hexes { flex: none; }
+.far:has(.holdings) { min-height: max(6.1rem, min(33%, 7rem)); }
+.far .holdings { flex: none; }
 .narrow .decks { flex: 1 1 0; min-height: 0; }
 .narrow .mine { flex: 1 1 0; min-height: 2.6rem; }
 .narrow .bag span { display: none; }
@@ -255,10 +255,10 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 .narrow .table { grid-template: auto auto / minmax(0, 1fr) auto; gap: .5rem; padding: .1rem 0; align-items: center; }
 .narrow .fuse { grid-column: 1 / -1; }
-.tools { display: grid; grid-template-columns: repeat(2, 2.5rem); grid-auto-rows: 2.5rem; gap: .25rem; text-align: center; }
-.tools .button { display: grid; grid-auto-flow: column; place-content: center; align-items: center; gap: .15rem; padding: 0; position: relative; font-size: .95rem; }
-.tools .icon { width: 1.35rem; height: 1.35rem; }
-.tools [aria-expanded="true"] { background: var(--shallow); }
+.buttons { display: grid; grid-template-columns: repeat(2, 2.5rem); grid-auto-rows: 2.5rem; gap: .25rem; text-align: center; }
+.buttons .button { display: grid; grid-auto-flow: column; place-content: center; align-items: center; gap: .15rem; padding: 0; position: relative; font-size: .95rem; }
+.buttons .icon { width: 1.35rem; height: 1.35rem; }
+.buttons [aria-expanded="true"] { background: var(--shallow); }
 .left { display: grid; align-content: center; font-size: .75rem; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .left b { font-size: 1rem; color: var(--bone); }
 
@@ -280,7 +280,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .narrow .call { z-index: 7; }
 .logveil { position: absolute; inset: 0; z-index: 6; padding: .5rem .5rem 3.7rem; background: rgb(6 30 34 / .7); display: grid; align-items: start; }
 /* The buttons beside the table stay in the clear, so the one that opened the log closes it too. */
-.narrow .tools { z-index: 7; }
+.narrow .buttons { z-index: 7; }
 .logveil section { margin-right: 5.9rem; max-height: 100%; overflow: auto; background: var(--shoal); border: 2px solid var(--shallow); border-radius: 10px; }
 .logveil header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: .4rem .4rem .4rem .7rem; background: var(--shoal); }
 .logveil header .button { min-height: 2.25rem; }
@@ -311,8 +311,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .keyboard .table { gap: .25rem .4rem; padding: 0; }
 .keyboard .fuse { height: 4px; }
 .keyboard .fuse div::after { width: 10px; height: 10px; top: -3px; }
-.keyboard .tools { grid-template-columns: repeat(2, 2.3rem); grid-auto-rows: 2.15rem; gap: .15rem; }
-.keyboard .tools .icon { width: 1.15rem; height: 1.15rem; }
+.keyboard .buttons { grid-template-columns: repeat(2, 2.3rem); grid-auto-rows: 2.15rem; gap: .15rem; }
+.keyboard .buttons .icon { width: 1.15rem; height: 1.15rem; }
 .keyboard .draft { min-height: 2.35rem; }
 .keyboard .logveil { padding: .25rem .5rem 2.8rem; }
 /* A phone on its side has hardly any height left, so both decks go next to each other. */
@@ -345,7 +345,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 /* ------------------------------------------------------------ party mode */
 
-:root { --curse: #ff6b5e; --blessing: #ffd75e; }
+:root { --curse: #ff6b5e; --tool: #ffd75e; }
 /* Loud enough to notice from the corner of an eye. */
 .tile.cursed { background: #0d0d0d; color: #ff4b3e; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
 
@@ -357,35 +357,35 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .word.treasure .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .pot .tile.treasure.newest { box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00, 0 0 0 3px var(--bone); }
 
-/* The letters on a Wanted Poster, pinned to the word they would take. */
+/* What the Bounty License says: letters pinned to the word they would take. */
 .need { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; padding: 0 3px 0 2px; border-radius: calc(var(--tile) * .16); border: 1.5px dashed var(--yellow); color: var(--yellow); font: 800 calc(var(--tile) * .6)/1 var(--text); height: var(--tile); text-transform: uppercase; }
 .ready .need { border-style: solid; background: var(--yellow); color: #17409c; animation: pulse .5s ease-in-out 3; }
 
-/* Everyone can see who has a blessing. */
-.boon { flex: none; line-height: 0; animation: pulse .6s ease-in-out 4; }
-.boon .icon { width: 20px; height: 21px; }
+/* Everyone can see who has a tool. */
+.carried { flex: none; line-height: 0; animation: pulse .6s ease-in-out 4; }
+.carried .icon { width: 20px; height: 21px; }
 
 .fogged .tile { background: #7fa3a6; box-shadow: none; color: #3f6469; }
 
-.hexes { position: relative; }
-.hexes button { appearance: none; display: flex; align-items: center; gap: .5rem; padding: 0; border: 0; background: none; font-weight: 650; color: var(--bone); text-align: left; cursor: pointer; touch-action: manipulation; }
+.holdings { position: relative; }
+.holdings button { appearance: none; display: flex; align-items: center; gap: .5rem; padding: 0; border: 0; background: none; font-weight: 650; color: var(--bone); text-align: left; cursor: pointer; touch-action: manipulation; }
 .face { position: relative; display: block; flex: none; }
 .face .icon { display: block; width: 28px; height: 29.5px; }
 .badge { position: absolute; z-index: 1; right: -6px; bottom: -4px; min-width: 17px; padding: 0 3px; border-radius: 5px; background: var(--red); color: #fff; font: 800 12px/16px var(--text); text-align: center; font-variant-numeric: tabular-nums; }
-.blessing .badge { background: #17409c; }
+.tool .badge { background: #17409c; }
 /* Never read on this device. */
 .new { position: absolute; z-index: 1; top: -5px; right: -5px; width: 12px; height: 12px; border-radius: 50%; background: var(--foam); border: 2px solid var(--deep); }
 .peek { text-transform: uppercase; letter-spacing: .12em; color: hsl(var(--hue) 75% 80%); font-weight: 800; }
 
 .reading { position: absolute; z-index: 5; top: calc(100% + .35rem); left: 0; right: 0; display: grid; gap: .3rem; padding: .5rem .7rem; border-radius: 8px; background: var(--ink); border: 2px solid var(--red); font-size: .92rem; line-height: 1.25; overflow: auto; }
-.reading.blessing { border-color: var(--yellow); }
+.reading.tool { border-color: var(--yellow); }
 .reading h3 { font-size: 1rem; line-height: 1.2; margin: 0; color: var(--curse); }
-.reading.blessing h3 { color: var(--blessing); }
+.reading.tool h3 { color: var(--tool); }
 .reading .about { font-size: .82rem; opacity: .85; }
 .reading .known { color: hsl(var(--hue) 75% 80%); font-weight: 700; }
 .peek .letters { --tile: 1.6rem; letter-spacing: 0; vertical-align: middle; }
 
-.fresh .face, .tools .fresh .icon, .fold.fresh b { animation: pulse .6s ease-in-out 4; }
+.fresh .face, .buttons .fresh .icon, .fold.fresh b { animation: pulse .6s ease-in-out 4; }
 @keyframes pulse { 50% { transform: scale(1.3); } }
 
 /* Sidebar: icons with names. */
@@ -393,26 +393,26 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .fold::after { content: ""; margin: 0 .3rem 0 auto; width: .5rem; height: .5rem; border: solid; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 .fold[aria-expanded="true"]::after { transform: translateY(25%) rotate(225deg); }
 .fold .new { position: static; }
-.wide .hexes ul { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .5rem; margin-top: .3rem; }
-.wide .hexes .blessing { grid-column: 1 / -1; }
-.wide .hexes button { width: 100%; padding: .2rem .4rem; border-radius: 8px; gap: .65rem; font-size: .92rem; line-height: 1.1; }
-.wide .hexes button[aria-expanded="true"] { background: var(--shoal); }
+.wide .holdings ul { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .5rem; margin-top: .3rem; }
+.wide .holdings .tool { grid-column: 1 / -1; }
+.wide .holdings button { width: 100%; padding: .2rem .4rem; border-radius: 8px; gap: .65rem; font-size: .92rem; line-height: 1.1; }
+.wide .holdings button[aria-expanded="true"] { background: var(--shoal); }
 .wide .howto { display: none; }
 
 /* Phones: a strip of icons above everyone's words. */
-.narrow .hexes { display: flex; align-items: center; gap: .5rem; padding: .15rem .3rem; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--shallow); }
-.narrow .hexes ul { display: flex; flex-wrap: wrap; gap: .2rem; }
-.narrow .hexes button { min-width: 2.3rem; min-height: 2.25rem; justify-content: center; border-radius: 6px; }
-.narrow .hexes button[aria-expanded="true"] { background: var(--shallow); }
-.narrow .hexes .name { display: none; }
+.narrow .holdings { display: flex; align-items: center; gap: .5rem; padding: .15rem .3rem; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--shallow); }
+.narrow .holdings ul { display: flex; flex-wrap: wrap; gap: .2rem; }
+.narrow .holdings button { min-width: 2.3rem; min-height: 2.25rem; justify-content: center; border-radius: 6px; }
+.narrow .holdings button[aria-expanded="true"] { background: var(--shallow); }
+.narrow .holdings .name { display: none; }
 /* Only where there's room for all of it. */
 .narrow .howto { flex: 1; container-type: inline-size; font-size: .85rem; }
 .howto span { display: none; }
 @container (min-width: 7.6rem) { .howto span { display: inline; } }
-.keyboard .hexes { padding-block: 0; }
-.keyboard .hexes button { min-height: 2.15rem; }
+.keyboard .holdings { padding-block: 0; }
+.keyboard .holdings button { min-height: 2.15rem; }
 .keyboard .peek { font-size: .88rem; letter-spacing: .05em; }
-.narrow .hexes .peek { margin: 0 .3rem 0 .1rem; }
+.narrow .holdings .peek { margin: 0 .3rem 0 .1rem; }
 .narrow .reading { display: block; padding: .5rem .65rem; font-size: .9rem; line-height: 1.25; }
 .narrow .reading h3, .narrow .reading h3 + p { display: inline; font-size: inherit; margin-right: .5em; }
 .narrow .reading .about { margin-top: .3rem; }
@@ -421,7 +421,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .party { display: grid; gap: 1rem; border-top: 1px solid var(--shallow); padding-top: 1.1rem; }
 .party h3 { font-size: 1rem; margin: 1rem 0 .4rem; color: var(--bone); }
 .party .curse h3 { color: var(--curse); }
-.party .blessing h3 { color: var(--blessing); }
+.party .tool h3 { color: var(--tool); }
 .party summary { cursor: pointer; font-weight: 600; }
 .tick { display: grid; grid-template-columns: auto 1fr; gap: .6rem; align-items: start; font-weight: 400; margin-bottom: .45rem; line-height: 1.35; }
 .tick b { color: var(--bone); }
@@ -439,7 +439,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .held { display: flex; flex-wrap: wrap; gap: .3rem .5rem; margin-bottom: .6rem; font-size: .88rem; }
 .held span { border: 1.5px solid var(--curse); border-radius: 5px; padding: 0 .45rem; }
 
-/* A blessing is announced: everything stops, and nobody can miss it. */
+/* A new tool is announced: everything stops, and nobody can miss it. */
 .award { position: fixed; z-index: 15; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh); display: grid; place-items: center; padding: .6rem; background: rgb(6 30 34 / .82); }
 .scroll { position: relative; overflow: hidden; width: min(100%, 38rem); max-height: 100%; display: flex; align-items: center; gap: 2rem; padding: 2rem 2.2rem 2.3rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); animation: unveil .45s cubic-bezier(.2, 1.5, .4, 1); }
 @keyframes unveil { from { transform: scale(.6) rotate(-4deg); opacity: 0; } }
@@ -478,14 +478,14 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .keyboard.learning .deck h2 { display: block; max-width: 6rem; }
 
 .coach .scroll { border-color: var(--bone); overflow: auto; }
-.coach .hexed { border-color: var(--red); }
-.coach .blessed { border-color: var(--yellow); }
-.coach .hexed h2 { color: var(--curse); }
+.coach .of-curse { border-color: var(--red); }
+.coach .of-tool { border-color: var(--yellow); }
+.coach .of-curse h2 { color: var(--curse); }
 /* The rays are painted on the card itself, because anything sticking out would make it scroll. */
 .coach .prize::before { display: none; }
-.coach .hexed { --ray: #6b1d18; }
-.coach .blessed { --ray: #57501f; }
-.coach :is(.hexed, .blessed) { background: radial-gradient(circle at 5rem 50%, transparent, var(--ink) 17rem), repeating-conic-gradient(at 5rem 50%, var(--ray) 0 8deg, var(--ink) 8.500deg 23.500deg, var(--ray) 24deg); }
+.coach .of-curse { --ray: #6b1d18; }
+.coach .of-tool { --ray: #57501f; }
+.coach :is(.of-curse, .of-tool) { background: radial-gradient(circle at 5rem 50%, transparent, var(--ink) 17rem), repeating-conic-gradient(at 5rem 50%, var(--ray) 0 8deg, var(--ink) 8.500deg 23.500deg, var(--ray) 24deg); }
 .coach .scroll > div { flex: 1; }
 .coach .scroll ul { display: grid; gap: .45rem; padding-left: 1.1rem; list-style: disc; font-size: 1.1rem; line-height: 1.35; }
 .coach .aside { opacity: .8; }
@@ -505,6 +505,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .fresh .face, .tools .fresh .icon, .fold.fresh b, .boon, .ready .need, .scroll, .prize::before, .coachline { animation: none; }
-  .fresh .face, .tools .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
+  .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .need, .scroll, .prize::before, .coachline { animation: none; }
+  .fresh .face, .buttons .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }
