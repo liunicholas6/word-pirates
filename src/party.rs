@@ -68,7 +68,7 @@ pub enum Hex {
     // Blessings
     /// Shows the next tile in the bag.
     Spyglass,
-    /// Shows which letters would steal the opponents' best words.
+    /// Shows which letters would steal or extend the best words on the table.
     WantedPoster,
     /// Shows where the pieces of a good word are, a few times.
     TreasureMap,

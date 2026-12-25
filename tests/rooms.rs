@@ -307,14 +307,16 @@ impl Secrets {
             self.note("spied", 1);
         }
         let visible = |id: &Value| others.iter().any(|w| w["id"] == *id && w["hidden"] == false);
+        let seen = |id: &Value| visible(id) || mine.iter().any(|w| w["id"] == *id);
         for p in effects.get("wanted_poster").map_or(&[][..], |e| list(&e["posters"])) {
-            assert!(visible(&p["word"]) && (1..=2).contains(&list(&p["letters"]).len()));
+            assert!(seen(&p["word"]) && (1..=2).contains(&list(&p["letters"]).len()));
             self.note("poster", 1);
+            self.note("own poster", !visible(&p["word"]) as usize);
         }
         if let Some(m) = effects.get("treasure_map").map(|e| &e["map"]).filter(|m| !m.is_null()) {
             assert!((1..=3).contains(&num(&effects["treasure_map"]["count"])));
             assert!(list(&m["tiles"]).iter().all(|t| !down.contains(&num(t))));
-            assert!(list(&m["words"]).iter().all(|w| visible(w) || mine.iter().any(|x| x["id"] == *w)));
+            assert!(list(&m["words"]).iter().all(seen));
             self.note("map", 1);
         }
         self.note("face down", down.len());
@@ -458,7 +460,7 @@ async fn party_secrets_stay_with_their_holder() {
             secrets.seen.iter().for_each(|(what, n)| *seen.entry(what).or_default() += n);
         }
         println!("after game {round}: {seen:?}");
-        let all = ["fogged", "active", "stacked", "long log", "refused", "face down", "spied", "poster", "map", "announced"];
+        let all = ["fogged", "active", "stacked", "long log", "refused", "face down", "spied", "poster", "own poster", "map", "announced"];
         if all.iter().all(|what| seen.get(what).is_some_and(|n| *n > 0)) {
             break;
         }

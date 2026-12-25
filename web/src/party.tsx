@@ -49,13 +49,13 @@ export const HEXES: Record<Hex, Text> = {
   wanted_poster: {
     name: "Wanted Poster",
     blessing: true,
-    about: "Know what to wait for. See which 1 or 2 letters would steal your opponents' three best words.",
+    about: "Know what to wait for. See which 1 or 2 letters would take the three best words on the table, your own included.",
     now: (e) =>
       e.posters.length
-        ? "Know what to wait for! Add these letters to the word they're pinned to and you can steal it with a word you know. They light up when they're all in the middle."
+        ? "Know what to wait for! Add these letters to the word they're pinned to and you can take it with a word you know. They light up when they're all in the middle. If the word is yours, make it longer before somebody steals it."
         : "Know what to wait for! No word is worth a poster right now.",
-    mine: "Know what to wait for! Up to three of your opponents' words show the letters you need to steal them. They light up when those are all in the middle.",
-    theirs: "They can see which letters to wait for to steal the best words.",
+    mine: "Know what to wait for! Up to three words show the letters you need to steal them, or to make them longer if they're yours. They light up when those are all in the middle.",
+    theirs: "They can see which letters to wait for to steal the best words, or to protect their own.",
   },
   treasure_map: {
     name: "Treasure Map",
