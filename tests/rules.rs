@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
@@ -80,7 +80,8 @@ fn stealing_takes_the_whole_word_plus_a_tile() {
     own(&mut g, A, "care");
     g.put_in_pot("s");
     let c = claim(&mut g, B, "scare", 0, dict()).unwrap();
-    assert_eq!(c.took, [PastWord { word: "care".into(), owner: A }]);
+    let [PastWord { word, owner: A, .. }] = &c.took[..] else { panic!("{c:?}") };
+    assert_eq!(word, "care");
     assert_eq!((g.board.score(A), g.board.score(B)), (0, 5));
     assert!(g.board.pot.is_empty());
 }
@@ -211,7 +212,8 @@ fn picks_the_way_that_takes_most_from_opponents() {
     g.put_in_pot("steamr");
     // STREAM could come from the pot, from TEA, or from RATE. RATE costs an opponent most.
     let c = claim(&mut g, C, "stream", 0, dict()).unwrap();
-    assert_eq!(c.took, [PastWord { word: "rate".into(), owner: B }]);
+    let [PastWord { word, owner: B, .. }] = &c.took[..] else { panic!("{c:?}") };
+    assert_eq!(word, "rate");
 }
 
 #[test]
@@ -389,6 +391,12 @@ fn tiles_are_conserved_through_random_games() {
             for _ in 0..400 {
                 let (p, w) = (*players.choose(&mut rng).unwrap(), common.choose(&mut rng).unwrap());
                 if let Ok(c) = claim(&mut g, p, w, now, dict()) {
+                    // The browser shows which tile went where.
+                    let letters: HashMap<u16, char> =
+                        g.board.words.iter().flat_map(|w| &w.tiles).map(|t| (t.id, t.letter)).collect();
+                    let spelled = |ids: &[u16]| ids.iter().map(|id| letters[id]).collect::<String>();
+                    assert_eq!(spelled(&c.tiles), c.word);
+                    assert!(c.took.iter().all(|t| spelled(&t.tiles) == t.word && t.tiles.iter().all(|id| c.tiles.contains(id))));
                     claims += 1;
                     steals += (c.took.len() == 1) as u32;
                     merges += (c.took.len() > 1) as u32;

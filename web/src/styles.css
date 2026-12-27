@@ -192,6 +192,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .score { margin-left: auto; font: 800 1.45rem/1 var(--text); color: var(--bone); font-variant-numeric: tabular-nums; }
 .words { display: flex; flex-wrap: wrap; gap: .4rem .6rem; }
 .word { display: inline-flex; gap: 1px; }
+.word.landing { visibility: hidden; }
 .deck.mine { background: var(--shallow); overflow: auto; scrollbar-width: thin; }
 .wide .mine { max-height: 30dvh; }
 .deck.away .words { opacity: 1; }
@@ -357,6 +358,23 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
   .keyboard .far, .keyboard .mine { grid-row: 1; min-height: 0; }
   .keyboard .table, .keyboard .call { grid-column: 1 / -1; }
 }
+
+/* -------------------------------- a word being taken */
+
+/* Over the table and out of the way of taps, because the game goes on underneath. */
+.heist { position: fixed; z-index: 14; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh); display: grid; place-items: center; background: rgb(6 30 34 / .25); pointer-events: none;
+  --tile: min(3.4rem, 9vh, (100vw - 3.5rem - var(--groups) * 2.4rem) / var(--tiles)); }
+.stage { display: grid; justify-items: center; gap: .7rem; max-width: 100%; padding: .8rem 1.1rem 1rem; border-radius: 14px; background: var(--ink); border: 2px solid var(--shallow); }
+.stage p { display: flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.1rem; color: var(--bone); }
+.stage .sources, .stage .spelled, .source, .source > span { display: flex; align-items: center; }
+.stage .sources { gap: .8rem; }
+.source { gap: .35rem; }
+.source > span, .stage .spelled { gap: 1px; }
+/* What the word was made of stays readable once its tiles have moved on. */
+.stage .tile { opacity: .3; }
+.stage .spelled i { width: var(--tile); height: var(--tile); border-radius: calc(var(--tile) * .16); box-shadow: inset 0 0 0 2px var(--shoal); }
+.flying { position: fixed; left: 0; top: 0; z-index: 1; transform-origin: 0 0; }
+.keyboard .stage { gap: .35rem; padding: .4rem .8rem .5rem; }
 
 /* ------------------------------------------------------------ results */
 

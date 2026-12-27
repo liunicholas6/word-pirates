@@ -101,12 +101,17 @@ export interface Word {
 export interface PastWord {
   word: string;
   owner: number;
+  /** The ids of its tiles, letter by letter. */
+  tiles: number[];
 }
 
 export interface Claim {
   player: number;
   word_id: number;
+  /** In the log, question marks if it's lost in Fog by now. As it happens, everyone can read it. */
   word: string;
+  /** The ids of its tiles, letter by letter. The ones that aren't in `took` were loose. */
+  tiles: number[];
   took: PastWord[];
   from_pot: number;
 }

@@ -972,7 +972,7 @@ impl Room {
                         WordView { id: w.id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
-                log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| masked(e, g, &fog, &down)).collect(),
+                log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| logged(e, g, &fog)).collect(),
                 claims: if over { &g.claims } else { &[] },
                 marks: known.chain(loose).filter_map(mark).collect(),
                 curses: viewer.map_or(vec![], |v| curses(g, v)),
@@ -992,12 +992,12 @@ impl Room {
                 missed: &self.missed,
             }
         });
-        let events = match (&self.game, viewer) {
-            (Some(g), Some(_)) => Cow::Owned(
+        let events = match viewer {
+            Some(_) => Cow::Owned(
                 self.events
                     .iter()
                     .map(|e| match e {
-                        RoomEvent::Game(e) => RoomEvent::Game(masked(e, g, &fog, &down)),
+                        RoomEvent::Game(e) => RoomEvent::Game(witnessed(e, &down)),
                         other => other.clone(),
                     })
                     .collect(),
@@ -1134,13 +1134,22 @@ fn bounties(g: &Game, player: PlayerId, found: &[Bounty]) -> Vec<BountyView> {
         .collect()
 }
 
-/// An event with nothing in it that the viewer's own curses should be hiding.
-fn masked(e: &Event, g: &Game, fog: &[WordId], down: &[u16]) -> Event {
+/// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
+/// A tile fished while the viewer is asleep stays face down.
+fn witnessed(e: &Event, down: &[u16]) -> Event {
+    match e {
+        Event::Fish { player, tile, timed_out } if down.contains(&tile.id) => {
+            Event::Fish { player: *player, tile: Tile { letter: '?', ..*tile }, timed_out: *timed_out }
+        }
+        _ => e.clone(),
+    }
+}
+
+/// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
+fn logged(e: &Event, g: &Game, fog: &[WordId]) -> Event {
     let mut e = e.clone();
-    match &mut e {
-        Event::Claim(Claim { word, .. }) => hide(word, g, fog),
-        Event::Fish { tile, .. } if down.contains(&tile.id) => tile.letter = '?',
-        _ => {}
+    if let Event::Claim(Claim { word, .. }) = &mut e {
+        hide(word, g, fog);
     }
     e
 }
