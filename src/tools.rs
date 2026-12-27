@@ -5,9 +5,9 @@
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
 use crate::crew::Side;
-use crate::dict::{counts, fits, Counts, Dictionary};
+use crate::dict::{fits, Dictionary};
 use crate::game::{Config, Game, Phase, PlayerId, Reject, Tile, WordId};
-use crate::party::subtract;
+use crate::party::add;
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -62,6 +62,13 @@ pub enum WaitsFor {
     NextTile,
     /// The letters that would turn this word into it, for a Bounty License.
     LettersFor(WordId),
+}
+
+/// A waiting word that `player` won't get after all.
+pub struct Dropped {
+    pub player: PlayerId,
+    pub word: String,
+    pub why: Reject,
 }
 
 /// Who has which tools, and which are still to come.
@@ -177,26 +184,25 @@ impl Game {
         }
     }
 
-    /// The letters that `word` adds to `target`, or nothing if `target` is gone or doesn't fit in it.
-    pub fn letters_added(&self, word: &str, target: WordId) -> Option<Counts> {
-        let old = counts(&self.board.words.iter().find(|w| w.id == target)?.text);
-        let new = counts(word);
-        fits(&old, &new).then(|| subtract(&new, &old))
-    }
-
     /// Whether `player` can take `target` with `word` now, or might be able to later.
     fn may_still_take(&self, player: PlayerId, word: &str, target: WordId, dict: &Dictionary) -> Result<(), Reject> {
-        if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
-            return Err(Reject::Ballast { min });
-        }
-        let letters = self.letters_added(word, target).ok_or(Reject::MissingLetters)?;
+        self.long_enough(player, word)?;
         let old = &self.board.words.iter().find(|w| w.id == target).ok_or(Reject::MissingLetters)?.text;
+        let letters = self.board.letters_added(word, target).ok_or(Reject::MissingLetters)?;
         if dict.is_blocked(word, old, self.config.form_rule) {
             return Err(Reject::BlockedForm { word: old.clone() });
         }
-        let (pot, undrawn) = (self.board.pot_counts(), self.undrawn());
-        let possible = letters != [0; 26] && (0..26).all(|i| letters[i] <= pot[i] + undrawn[i]);
+        let reach = add(&self.board.pot_counts(), &self.undrawn());
+        let possible = word.len() > old.len() && fits(&letters, &reach);
         possible.then_some(()).ok_or(Reject::MissingLetters)
+    }
+
+    /// Whether Ballast lets `player` call `word`.
+    pub(crate) fn long_enough(&self, player: PlayerId, word: &str) -> Result<(), Reject> {
+        match self.ballast(player) {
+            Some(min) if word.len() < min as usize => Err(Reject::Ballast { min }),
+            _ => Ok(()),
+        }
     }
 
     /// `player` changed their mind.
@@ -226,7 +232,7 @@ impl Game {
 
     /// Drops every waiting word that has become impossible, and says why. `by` just took a word, if
     /// anybody did.
-    pub(crate) fn recheck_queue(&mut self, by: Option<PlayerId>, dict: &Dictionary) -> Vec<(PlayerId, String, Reject)> {
+    pub(crate) fn recheck_queue(&mut self, by: Option<PlayerId>, dict: &Dictionary) -> Vec<Dropped> {
         let waiting = self.party.iter().flat_map(|p| &p.tools.queued);
         let off: Vec<_> = waiting
             .filter_map(|(&player, q)| {
@@ -242,10 +248,10 @@ impl Game {
                     }
                     (why, _) => why,
                 };
-                Some((player, q.word.clone(), why))
+                Some(Dropped { player, word: q.word.clone(), why })
             })
             .collect();
-        off.iter().for_each(|(player, ..)| self.unqueue(*player));
+        off.iter().for_each(|d| self.unqueue(d.player));
         off
     }
 
@@ -255,9 +261,7 @@ impl Game {
         if let Some(sleep) = self.asleep(player) {
             return Err(Reject::Asleep(sleep));
         }
-        if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
-            return Err(Reject::Ballast { min });
-        }
+        self.long_enough(player, word)?;
         let letter = self.next_tile().ok_or(Reject::MissingLetters)?;
         let mut board = self.board.clone();
         board.pot.push(Tile { id: self.drawn, letter });

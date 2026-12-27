@@ -47,11 +47,11 @@ export const trailAt = (map: TreasureMap, tile: number): Trail => {
 
 /**
  * Where the letters that a bounty has given away are: the place in the new word of each of the word's
- * own `tiles`, and of each letter to add. If there are several of a letter, any will do.
+ * own `tiles`, and of each letter to add, or null if it isn't known. If there are several of a letter, any will do.
  */
 export function placesIn(tiles: Tile[], bounty: Bounty) {
   const all = [...tiles.map((t) => t.letter), ...bounty.letters];
-  const places = all.map(() => 0);
+  const places = all.map((): number | null => null);
   [...bounty.opening].forEach((c, i) => {
     const at = all.findIndex((l, j) => l === c && !places[j]);
     if (at >= 0) places[at] = i + 1;
@@ -77,18 +77,18 @@ export const TrailMark = ({ at }: { at: Trail }) => (<>
   {typeof at === "number" && <b class="place" aria-label={`, letter ${at}`}>{at}</b>}
 </>);
 
-export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; state?: string; title?: string; trail?: Trail; /** In the word a bounty is for. */ place?: number }) => (
+export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; state?: string; title?: string; trail?: Trail; /** In the word a bounty is for. */ place?: number | null }) => (
   <span class={`tile ${state ?? ""}`} data-tile={tile.id} title={title}>
     {tile.letter}
     {trail && <TrailMark at={trail} />}
-    {!!place && <sub aria-hidden="true">{place}</sub>}
+    {place && <sub aria-hidden="true">{place}</sub>}
   </span>
 );
 
 /** The letters that would take a word with a bounty on it, as tiles that aren't there yet. */
-export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: number[] }) => (
+export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: (number | null)[] }) => (
   <span class="ghosts" role="img" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.opening && `, for a word that starts with ${bounty.opening.toUpperCase()}`}${bounty.ready ? ", ready" : ""}`}>
-    {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{!!places[i] && <sub>{places[i]}</sub>}</span>)}
+    {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{places[i] && <sub>{places[i]}</sub>}</span>)}
   </span>
 );
 
