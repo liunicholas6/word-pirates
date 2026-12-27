@@ -432,6 +432,15 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* The colour will have to do. */
 .narrow .deck .crewtag span { display: none; }
 
+/* Picking a crew during a game. */
+.boarding { max-width: 34rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); display: grid; gap: 1.25rem; }
+.boarding h1 { font-size: clamp(3rem, 14vw, 5.5rem); }
+.boarding ul { display: grid; gap: .7rem; }
+.berth { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: .4rem 1rem; padding: .7rem 1rem; border: 0; border-radius: 8px; background: var(--crew); color: var(--ink); text-align: left; cursor: pointer; }
+.berth .name, .berth .score { font-size: 1.25rem; font-weight: 800; color: inherit; }
+.berth .members { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.berth .members span { display: inline-flex; align-items: center; gap: .4rem; }
+
 /* ------------------------------------------------------------ party mode */
 
 :root { --curse: #ff6b5e; --tool: #ffd75e; }

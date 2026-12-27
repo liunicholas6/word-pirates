@@ -109,6 +109,8 @@ export interface Player {
   crew_name: string | null;
   online: boolean;
   left: boolean;
+  /** They joined during the game and still have to pick a crew. */
+  boarding: boolean;
   score: number;
   wins: number;
 }

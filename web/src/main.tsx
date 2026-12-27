@@ -3,6 +3,7 @@ import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "./styles.css";
 import { render } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Boarding } from "./Boarding";
 import { together } from "./crew";
 import { Game } from "./Game";
 import { Home } from "./Home";
@@ -157,10 +158,11 @@ function App() {
     send: (m) => conn.current?.send(m),
     leave,
   };
+  const boarding = state.players.some((p) => p.id === you.current && p.boarding);
   return (
     <>
       {!online && <div class="offline" role="status">Connection lost. Reconnecting...</div>}
-      {state.stage === "lobby" ? <Lobby {...table} /> : state.stage === "over" ? <Results {...table} /> : <Game {...table} />}
+      {state.stage === "lobby" ? <Lobby {...table} /> : state.stage === "over" ? <Results {...table} /> : boarding ? <Boarding {...table} /> : <Game {...table} />}
     </>
   );
 }

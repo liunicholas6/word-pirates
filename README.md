@@ -90,8 +90,9 @@ you're away. People can also join a game that has already started.
 
 Everyone is in a crew, and starts as the captain of a crew of one. In the room, before a game, you can name
 your crew, or give it up and become somebody else's lackey. The host can choose for anyone, bots too. Crews can
-be of any size. If a captain leaves, their first lackey takes over. It's a way for somebody who would never win by
-themselves to be a sidekick to somebody who might.
+be of any size. If a captain leaves, their first lackey takes over. Somebody who joins during a game picks a crew
+on their way in, or starts their own, and keeps to it until the game is over. It's a way for somebody who
+would never win by themselves to be a sidekick to somebody who might.
 
 - A crew wins or loses on its combined score.
 - Everyone keeps their own words. You can build on a crewmate's word as you can on your own, with the same

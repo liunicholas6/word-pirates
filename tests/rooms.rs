@@ -256,6 +256,40 @@ async fn a_lackey_takes_over_when_the_captain_goes() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn latecomers_pick_a_crew_once() {
+    let room = harbor().open().unwrap();
+    let mut ann = Client::join(&room, "Ann").await;
+    let bob = Client::join(&room, "Bob").await;
+    let (a, b) = (ann.id(), bob.id());
+    ann.say(ClientMsg::Start).await;
+    bob.say(ClientMsg::Leave).await;
+    ann.until("bob left", |s| s["players"][1]["left"] == true).await;
+    let cat = Client::join(&room, "Cat").await;
+    let dan = Client::join(&room, "Dan").await;
+    let (c, d) = (cat.id(), dan.id());
+    let enlist = |player, captain| ClientMsg::Enlist { player: PlayerId(player), crew: Crew::under(PlayerId(captain)) };
+    let boarding = |s: &Value| s["players"].as_array().unwrap().iter().map(|p| p["boarding"] == true).collect::<Vec<_>>();
+    let s = ann.until("two latecomers", |s| s["players"].as_array().unwrap().len() == 4).await;
+    assert_eq!(boarding(&s), [false, false, true, true]);
+    // Nobody is left in Bob's crew, Dan has none yet, and Ann has no say, though she's the host.
+    cat.say(enlist(c, b)).await;
+    cat.say(enlist(c, d)).await;
+    ann.say(enlist(d, a)).await;
+    // They pick only once.
+    cat.say(enlist(c, a)).await;
+    cat.say(enlist(c, c)).await;
+    let s = ann.until("cat joins ann", |s| boarding(s) == [false, false, false, true]).await;
+    assert_eq!(captains(&s), [a, b, a, d]);
+    // Dan never picks, so he isn't in the standings, but he's in the next game.
+    ann.say(ClientMsg::EndGame).await;
+    let s = ann.until("over", |s| s["stage"] == "over").await;
+    assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 2);
+    ann.say(ClientMsg::Start).await;
+    let s = ann.until("another game", |s| s["stage"] == "playing").await;
+    assert_eq!((captains(&s), boarding(&s)), (vec![a, a, d], vec![false; 3]));
+}
+
+#[tokio::test(start_paused = true)]
 async fn leaving_mid_game_keeps_words_in_play() {
     let room = harbor().open().unwrap();
     let mut ann = Client::join(&room, "Ann").await;
@@ -265,6 +299,7 @@ async fn leaving_mid_game_keeps_words_in_play() {
     ann.until("bob left", |s| s["players"].as_array().unwrap().iter().any(|p| p["left"] == true)).await;
     let cat = Client::join(&room, "Cat").await;
     assert_eq!(cat.state["stage"], "playing", "newcomers can drop in");
+    cat.say(ClientMsg::Enlist { player: PlayerId(cat.id()), crew: Crew::under(PlayerId(cat.id())) }).await;
     ann.say(ClientMsg::EndGame).await;
     let s = ann.until("over", |s| s["stage"] == "over").await;
     assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 3);

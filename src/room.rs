@@ -313,9 +313,6 @@ impl Room {
         let token = new_token();
         let bot = bot.map(|level| Bot { level, idea: None, fish_at: NEVER });
         self.players.push(Player { id, name, token, flag, conn: None, bot, role: Role::Captain { crew_name: None }, left: false, wins: 0 });
-        if let Some(g) = self.game.as_mut().filter(|g| g.phase != Phase::Over) {
-            g.add_player(id, Crew::under(id));
-        }
         Some(id)
     }
 
@@ -433,6 +430,30 @@ impl Room {
         self.dirty = true;
     }
 
+    /// Whether this player joined during the game and still has to pick a crew. Until then they only watch.
+    fn is_boarding(&self, player: PlayerId) -> bool {
+        self.game.as_ref().is_some_and(|g| g.phase != Phase::Over && !g.has_place(player))
+    }
+
+    /// Somebody who is boarding picks their own crew, or one that still has players, and joins the game.
+    fn board(&mut self, player: PlayerId, crew: Crew) {
+        let Some(game) = &self.game else { return };
+        if crew.captain() != player && game.members(crew).next().is_none() {
+            return;
+        }
+        self.enlist(player, crew);
+        self.take_place(player);
+    }
+
+    /// Sit a newcomer at the table, with the crew they're in.
+    fn take_place(&mut self, player: PlayerId) {
+        let Some(crew) = self.player(player).map(|p| p.crew()) else { return };
+        if let Some(game) = &mut self.game {
+            game.add_player(player, crew);
+        }
+        self.board_changed();
+    }
+
     fn pass_host(&mut self) {
         let next = self.players.iter().find(|p| p.conn.is_some() && p.id != self.host).map(|p| p.id);
         if let Some(id) = next {
@@ -531,6 +552,7 @@ impl Room {
             ClientMsg::Enlist { player, crew } if (is_host || player == id) && self.game.is_none() => {
                 self.enlist(player, crew);
             }
+            ClientMsg::Enlist { player, crew } if player == id && self.is_boarding(id) => self.board(id, crew),
             ClientMsg::NameCrew { name } if self.game.is_none() => {
                 if let Some(Player { role: Role::Captain { crew_name }, .. }) = self.player(id) {
                     *crew_name = tidy_name(&name, 20);
@@ -553,7 +575,7 @@ impl Room {
                     self.events.push(RoomEvent::People { kind: PeopleKind::Joined, player });
                     self.dirty = true;
                     if playing {
-                        self.board_changed();
+                        self.take_place(player);
                     }
                 }
             }
@@ -832,7 +854,7 @@ impl Room {
     fn resume_if_all_ready(&mut self) {
         let pause = self.game.as_ref().and_then(|g| g.clock.current_pause());
         let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &p.why) else { return };
-        let mut here = self.players.iter().filter(|p| p.conn.is_some()).peekable();
+        let mut here = self.players.iter().filter(|p| p.conn.is_some() && !self.is_boarding(p.id)).peekable();
         if here.peek().is_some() && here.all(|p| ready.contains(&p.id)) {
             self.resume();
         }
@@ -1206,6 +1228,7 @@ impl Room {
                     crew_name: p.crew_name(),
                     online: p.online(),
                     left: p.left,
+                    boarding: self.is_boarding(p.id),
                     score: self.game.as_ref().map_or(0, |g| g.board.score(p.id)),
                     wins: p.wins,
                 })

@@ -36,7 +36,7 @@ pub enum ClientMsg {
     /// After the game: how could this word have been stolen?
     Steals { word: WordId },
     /// In the lobby: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
-    /// or anyone if it's the host who asks.
+    /// or anyone if it's the host who asks. Somebody who joins during a game picks their crew once.
     Enlist { player: PlayerId, crew: Crew },
     /// In the lobby: a captain names their crew.
     NameCrew { name: String },
@@ -105,6 +105,8 @@ pub struct PlayerView<'a> {
     pub crew_name: Option<&'a str>,
     pub online: bool,
     pub left: bool,
+    /// They joined during the game and still have to pick a crew.
+    pub boarding: bool,
     pub score: usize,
     pub wins: u32,
 }

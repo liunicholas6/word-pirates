@@ -41,10 +41,13 @@ export const crewsOf = (players: Player[]) => [...new Set(players.map((p) => p.c
 /** The class that gives a crew its color, which goes with its captain's flag. */
 export const crewColor = (crew: Crew, players: Player[]) => `crew${captainOf(crew, players)?.flag ?? 0}`;
 
+/** Their score together. This is what wins. */
+export const crewScore = (crew: Crew, players: Player[]) => membersOf(crew, players).reduce((sum, p) => sum + p.score, 0);
+
 /** The crew somebody is in, and the score that counts for it. */
 export function CrewTag({ crew, players }: { crew: Crew; players: Player[] }) {
   const name = crewName(crew, players);
-  const score = membersOf(crew, players).reduce((sum, p) => sum + p.score, 0);
+  const score = crewScore(crew, players);
   return (
     <span class={`crewtag ${crewColor(crew, players)}`} role="img" aria-label={`${name}: ${score} letters together`} title={`${name}. Their score together is what wins.`}>
       <span>{name}</span><b>{score}</b>
