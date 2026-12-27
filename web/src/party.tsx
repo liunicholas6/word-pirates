@@ -64,9 +64,9 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included, and call the steal before they're even there.",
     now: (t) =>
       t.bounties.length
-        ? "Know what to hunt for! Add these letters to the word they're pinned to and you can take it with a word you know. You can call that word right away: if letters are missing, you'll take it the moment they come up. Each time anybody takes a word, you see one more letter of how the new word begins, up to half of it. If the word is yours, make it longer before somebody steals it."
+        ? "Know what to hunt for! Add these letters to the word they're pinned to and you can take it with a word you know. You can call that word right away: if letters are missing, you'll take it the moment they come up. If the letters were all there and a rival uses them up, you see one more letter of how the new word begins, up to half of it. If the word is yours, make it longer before somebody steals it."
         : "Know what to hunt for! There's no bounty on any word right now.",
-    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. Every word anybody takes tells you more of how it begins.",
+    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. If a rival uses those up first, you see how it begins.",
     theirs: "They can see which letters would steal the best words, and call the steal before those come up.",
   },
   treasure_map: {
@@ -74,9 +74,9 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
     now: (t) =>
       t.map
-        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X. Each time anybody takes a word, you see the next letter, unless they dug up part of the path. Use all of the tiles. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
+        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X. Each time anybody takes a word, you see one more letter, up to half of the word. If the map finds something better, it shows as many letters of that. Use all of the tiles. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
         : "X marks the spot! But there's no treasure on the table right now.",
-    mine: "X marks the spot! Use all the yellow tiles and words to dig up a treasure. An anchor marks the first letter, an X the last. Every word anybody takes shows you the next letter. Good for three treasures.",
+    mine: "X marks the spot! Use all the yellow tiles and words to dig up a treasure. An anchor marks the first letter, an X the last. Every word anybody takes shows you one more letter. Good for three treasures.",
     theirs: "They can see which tiles hide a valuable word, three times.",
   },
 };

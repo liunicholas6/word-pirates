@@ -1,6 +1,4 @@
 //! Pointing things out: the Treasure Map and the Bounty License.
-//!
-//! Both have a word in mind, and give away one more of its letters each time anybody takes a word.
 
 use crate::bot::{plays, Play};
 use crate::dict::{counts, fits, Counts, Dictionary};
@@ -15,42 +13,23 @@ const WORTH_MOVING: usize = 3;
 /// How many bounties are up at once.
 const BOUNTIES: usize = 3;
 
-/// A word a tool has in mind, and how much of it the player has been told.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Clue {
-    pub answer: String,
-    /// How many letters are given away, from the first on.
-    pub given: usize,
+/// Tools give away no more than this many letters from the start of a word, so that there's still
+/// something to work out.
+pub fn most_given(word: &str) -> usize {
+    word.len() / 2
 }
 
-impl Clue {
-    pub fn reveal(&mut self) {
-        self.given = (self.given + 1).min(self.answer.len());
-    }
-
-    pub fn opening(&self) -> &str {
-        &self.answer[..self.given]
-    }
-}
-
-/// The well-known word that would change the scores most, with its first letter given away. The one
-/// the map shows `now` stays if it's still about as good. Once more of its letters are out, it stays
-/// for as long as it can be made, so that they're never lost to a better word.
-pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<&Clue>) -> Option<Clue> {
-    let can_make = |word: &str| {
-        word.len() >= sight.min_len as usize && sight.board.plan(word, player, dict, sight.forms).is_ok()
-    };
-    if let Some(clue) = now.filter(|c| c.given > 1 && can_make(&c.answer)) {
-        return Some(clue.clone());
-    }
+/// The well-known word that would change the scores most, or the one the map shows `now` if that's
+/// still about as good.
+pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<&str>) -> Option<String> {
     let mut found = plays(dict, sight, player, KNOWN, 9);
     if found.is_empty() {
         found = plays(dict, sight, player, 30, 9);
     }
     let known = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
     let best = found.iter().max_by_key(|p| (p.swing, known(p), Reverse(&p.word)))?;
-    let same = now.filter(|c| found.iter().any(|p| p.word == c.answer && p.swing + WORTH_MOVING > best.swing));
-    Some(same.cloned().unwrap_or_else(|| Clue { answer: best.word.clone(), given: 1 }))
+    let same = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > best.swing);
+    Some(same.unwrap_or(best).word.clone())
 }
 
 /// A word worth stealing, or extending if it's the player's own, and the loose letters that would do it.
@@ -59,7 +38,9 @@ pub struct Bounty {
     pub word: WordId,
     pub letters: Counts,
     /// The word they would make.
-    pub clue: Clue,
+    pub answer: String,
+    /// How many letters of that word have been given away, from the first on.
+    pub given: usize,
 }
 
 impl Bounty {
@@ -72,15 +53,24 @@ impl Bounty {
         (0..26).all(|i| self.letters[i] <= pot[i] + to_come[i])
     }
 
+    /// The letters were all there, until somebody `used` some of them and left this `pot`.
+    pub fn missed(&self, used: &Counts, pot: &Counts) -> bool {
+        let before = std::array::from_fn(|i| used[i] + pot[i]);
+        self.ready(&before) && !self.ready(pot)
+    }
+
     /// Give away one more letter, but never more than half of the word.
     pub fn reveal(&mut self) {
-        if self.clue.given < self.clue.answer.len() / 2 {
-            self.clue.reveal();
-        }
+        self.given = (self.given + 1).min(most_given(&self.answer));
+    }
+
+    /// How the word begins, as far as that has been given away.
+    pub fn opening(&self) -> &str {
+        &self.answer[..self.given]
     }
 
     fn is_same(&self, other: &Bounty) -> bool {
-        self.word == other.word && self.clue.answer == other.clue.answer
+        self.word == other.word && self.answer == other.answer
     }
 
     fn size(&self) -> u8 {
@@ -106,8 +96,8 @@ pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty
                 .between(&have, &reach, len, KNOWN)
                 .filter(|e| !dict.is_blocked(&e.text, &w.text, sight.forms))
                 .map(|e| {
-                    let clue = Clue { answer: e.text.to_string(), given: 0 };
-                    (Bounty { word: w.id, letters: subtract(&e.counts, &have), clue }, e.frequency)
+                    let letters = subtract(&e.counts, &have);
+                    (Bounty { word: w.id, letters, answer: e.text.to_string(), given: 0 }, e.frequency)
                 })
                 .collect();
             let easy = options.iter().any(|(b, _)| b.size() == 1);

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
-use word_pirates::advice::{bounties, treasure, Bounty, Clue};
+use word_pirates::advice::{bounties, treasure, Bounty};
 use word_pirates::bot;
 use word_pirates::curses::*;
 use word_pirates::dict::{counts, fits, Dictionary, FormRule};
@@ -285,7 +285,7 @@ fn bots_only_see_what_their_curses_allow() {
             assert!(matches!(e, Err(Reject::Ballast { .. })), "{w}: {e:?}");
         }
     }
-    let tip = treasure(dict(), &g.sight(A), A, None).unwrap().answer;
+    let tip = treasure(dict(), &g.sight(A), A, None).unwrap();
     assert!(call(&mut g, A, &tip, 9000).is_ok(), "{tip}");
 }
 
@@ -378,19 +378,14 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     own(&mut g, B, "tea", None, 0);
     own(&mut g, B, "ring", None, 0);
     g.put_in_pot("dogs");
-    let look = |g: &Game, now: Option<(&str, usize)>| {
-        let now = now.map(|(answer, given)| Clue { answer: answer.into(), given });
-        treasure(dict(), &g.sight(A), A, now.as_ref()).unwrap().answer
-    };
+    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), A, now).unwrap();
     let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), A, 0, 15).iter().find(|p| p.word == w).unwrap().swing;
     let best = look(&g, None);
     let most = bot::plays(dict(), &g.sight(A), A, 40, 9).iter().map(|p| p.swing).max().unwrap();
     assert!(worth(&g, &best) == most && most > worth(&g, "dog") + 3, "{best}");
-    assert_eq!(look(&g, Some(("dog", 1))), best, "worth moving for");
-    assert_eq!(look(&g, Some(("dog", 2))), "dog", "not once more of it is given away");
-    assert_eq!(look(&g, Some(("dogma", 2))), best, "unless it can't be made any more");
+    assert_eq!(look(&g, Some("dog")), best, "worth moving for");
     let near = bot::plays(dict(), &g.sight(A), A, 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
-    assert_eq!(look(&g, Some((&near.word, 1))), near.word, "not worth moving for");
+    assert_eq!(look(&g, Some(&near.word)), near.word, "not worth moving for");
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
 }
 
@@ -620,7 +615,7 @@ fn party_games_hold_together() {
                 for bounty in bounties(dict(), &g.sight(p), &g.to_come(p), &[]) {
                     assert!(g.board.words.iter().any(|w| w.id == bounty.word));
                 }
-                if let Some(Clue { answer: w, .. }) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
+                if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());
