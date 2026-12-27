@@ -5,7 +5,6 @@
 //! tile when the word is taken, and that's the only way to be rid of it. A crewmate can take it too.
 
 use crate::board::{BoardWord, PlayerId, Tile, TileId, WordId};
-use crate::config::Config;
 use crate::game::{Game, Phase};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
 use serde::{Deserialize, Serialize};
@@ -73,17 +72,11 @@ impl Amount {
     }
 }
 
-/// Where the curses are.
-#[derive(Default)]
-pub struct Curses {
-    /// The curse on each cursed tile, by tile id.
-    pub tiles: HashMap<TileId, Curse>,
-    /// When each player last took a word, for Rum.
-    naps: HashMap<PlayerId, Nap>,
-}
+/// What has happened since each player last took a word, for Rum.
+pub type Naps = HashMap<PlayerId, Nap>;
 
 /// What has happened since a player took a word.
-struct Nap {
+pub struct Nap {
     /// The first tile fished since then.
     since: TileId,
     /// How many stacks of Rum have worn off.
@@ -108,24 +101,21 @@ pub struct Sleep {
     pub tiles: u16,
 }
 
-impl Curses {
-    pub(crate) fn new(config: &Config, rng: &mut StdRng) -> Self {
-        // Tile ids are the order they are drawn in. Spread the cursed ones over the whole game, and
-        // deal the curses like a deck so that each turns up about equally often.
-        let total = config.tiles as usize;
-        let mut tiles = HashMap::new();
-        if !config.curses.is_empty() {
-            let n = ((total as f64 * config.party_amount.share()).round() as usize).max(1);
-            let mut deck: Vec<Curse> = vec![];
-            for i in 0..n {
-                if deck.is_empty() {
-                    deck = config.curses.clone();
-                    deck.shuffle(rng);
-                }
-                tiles.insert(TileId(rng.gen_range(i * total / n..(i + 1) * total / n) as u16), deck.pop().unwrap());
-            }
+/// Put curses of these kinds on some of the tiles in the bag, spread over the whole game.
+pub(crate) fn curse_some(tiles: &mut [Tile], kinds: &[Curse], amount: Amount, rng: &mut StdRng) {
+    if kinds.is_empty() {
+        return;
+    }
+    let total = tiles.len();
+    let n = ((total as f64 * amount.share()).round() as usize).max(1);
+    // Dealt like a deck, so that each turns up about equally often.
+    let mut deck: Vec<Curse> = vec![];
+    for i in 0..n {
+        if deck.is_empty() {
+            deck = kinds.to_vec();
+            deck.shuffle(rng);
         }
-        Self { tiles, naps: HashMap::new() }
+        tiles[rng.gen_range(i * total / n..(i + 1) * total / n)].curse = deck.pop();
     }
 }
 
@@ -135,10 +125,8 @@ impl Game {
     }
 
     /// Every cursed tile in `player`'s words.
-    pub fn curses(&self, player: PlayerId) -> impl Iterator<Item = (Tile, Curse)> + '_ {
-        self.words_of(player).flat_map(|w| &w.tiles).filter_map(|t| {
-            Some((*t, *self.party.as_ref()?.curses.tiles.get(&t.id)?))
-        })
+    pub fn curses(&self, player: PlayerId) -> impl Iterator<Item = (TileId, Curse)> + '_ {
+        self.words_of(player).flat_map(|w| &w.tiles).filter_map(|&t| Some((t, self.board.tiles[t].curse?)))
     }
 
     /// How many tiles of a curse `player` holds.
@@ -148,12 +136,16 @@ impl Game {
 
     /// Curse a tile in this word.
     pub fn curse(&mut self, word: WordId, curse: Curse) {
-        let Some(party) = &mut self.party else { return };
-        let tiles = &mut party.curses.tiles;
+        let tiles = &mut self.board.tiles;
         let word = self.board.words.iter().find(|w| w.id == word);
-        if let Some(t) = word.and_then(|w| w.tiles.iter().find(|t| !tiles.contains_key(&t.id))) {
-            tiles.insert(t.id, curse);
+        if let Some(&t) = word.and_then(|w| w.tiles.iter().find(|&&t| tiles[t].curse.is_none())) {
+            tiles[t].curse = Some(curse);
         }
+    }
+
+    /// Free every tile from its curse, in the bag too.
+    pub fn lift_curses(&mut self) {
+        self.board.tiles.iter_mut().chain(self.bag.tiles_mut()).for_each(|t| t.curse = None);
     }
 
     /// The shortest word Ballast lets `player` call, if they have any.
@@ -174,7 +166,7 @@ impl Game {
     /// Whether `player` is asleep from Rum, and what it takes to wake them. Losing the Rum wakes them
     /// at once, and so does the end of the bag, or they'd never get up.
     pub fn asleep(&self, player: PlayerId) -> Option<Sleep> {
-        let nap = self.party.as_ref()?.curses.naps.get(&player).filter(|_| self.phase == Phase::Fishing)?;
+        let nap = self.party.as_ref()?.naps.get(&player).filter(|_| self.phase == Phase::Fishing)?;
         let words = (self.stacks(player, Curse::Rum) as u16).saturating_sub(nap.worn_off);
         (words > 0).then(|| Sleep { words, tiles: words * RUM_TILES - nap.tiles })
     }
@@ -184,23 +176,23 @@ impl Game {
         if self.asleep(player).is_none() {
             return vec![];
         }
-        let from = self.party.as_ref().map_or(TileId(0), |p| p.curses.naps[&player].since);
-        self.board.pot.iter().map(|t| t.id).filter(|id| *id >= from).collect()
+        let from = self.party.as_ref().map_or(TileId(0), |p| p.naps[&player].since);
+        self.board.pot.iter().copied().filter(|t| *t >= from).collect()
     }
 
     /// `player` took a word. That's when their Rum kicks in, and it helps the others wake up.
     pub(crate) fn took_word(&mut self, player: PlayerId) {
         if let Some(party) = &mut self.party {
-            let naps = &mut party.curses.naps;
+            let naps = &mut party.naps;
             naps.iter_mut().filter(|(p, _)| **p != player).for_each(|(_, nap)| nap.wear_off());
-            naps.insert(player, Nap { since: TileId(self.drawn), worn_off: 0, tiles: 0 });
+            naps.insert(player, Nap { since: self.board.tiles.next_id(), worn_off: 0, tiles: 0 });
         }
     }
 
     /// `player` fished a tile. That wakes the others, but not `player`, unless they're the only one left.
     pub(crate) fn fished_tile(&mut self, player: PlayerId) {
         let alone = self.present().all(|p| p == player);
-        let naps = self.party.iter_mut().flat_map(|p| &mut p.curses.naps);
+        let naps = self.party.iter_mut().flat_map(|p| &mut p.naps);
         for (_, nap) in naps.filter(|(p, _)| **p != player || alone) {
             nap.tiles += 1;
             if nap.tiles == RUM_TILES {

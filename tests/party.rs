@@ -27,7 +27,7 @@ fn dict() -> &'static Dictionary {
 /// A party game with nothing hidden yet, so each test can place exactly what it needs.
 fn party(players: &[PlayerId]) -> Game {
     let mut g = Game::new(Config { party: true, ..Config::default() }, players, 7, 0);
-    g.party.as_mut().unwrap().curses.tiles.clear();
+    g.lift_curses();
     g
 }
 
@@ -38,20 +38,21 @@ fn call(g: &mut Game, p: PlayerId, w: &str, now: u64) -> Result<Vec<Event>, Reje
 /// Give `player` a word, with `curse` on its first letter. Curses they already have don't get in the way.
 fn own(g: &mut Game, player: PlayerId, word: &str, curse: Option<Curse>, now: u64) -> WordId {
     g.put_in_pot(word);
-    let curses = std::mem::take(&mut g.party.as_mut().unwrap().curses.tiles);
+    let cursed = g.board.tiles.clone();
+    g.lift_curses();
     let e = call(g, player, word, now).unwrap();
-    g.party.as_mut().unwrap().curses.tiles = curses;
+    g.board.tiles = cursed;
     let Event::Claim(c) = &e[0] else { panic!("{e:?}") };
     let w = g.board.words.iter().find(|w| w.id == c.word_id).unwrap();
-    let (id, tile) = (w.id, w.tiles[0].id);
+    let (id, tile) = (w.id, w.tiles[0]);
     if let Some(c) = curse {
-        g.party.as_mut().unwrap().curses.tiles.insert(tile, c);
+        g.board.tiles[tile].curse = Some(c);
     }
     id
 }
 
 fn tiles(g: &Game, id: WordId) -> Vec<TileId> {
-    g.board.words.iter().find(|w| w.id == id).unwrap().tiles.iter().map(|t| t.id).collect()
+    g.board.words.iter().find(|w| w.id == id).unwrap().tiles.clone()
 }
 
 #[test]
@@ -60,19 +61,19 @@ fn tiles_are_cursed_evenly_and_only_in_party_mode() {
     assert!(g.party.is_none());
     for (amount, n) in [(Amount::Few, 6), (Amount::Some, 10), (Amount::Many, 16)] {
         let g = Game::new(Config { party: true, party_amount: amount, ..Config::default() }, &[A, B], 1, 0);
-        let t = &g.party.unwrap().curses.tiles;
-        assert_eq!(t.len(), n);
-        assert!(t.keys().all(|id| id.0 < 144));
-        assert!(t.keys().filter(|id| id.0 < 72).count().abs_diff(n / 2) <= 1, "spread over the game");
+        let cursed: Vec<(usize, Curse)> = g.bag.tiles().enumerate().filter_map(|(i, t)| Some((i, t.curse?))).collect();
+        assert_eq!(cursed.len(), n);
+        assert!(cursed.iter().filter(|(i, _)| *i < 72).count().abs_diff(n / 2) <= 1, "spread over the game");
         for c in Curse::ALL {
-            assert!([n / 3, n.div_ceil(3)].contains(&t.values().filter(|x| **x == c).count()), "{c:?}");
+            assert!([n / 3, n.div_ceil(3)].contains(&cursed.iter().filter(|(_, x)| *x == c).count()), "{c:?}");
         }
     }
     let only = Config { party: true, curses: vec![Curse::Rum], ..Config::default() };
-    assert!(Game::new(only, &[A], 1, 0).party.unwrap().curses.tiles.values().all(|c| *c == Curse::Rum));
+    assert!(Game::new(only, &[A], 1, 0).bag.tiles().all(|t| matches!(t.curse, None | Some(Curse::Rum))));
     let game = |curses, tools| Game::new(Config { party: true, curses, tools, ..Config::default() }, &[A], 1, 0);
     assert!(game(vec![], vec![]).party.is_none(), "nothing to turn up");
-    assert!(game(vec![], vec![Tool::Spyglass]).party.unwrap().curses.tiles.is_empty(), "tools are never on tiles");
+    let g = game(vec![], vec![Tool::Spyglass]);
+    assert!(g.party.is_some() && g.bag.tiles().all(|t| t.curse.is_none()), "tools are never on tiles");
 }
 
 #[test]
@@ -130,7 +131,7 @@ fn ballast_goes_for_steals_and_extensions_too() {
     let id = own(&mut g, A, "tea", None, 0);
     own(&mut g, B, "cat", None, 0);
     for t in &tiles(&g, id)[..2] {
-        g.party.as_mut().unwrap().curses.tiles.insert(*t, Curse::Ballast);
+        g.board.tiles[*t].curse = Some(Curse::Ballast);
     }
     assert_eq!(g.ballast(A), Some(5), "tiles in the same word stack too");
     g.put_in_pot("hmsr");
@@ -184,18 +185,18 @@ fn tiles_fished_while_asleep_stay_face_down() {
     let mut fish = |g: &mut Game| {
         now += 1000;
         g.fish(g.current().unwrap(), now).unwrap();
-        TileId(g.drawn - 1)
+        *g.board.pot.last().unwrap()
     };
     let old = [fish(&mut g), fish(&mut g)];
     let cat = own(&mut g, A, "cat", None, 0);
     for t in &tiles(&g, cat)[..2] {
-        g.party.as_mut().unwrap().curses.tiles.insert(*t, Curse::Rum);
+        g.board.tiles[*t].curse = Some(Curse::Rum);
     }
-    g.board.pot.retain(|t| t.id.0 < 1000);
+    g.board.pot.retain(|t| old.contains(t));
     assert!(g.face_down(A).is_empty(), "what was there before can still be seen");
     let new = [fish(&mut g), fish(&mut g)];
     assert_eq!((g.face_down(A), g.face_down(B)), (new.to_vec(), vec![]), "A's own tile too");
-    assert_eq!(g.sight(A).board.pot.iter().map(|t| t.id).collect::<Vec<_>>(), g.board.pot.iter().map(|t| t.id).filter(|id| old.contains(id)).collect::<Vec<_>>());
+    assert_eq!(g.sight(A).board.pot, g.board.pot[..g.board.pot.len() - 2]);
     while g.asleep(A).is_some() {
         fish(&mut g);
     }
@@ -219,7 +220,7 @@ fn losing_the_rum_or_the_last_tile_wakes_you_up() {
     g.put_in_pot("syurt");
     call(&mut g, B, "scare", 0).unwrap();
     assert_eq!((g.asleep(A), g.asleep(B).map(|s| s.words)), (None, Some(1)), "B took it, and woke A");
-    g.drawn = g.config.tiles - 1;
+    g.skip_to_last_tile();
     own(&mut g, A, "zebra", Some(Curse::Rum), 0);
     assert_eq!(g.asleep(A).map(|s| s.words), Some(2));
     g.fish(A, 1000).unwrap();
@@ -322,7 +323,7 @@ fn play_out(g: &mut Game) -> Vec<(u16, Side, Tool)> {
                 for player in g.members(side) {
                     assert_eq!(g.tools(player).iter().map(|t| t.tool).collect::<Vec<_>>(), [tool], "one at a time");
                 }
-                given.push((g.drawn, side, tool));
+                given.push((g.drawn(), side, tool));
             }
         }
     }
@@ -353,7 +354,7 @@ fn a_tool_waits_until_somebody_is_far_enough_behind() {
     for (late, when) in [(20, vec![36, 72, 108]), (50, vec![51, 72, 108]), (71, vec![72, 108]), (144, vec![])] {
         let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
         own(&mut g, A, "care", None, 0);
-        while g.drawn < late {
+        while g.drawn() < late {
             g.tick(g.deadline);
         }
         assert!(g.log.len() == 1, "4 letters is close enough");
@@ -372,9 +373,9 @@ fn a_spyglass_shows_the_tile_that_comes_next() {
         while let Some(next) = g.next_tile() {
             let e = g.tick(g.deadline);
             let Event::Fish { tile, .. } = e[0] else { panic!() };
-            assert_eq!(tile.letter, next);
+            assert_eq!(g.board.tiles[tile].letter, next);
         }
-        assert_eq!((g.drawn, g.phase), (60, Phase::LastCall));
+        assert_eq!((g.drawn(), g.phase), (60, Phase::LastCall));
     }
 }
 
@@ -477,7 +478,7 @@ fn face_down_tiles_are_still_to_come() {
     let mut g = party(&[A, B]);
     let cat = own(&mut g, A, "cat", None, 0);
     for t in tiles(&g, cat) {
-        g.party.as_mut().unwrap().curses.tiles.insert(t, Curse::Rum);
+        g.board.tiles[t].curse = Some(Curse::Rum);
     }
     let before = g.to_come(Side::Alone(A));
     g.tick(g.deadline);
@@ -519,7 +520,7 @@ fn the_game_stops_to_announce_a_tool() {
     // Everyone is ready after 3 seconds.
     let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, A, "zebra", None, 0);
-    while g.drawn < 36 {
+    while g.drawn() < 36 {
         g.tick(g.deadline);
     }
     let now = g.deadline - 37_000;
@@ -613,7 +614,7 @@ fn party_games_hold_together() {
                 }
             }
             for p in players {
-                if g.drawn % 8 != 0 {
+                if g.drawn() % 8 != 0 {
                     continue;
                 }
                 let t = std::time::Instant::now();
@@ -625,13 +626,13 @@ fn party_games_hold_together() {
                 }
                 advice = advice.max(t.elapsed());
             }
-            let mut ids: Vec<TileId> = g.board.pot.iter().map(|t| t.id).collect();
+            let mut ids: Vec<TileId> = g.board.pot.clone();
             for w in &g.board.words {
-                assert_eq!(w.tiles.iter().map(|t| t.letter).collect::<String>(), w.text);
-                ids.extend(w.tiles.iter().map(|t| t.id));
+                assert_eq!(g.board.tiles.spell(&w.tiles).collect::<String>(), w.text);
+                ids.extend(&w.tiles);
             }
             ids.sort_unstable();
-            assert_eq!(ids, (0..g.drawn).map(TileId).collect::<Vec<_>>());
+            assert_eq!(ids, (0..g.drawn()).map(TileId).collect::<Vec<_>>());
             now = g.deadline;
             seen.extend(g.tick(now).iter().map(std::mem::discriminant));
         }

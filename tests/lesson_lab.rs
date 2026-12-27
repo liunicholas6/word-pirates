@@ -47,7 +47,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
         now += 1000;
         match step {
             Step::Fish(n) => {
-                while g.drawn < *n {
+                while g.drawn() < *n {
                     now += 1000;
                     g.fish(g.current().unwrap(), now).unwrap();
                 }
@@ -57,7 +57,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             Step::Card(_) => {}
         }
     }
-    let (begin, from) = (now, g.drawn);
+    let (begin, from) = (now, g.drawn());
     let mut l = Lap::default();
     let (mut dry, mut steps) = (0, 0);
     // What each has in mind, and when they'll fish.

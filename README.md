@@ -182,6 +182,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
 | `src/config.rs` | The settings of a game |
 | `src/board.rs` | What's on the table: loose tiles, words and players |
+| `src/bag.rs` | The tiles that are still to be fished |
 | `src/plan.rs` | How a word can be made from that |
 | `src/letters.rs` | Letters, and how many there are of each |
 | `src/dict.rs` | Word list and word forms |

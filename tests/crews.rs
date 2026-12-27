@@ -25,9 +25,7 @@ fn dict() -> &'static Dictionary {
 fn game(config: Config) -> Game {
     let places = [(ANN, Some(Crew::Kraken)), (BOB, Some(Crew::Kraken)), (CAT, None)].map(|(p, crew)| Place::new(p, crew));
     let mut g = Game::with_crews(config, &places, 7, 0);
-    if let Some(party) = &mut g.party {
-        party.curses.tiles.clear();
-    }
+    g.lift_curses();
     g
 }
 

@@ -219,7 +219,7 @@ const PLENTY: usize = 2;
 /// Look at the board once.
 pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, level: Level, rng: &mut impl Rng) -> Option<Idea> {
     let h = level.habits();
-    let newest = sight.board.pot.iter().max_by_key(|t| t.id).map(|t| t.letter);
+    let newest = sight.board.pot.iter().max().map(|&t| sight.board.tiles[t].letter);
     let weigh = |p: &Play| {
         let common = dict.get(&p.word).map_or(0, |e| e.frequency).saturating_sub(h.vocabulary) as f64;
         let common = 0.2 + 0.8 * (common / 15.0).min(1.0);

@@ -4,7 +4,7 @@
 //! whichever side is last, and everybody is told. In a crew, everyone can use it. It lends a skill that
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
-use crate::board::{PlayerId, Tile, TileId, WordId};
+use crate::board::{PlayerId, WordId};
 use crate::config::Config;
 use crate::crew::Side;
 use crate::dict::Dictionary;
@@ -263,15 +263,15 @@ impl Game {
             return Err(Reject::Asleep(sleep));
         }
         self.long_enough(player, word)?;
-        let letter = self.next_tile().ok_or(Reject::MissingLetters)?;
+        let next = self.bag.next().ok_or(Reject::MissingLetters)?;
         let mut board = self.board.clone();
-        board.pot.push(Tile { id: TileId(self.drawn), letter });
+        board.add_to_pot(*next);
         board.plan(word, player, dict, self.config.form_rule).map(|_| ())
     }
 
     /// A tile was drawn: a tool may be used up, and it may be time for a new one. Returns who got it.
     pub(crate) fn tile_drawn(&mut self) -> Option<(Side, Tool)> {
-        let drawn = self.drawn;
+        let drawn = self.drawn();
         // The last one stays through last call.
         let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Fishing)?.tools;
         tools.held.values_mut().for_each(|held| held.retain(|t| drawn < t.until));

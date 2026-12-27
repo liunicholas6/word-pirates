@@ -1,6 +1,7 @@
 //! The rules of the game. No clocks, sockets or global state: callers pass in the time
 //! (milliseconds), so every rule can be tested exactly.
 
+use crate::bag::Bag;
 use crate::board::{Board, BoardWord, PastWord, Place, PlayerId, Tile, TileId, WordId};
 use crate::config::Config;
 use crate::crew::Side;
@@ -13,7 +14,7 @@ use crate::party::Party;
 use crate::pause::{Pause, PauseReason};
 use crate::plan::Plan;
 use crate::tools::{Tool, AWARD_MS};
-use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::Serialize;
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -57,7 +58,7 @@ pub enum Phase {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Fish { player: PlayerId, tile: Tile, timed_out: bool },
+    Fish { player: PlayerId, tile: TileId, timed_out: bool },
     Claim(Claim),
     /// Party mode: whichever side is last got some help.
     Equipped { side: Side, tool: Tool },
@@ -109,10 +110,7 @@ pub struct Game {
     /// Every word anyone has owned this game.
     pub every_word: HashMap<WordId, (String, Counts)>,
     pub over_at: u64,
-    pub drawn: u16,
-    bag: Vec<Letter>,
-    /// The tile that will be fished next.
-    next: Option<Letter>,
+    pub bag: Bag,
     /// Whose turn it is: a position in `Board::places`.
     turn: usize,
     last_fish: Option<(PlayerId, u64)>,
@@ -138,11 +136,10 @@ impl Game {
         assert!(!places.is_empty(), "a game needs at least one player");
         let config = config.clamped();
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut bag: Vec<Letter> = config.tile_set.letters().letters().collect();
-        bag.shuffle(&mut rng);
+        let mut bag = Bag::new(&config, &mut rng);
         let turn = rng.gen_range(0..places.len());
-        let party = Party::new(&config, &mut rng);
-        let mut game = Self {
+        let party = Party::new(&config, &mut bag, &mut rng);
+        Self {
             deadline: now + config.fish_secs as u64 * 1000,
             pause: None,
             board: Board { places: places.to_vec(), ..Board::default() },
@@ -153,9 +150,7 @@ impl Game {
             history: vec![],
             every_word: HashMap::new(),
             over_at: now,
-            drawn: 0,
             bag,
-            next: None,
             turn,
             last_fish: None,
             next_word: WordId(1),
@@ -163,17 +158,13 @@ impl Game {
             rng,
             config,
             quiet: false,
-        };
-        game.next = game.pick();
-        game
+        }
     }
 
     /// A game where the tiles come in this order, and the first player starts.
     pub fn stacked(config: Config, players: &[PlayerId], tiles: &str, seed: u64, now: u64) -> Self {
         let mut game = Self::new(Config { tiles: tiles.len() as u16, ..config }, players, seed, now);
-        game.bag = Letter::each_in(tiles).collect();
-        game.bag.reverse();
-        game.next = game.pick();
+        game.bag.stack(tiles);
         game.turn = 0;
         game
     }
@@ -182,35 +173,31 @@ impl Game {
     pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
         let mut game = Self::stacked(lesson.config(), &[player, bot], lesson.tiles(), seed, now);
         game.quiet = true;
+        game.lift_curses();
         game.party = game.party.map(|_| Party::for_lesson(player, game.config.tiles));
         game
     }
 
-    /// Take a tile out of the bag.
-    fn pick(&mut self) -> Option<Letter> {
-        match self.config.replacement {
-            true => self.bag.choose(&mut self.rng).copied(),
-            false => self.bag.pop(),
-        }
+    pub fn tiles_left(&self) -> u16 {
+        self.bag.len() as u16
     }
 
-    pub fn tiles_left(&self) -> u16 {
-        self.config.tiles - self.drawn
+    /// How many tiles have been fished.
+    pub fn drawn(&self) -> u16 {
+        self.config.tiles - self.tiles_left()
     }
 
     /// The tile that will be fished next. A secret, except from a Spyglass.
     pub fn next_tile(&self) -> Option<Letter> {
-        self.next
+        self.bag.next().map(|t| t.letter)
     }
 
     /// How many of each letter will still be fished, or could be if tiles go back into the bag.
     pub(crate) fn undrawn(&self) -> Counts {
-        let n = match self.tiles_left() {
-            0 => 0,
-            _ if self.config.replacement => self.bag.len(),
-            left => left as usize - 1,
-        };
-        self.bag.iter().rev().take(n).chain(&self.next).copied().collect()
+        match self.next_tile() {
+            Some(next) if self.config.replacement => self.config.tile_set.letters() + [next].into_iter().collect(),
+            _ => self.bag.counts(),
+        }
     }
 
     /// Whose turn it is to fish.
@@ -298,10 +285,7 @@ impl Game {
     }
 
     fn draw(&mut self, now: u64, timed_out: bool) -> Vec<Event> {
-        let letter = self.next.take().expect("the tile limit is never above the bag size");
-        let tile = Tile { id: TileId(self.drawn), letter };
-        self.drawn += 1;
-        self.board.pot.push(tile);
+        let tile = self.board.add_to_pot(self.bag.take().expect("the game is over once the bag is empty"));
         self.last_fish = Some((self.board.places[self.turn].player, now));
         self.fished_tile(self.board.places[self.turn].player);
         let mut events = vec![Event::Fish { player: self.board.places[self.turn].player, tile, timed_out }];
@@ -309,8 +293,6 @@ impl Game {
         if self.tiles_left() == 0 {
             self.phase = Phase::LastCall;
             events.push(Event::LastCall);
-        } else {
-            self.next = self.pick();
         }
         self.restart_clock(now);
         if let Some((side, tool)) = self.tile_drawn() {
@@ -420,19 +402,19 @@ impl Game {
         let mut taken: Vec<BoardWord> = steals.iter().rev().map(|&i| self.board.words.remove(i)).collect();
         taken.reverse();
 
-        let mut loose: Vec<Tile> = taken.iter().flat_map(|w| w.tiles.iter().copied()).collect();
+        let mut loose: Vec<TileId> = taken.iter().flat_map(|w| w.tiles.iter().copied()).collect();
         let mut need = plan.from_pot;
         let from_pot = need.total();
-        self.board.pot.retain(|t| {
-            let take = need.take(t.letter);
+        let all = &self.board.tiles;
+        self.board.pot.retain(|&t| {
+            let take = need.take(all[t].letter);
             if take {
-                loose.push(*t);
+                loose.push(t);
             }
             !take
         });
-        let tiles: Vec<Tile> = Letter::each_in(&word)
-            .map(|l| loose.swap_remove(loose.iter().position(|t| t.letter == l).expect("the plan covers every letter")))
-            .collect();
+        let mut place = |l| loose.swap_remove(loose.iter().position(|&t| all[t].letter == l).expect("the plan covers every letter"));
+        let tiles: Vec<TileId> = Letter::each_in(&word).map(&mut place).collect();
         debug_assert!(loose.is_empty());
 
         let took: Vec<PastWord> = taken.iter().map(BoardWord::to_past).collect();
@@ -440,7 +422,7 @@ impl Game {
         past.extend(took.iter().cloned());
         let id = self.next_word;
         self.next_word.0 += 1;
-        let tile_ids = tiles.iter().map(|t| t.id).collect();
+        let tile_ids = tiles.clone();
         self.board.words.push(BoardWord { id, owner: player, text: word.clone(), tiles, past });
         Claim { player, word_id: id, word, tiles: tile_ids, took, from_pot }
     }
@@ -475,8 +457,14 @@ impl Game {
     #[doc(hidden)]
     pub fn put_in_pot(&mut self, letters: &str) {
         for letter in Letter::each_in(letters) {
-            let id = TileId(1000 + self.board.pot.len() as u16 + 100 * self.next_word.0 as u16);
-            self.board.pot.push(Tile { id, letter });
+            self.board.add_to_pot(Tile::new(letter));
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn skip_to_last_tile(&mut self) {
+        while self.bag.len() > 1 {
+            self.bag.take();
         }
     }
 }

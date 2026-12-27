@@ -1,4 +1,5 @@
 pub mod advice;
+pub mod bag;
 pub mod board;
 pub mod bot;
 pub mod choice;

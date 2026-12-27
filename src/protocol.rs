@@ -1,7 +1,7 @@
 //! Messages between browser and server, as JSON over a WebSocket.
 //! `web/src/protocol.ts` mirrors this file.
 
-use crate::board::{PlayerId, Tile, TileId, WordId};
+use crate::board::{Board, PlayerId, TileId, WordId};
 use crate::bot::{Level, Play};
 use crate::config::Config;
 use crate::crew::{Crew, Side};
@@ -156,8 +156,8 @@ pub struct TileView {
 }
 
 impl TileView {
-    pub fn new(tile: &Tile, face_down: bool) -> Self {
-        Self { id: tile.id, letter: (!face_down).then_some(tile.letter) }
+    pub fn new(id: TileId, board: &Board, face_down: bool) -> Self {
+        Self { id, letter: (!face_down).then(|| board.tiles[id].letter) }
     }
 }
 

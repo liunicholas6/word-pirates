@@ -1,11 +1,9 @@
-use std::collections::HashMap;
 use std::sync::OnceLock;
 use word_pirates::board::*;
 use word_pirates::config::*;
 use word_pirates::crew::Side;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
-use word_pirates::letters::Letter;
 
 const A: PlayerId = PlayerId(1);
 const B: PlayerId = PlayerId(2);
@@ -366,7 +364,7 @@ fn with_replacement_the_game_ends_at_the_tile_limit() {
     let mut g = Game::new(config, &[A], 5, 0);
     drain(&mut g);
     assert_eq!(g.board.pot.len(), 250);
-    let ids: std::collections::HashSet<_> = g.board.pot.iter().map(|t| t.id).collect();
+    let ids: std::collections::HashSet<_> = g.board.pot.iter().collect();
     assert_eq!(ids.len(), 250);
 }
 
@@ -420,9 +418,7 @@ fn tiles_are_conserved_through_random_games() {
                 let (p, w) = (*players.choose(&mut rng).unwrap(), common.choose(&mut rng).unwrap());
                 if let Ok(c) = claim(&mut g, p, w, now, dict()) {
                     // The browser shows which tile went where.
-                    let letters: HashMap<TileId, Letter> =
-                        g.board.words.iter().flat_map(|w| &w.tiles).map(|t| (t.id, t.letter)).collect();
-                    let spelled = |ids: &[TileId]| ids.iter().map(|id| letters[id]).collect::<String>();
+                    let spelled = |ids: &[TileId]| g.board.tiles.spell(ids).collect::<String>();
                     assert_eq!(spelled(&c.tiles), c.word);
                     assert!(c.took.iter().all(|t| spelled(&t.tiles) == t.word && t.tiles.iter().all(|id| c.tiles.contains(id))));
                     claims += 1;
@@ -433,13 +429,13 @@ fn tiles_are_conserved_through_random_games() {
                     assert!(c.took.iter().all(|t| !dict().is_blocked(&c.word, &t.word, FormRule::Root)));
                 }
             }
-            let mut ids: Vec<TileId> = g.board.pot.iter().map(|t| t.id).collect();
+            let mut ids: Vec<TileId> = g.board.pot.clone();
             for w in &g.board.words {
-                assert_eq!(w.tiles.iter().map(|t| t.letter).collect::<String>(), w.text);
-                ids.extend(w.tiles.iter().map(|t| t.id));
+                assert_eq!(g.board.tiles.spell(&w.tiles).collect::<String>(), w.text);
+                ids.extend(&w.tiles);
             }
             ids.sort_unstable();
-            assert_eq!(ids, (0..g.drawn).map(TileId).collect::<Vec<_>>());
+            assert_eq!(ids, (0..g.drawn()).map(TileId).collect::<Vec<_>>());
             now = g.deadline;
             g.tick(now);
         }

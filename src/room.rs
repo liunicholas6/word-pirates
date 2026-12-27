@@ -2,7 +2,7 @@
 
 use axum::extract::ws::Utf8Bytes;
 use crate::advice::{self, Bounty, Map};
-use crate::board::{BoardWord, Place, PlayerId, Tile, TileId, WordId};
+use crate::board::{BoardWord, Place, PlayerId, TileId, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
 use crate::config::Config;
@@ -549,6 +549,8 @@ impl Room {
         self.missed.clear();
         self.steals.clear();
         self.finds.clear();
+        // Any events of the last game were about tiles that are gone now.
+        self.events.retain(|e| matches!(e, RoomEvent::People { .. }));
         self.events.push(RoomEvent::People { kind: PeopleKind::Start, player: self.host });
         self.board_changed();
     }
@@ -602,7 +604,7 @@ impl Room {
         let (Some(coach), Some(game)) = (&mut self.coach, &mut self.game) else { return };
         let bot = coach.bot;
         let bots_move = match coach.step() {
-            Some(Step::Fish(n)) if game.drawn >= n => {
+            Some(Step::Fish(n)) if game.drawn() >= n => {
                 coach.advance();
                 self.dirty = true;
                 return self.follow_script();
@@ -640,7 +642,7 @@ impl Room {
             match e {
                 Event::Claim(c) if c.player == me => {
                     if let Some(&(from, curse)) = coach.lesson.curses().get(coach.cursed) {
-                        if game.drawn >= from {
+                        if game.drawn() >= from {
                             coach.cursed += 1;
                             game.curse(c.word_id, curse);
                             coach.explain_new(Note::Cursed(curse));
@@ -1096,7 +1098,7 @@ impl Room {
         let game = self.game.as_ref().map(|g| {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.fish_secs };
-            let mark = |t: &Tile| Some((t.id, *g.party.as_ref()?.curses.tiles.get(&t.id)?));
+            let mark = |&t: &TileId| Some((t, g.board.tiles[t].curse?));
             let ours = |w: &&BoardWord| viewer.is_some_and(|v| g.board.side(w.owner) == g.board.side(v));
             let known = g.board.words.iter().filter(|w| over || ours(w)).flat_map(|w| &w.tiles);
             let loose = g.board.pot.iter().filter(|_| over);
@@ -1110,14 +1112,14 @@ impl Room {
                 },
                 ms_total: secs as u64 * 1000,
                 tiles_left: g.tiles_left(),
-                pot: g.board.pot.iter().map(|t| TileView::new(t, down.contains(&t.id))).collect(),
+                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board, down.contains(&t))).collect(),
                 words: g
                     .board
                     .words
                     .iter()
                     .map(|w| {
                         let hidden = fog.contains(&w.id);
-                        let tiles = w.tiles.iter().map(|t| TileView::new(t, hidden)).collect();
+                        let tiles = w.tiles.iter().map(|&t| TileView::new(t, &g.board, hidden)).collect();
                         WordView { id: w.id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
@@ -1129,7 +1131,7 @@ impl Room {
                 holders: g
                     .turn_order()
                     .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
-                    .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn })
+                    .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn() })
                     .collect(),
                 pause: g.pause.as_ref().map(|p| PauseView { ms_left: g.paused_for(now), why: pause_view(&p.why, g, viewer) }),
                 standings: over.then(|| g.standings()),
@@ -1137,8 +1139,8 @@ impl Room {
             }
         });
         let seen = |e: &RoomEvent| match e {
-            RoomEvent::Game(e) => RoomEventView::Game(event_view(e, &down)),
-            &RoomEvent::People { kind, player } => RoomEventView::People { kind, player },
+            RoomEvent::Game(e) => self.game.as_ref().map(|g| RoomEventView::Game(event_view(e, g, &down))),
+            &RoomEvent::People { kind, player } => Some(RoomEventView::People { kind, player }),
         };
         State {
             coach: self.coach.as_ref().map(|c| self.coach_view(c)),
@@ -1165,7 +1167,7 @@ impl Room {
                 })
                 .collect(),
             game,
-            events: self.events.iter().map(seen).collect(),
+            events: self.events.iter().filter_map(seen).collect(),
         }
     }
 
@@ -1208,7 +1210,7 @@ impl Room {
             Some(QueuedView { word: q.word.clone(), letters })
         };
         let view = |t: &HeldTool| ToolView {
-            tiles: t.until - g.drawn,
+            tiles: t.until - g.drawn(),
             shows: match t.tool {
                 Tool::Spyglass => Shows::Spyglass {
                     next: g.next_tile(),
@@ -1235,20 +1237,21 @@ impl Room {
         let sight = g.shared_sight(g.board.side(player));
         let plan = sight.board.plan(word, player, &self.dict, sight.forms).ok()?;
         let mut need = plan.from_pot;
-        let loose: Vec<Tile> = sight.board.pot.iter().filter(|t| need.take(t.letter)).copied().collect();
+        let tiles = &sight.board.tiles;
+        let loose: Vec<TileId> = sight.board.pot.iter().filter(|&&t| need.take(tiles[t].letter)).copied().collect();
         let taken: Vec<&BoardWord> = plan.steals.iter().map(|&i| &sight.board.words[i]).collect();
         // One tile for each letter that is given away. The last one always is.
-        let mut unmarked: Vec<Tile> = loose.iter().chain(taken.iter().flat_map(|w| &w.tiles)).copied().collect();
+        let mut unmarked: Vec<TileId> = loose.iter().chain(taken.iter().flat_map(|w| &w.tiles)).copied().collect();
         let mut mark = |letter: Letter| {
-            let i = unmarked.iter().position(|t| t.letter == letter)?;
-            Some(TileView::new(&unmarked.swap_remove(i), false))
+            let i = unmarked.iter().position(|&t| tiles[t].letter == letter)?;
+            Some(TileView::new(unmarked.swap_remove(i), &sight.board, false))
         };
         let end = mark(Letter::each_in(word).last()?)?;
         let opening = Letter::each_in(map.opening()).map(mark).collect::<Option<_>>()?;
         Some(MapView {
             length: word.len(),
             known: how_known(self.dict.get(word)?.frequency),
-            tiles: loose.iter().map(|t| t.id).collect(),
+            tiles: loose,
             words: taken.iter().map(|w| w.id).collect(),
             opening,
             end,
@@ -1284,10 +1287,10 @@ fn bounties(g: &Game, side: Side, found: &[Bounty]) -> Vec<BountyView> {
 
 /// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
 /// A tile fished while the viewer is asleep stays face down.
-fn event_view(e: &Event, down: &[TileId]) -> EventView {
+fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
     match e {
         &Event::Fish { player, tile, timed_out } => {
-            EventView::Fish { player, tile: TileView::new(&tile, down.contains(&tile.id)), timed_out }
+            EventView::Fish { player, tile: TileView::new(tile, &g.board, down.contains(&tile)), timed_out }
         }
         Event::Claim(claim) => EventView::Claim(claim.clone()),
         &Event::Equipped { side, tool } => EventView::Equipped { side, tool },
@@ -1298,7 +1301,7 @@ fn event_view(e: &Event, down: &[TileId]) -> EventView {
 
 /// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
 fn logged(e: &Event, g: &Game, fog: &[WordId]) -> EventView {
-    let mut e = event_view(e, &[]);
+    let mut e = event_view(e, g, &[]);
     if let EventView::Claim(Claim { word, .. }) = &mut e {
         hide(word, g, fog);
     }
@@ -1366,7 +1369,7 @@ mod tests {
         room.config.party = true;
         room.start();
         let g = room.game.as_mut().unwrap();
-        g.party.as_mut().unwrap().curses.tiles.clear();
+        g.lift_curses();
         g.put_in_pot("care");
         g.call(bob, "care", 0, &room.dict).unwrap();
         g.put_in_pot("sq");
@@ -1408,8 +1411,8 @@ mod tests {
         g.call(ann, "dog", 0, &room.dict).unwrap();
         g.put_in_pot("foxs");
         g.call(bob, "fox", 0, &room.dict).unwrap();
-        let fog = g.board.words[0].tiles[0].id;
-        g.party.as_mut().unwrap().curses.tiles.insert(fog, Curse::Fog);
+        let fog = g.board.words[0].tiles[0];
+        g.board.tiles[fog].curse = Some(Curse::Fog);
         while to_bob.try_recv().is_ok() {}
         room.message(bob, ClientMsg::Claim { word: "dogs".into() });
         let refusal = to_bob.try_recv().unwrap();
@@ -1433,7 +1436,7 @@ mod tests {
         let g = room.game.as_mut().unwrap();
         g.put_in_pot("zebra");
         g.call(ann, "zebra", 0, &room.dict).unwrap();
-        while room.game.as_ref().unwrap().drawn < 36 {
+        while room.game.as_ref().unwrap().drawn() < 36 {
             tokio::time::sleep(Duration::from_millis(500)).await;
             room.tick();
         }
@@ -1556,8 +1559,8 @@ mod tests {
         /// Put Rum on the loose tile with the first letter of `word`.
         fn rum(&mut self, word: &str) {
             let g = self.game();
-            let id = g.board.pot.iter().find(|t| word.starts_with(char::from(t.letter))).unwrap().id;
-            g.party.as_mut().unwrap().curses.tiles.insert(id, Curse::Rum);
+            let id = *g.board.pot.iter().find(|&&t| word.starts_with(char::from(g.board.tiles[t].letter))).unwrap();
+            g.board.tiles[id].curse = Some(Curse::Rum);
         }
 
         fn queued(&self) -> Option<&str> {
@@ -1633,9 +1636,7 @@ mod tests {
             room.start();
             let now = room.now();
             let g = room.game.as_mut().unwrap();
-            if let Some(party) = &mut g.party {
-                party.curses.tiles.clear();
-            }
+            g.lift_curses();
             g.put_in_pot("tie");
             g.call(ann.player, "tie", now, &room.dict).unwrap();
             // Bob is ahead, so he is the one to rob.
@@ -1741,8 +1742,8 @@ mod tests {
         let g = t.room.game.as_mut().unwrap();
         g.put_in_pot("fox");
         g.call(cat, "fox", 0, &t.room.dict).unwrap();
-        let tile = g.board.words.last().unwrap().tiles[0].id;
-        g.party.as_mut().unwrap().curses.tiles.insert(tile, Curse::Fog);
+        let tile = g.board.words.last().unwrap().tiles[0];
+        g.board.tiles[tile].curse = Some(Curse::Fog);
         let hidden = g.fogged(cat);
         assert_eq!(hidden.len(), 1, "Ann's TIE, the oldest");
         t.claim("white");
@@ -1959,7 +1960,7 @@ mod tests {
         room.config = Config { party: true, ..Config::default() };
         room.start();
         let g = room.game.as_mut().unwrap();
-        g.party.as_mut().unwrap().curses.tiles.clear();
+        g.lift_curses();
         g.put_in_pot("dogstare");
         g.call(ann, "dog", 0, &room.dict).unwrap();
         let dog = g.board.words[0].id;
@@ -1998,7 +1999,7 @@ mod tests {
         room.config.party = true;
         room.start();
         let g = room.game.as_mut().unwrap();
-        g.party.as_mut().unwrap().curses.tiles.clear();
+        g.lift_curses();
         g.give_tool(ann, Tool::TreasureMap, 36);
         g.put_in_pot("staredogsaint");
         room.finds.insert(Side::Alone(ann), Finds { map: Map::default().moved_to(Some("rates".into())), ..Finds::default() });
@@ -2080,19 +2081,19 @@ mod tests {
         let mut c = Class::new(Lesson::Basics);
         // Nothing happens until the card is read, however long that takes.
         c.wait(100).await;
-        assert_eq!((c.step(), c.game().drawn), (Some((Card, "welcome")), 0));
+        assert_eq!((c.step(), c.game().drawn()), (Some((Card, "welcome")), 0));
         c.say(ClientMsg::Fish);
-        assert_eq!(c.game().drawn, 0);
+        assert_eq!(c.game().drawn(), 0);
         c.read("welcome");
         c.wait(100).await;
-        assert_eq!((c.step(), c.game().drawn), (Some((Fish, "fish")), 0));
+        assert_eq!((c.step(), c.game().drawn()), (Some((Fish, "fish")), 0));
         c.say(ClientMsg::Fish);
         assert_eq!(c.step(), Some((Watch, "watch")));
         c.wait(3).await;
-        assert_eq!((c.step(), c.game().drawn), (Some((Fish, "fish")), 2));
+        assert_eq!((c.step(), c.game().drawn()), (Some((Fish, "fish")), 2));
         c.say(ClientMsg::Fish);
         c.wait(100).await;
-        assert_eq!((c.step(), c.game().drawn), (Some((Call, "first")), 3));
+        assert_eq!((c.step(), c.game().drawn()), (Some((Call, "first")), 3));
         assert!(c.room.state(None).game.unwrap().ms_left == 15_000, "the clock stands still");
 
         c.call("cat");
@@ -2101,7 +2102,7 @@ mod tests {
             c.wait(4).await;
         }
         // The bot fished in between, and then took TEN.
-        assert_eq!((c.step(), c.game().drawn), (Some((Call, "steal")), 7));
+        assert_eq!((c.step(), c.game().drawn()), (Some((Call, "steal")), 7));
         assert!(c.game().board.words.iter().any(|w| w.text == "ten" && w.owner != c.me));
         c.call("newt");
         c.read("rules");
@@ -2113,17 +2114,17 @@ mod tests {
             c.say(ClientMsg::Fish);
             c.wait(2).await;
         }
-        assert_eq!((c.game().drawn, c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 4));
+        assert_eq!((c.game().drawn(), c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 4));
         c.call("pirates");
         c.read("go");
         assert_eq!(c.step(), None);
-        assert_eq!((c.game().drawn, c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 3));
+        assert_eq!((c.game().drawn(), c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 3));
 
         // From here on the clock runs.
         c.wait(14).await;
-        assert_eq!(c.game().drawn, 15);
+        assert_eq!(c.game().drawn(), 15);
         c.wait(2).await;
-        assert_eq!(c.game().drawn, 16);
+        assert_eq!(c.game().drawn(), 16);
     }
 
     #[tokio::test(start_paused = true)]
@@ -2136,9 +2137,9 @@ mod tests {
         c.call("tea");
         c.put("m");
         c.room.claim(bot, "team").unwrap();
-        let drawn = c.game().drawn;
+        let drawn = c.game().drawn();
         c.wait(100).await;
-        assert_eq!(c.game().drawn, drawn, "held until it's read");
+        assert_eq!(c.game().drawn(), drawn, "held until it's read");
         c.read("robbed");
         c.put("s");
         c.call("steam");
@@ -2200,7 +2201,7 @@ mod tests {
                 c.wait(50).await;
                 c.say(ClientMsg::Next);
             }
-            if c.game().drawn >= [10, 28, 99][said] && c.game().asleep(c.me).is_none() && c.step().is_none() {
+            if c.game().drawn() >= [10, 28, 99][said] && c.game().asleep(c.me).is_none() && c.step().is_none() {
                 c.put(words[said]);
                 c.call(words[said]);
                 said += 1;
