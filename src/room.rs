@@ -1786,22 +1786,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bots_and_obvious_steals_dont_stop_the_game() {
+    async fn a_bot_never_stops_the_game_to_choose() {
         let mut t = Dilemma::new(Config::default());
         t.room.claim(t.room.players[3].id, "white").unwrap();
         assert!(t.pause(t.cat.player).is_null());
         assert_eq!(t.scores(), [3, 3, 0]);
+    }
 
-        // DOG from the pot takes nothing, so without curses Bob's is the one to have.
+    #[tokio::test]
+    async fn equal_words_of_one_player_are_a_choice_only_if_they_may_be_cursed() {
+        // Bob has DOG twice, and Cat makes GODS from either.
+        let two_dogs = |config| {
+            let mut t = Dilemma::new(config);
+            t.room.game.as_mut().unwrap().put_in_pot("dog");
+            t.room.claim(t.bob, "dog").unwrap();
+            t.room.game.as_mut().unwrap().put_in_pot("s");
+            t.claim("gods");
+            t
+        };
+        let t = two_dogs(Config::default());
+        assert!(t.pause(t.cat.player).is_null());
+        assert_eq!(t.scores(), [3, 6, 4]);
+        let t = two_dogs(Config { party: true, ..Config::default() });
+        assert_eq!(t.pause(t.cat.player)["kind"], "choice");
+    }
+
+    #[tokio::test]
+    async fn leaving_words_alone_is_a_choice_too() {
         let mut t = Dilemma::new(Config::default());
         t.room.game.as_mut().unwrap().put_in_pot("dogs");
         t.claim("gods");
-        assert!(t.pause(t.cat.player).is_null());
-        let party = Config { party: true, ..Config::default() };
-        let mut t = Dilemma::new(party);
-        t.room.game.as_mut().unwrap().put_in_pot("dogs");
-        t.claim("gods");
-        assert_eq!(t.pause(t.cat.player)["kind"], "choice", "but his may be cursed");
+        assert_eq!(t.pause(t.cat.player)["kind"], "choice", "Bob's DOG, or only loose tiles");
     }
 
     #[tokio::test]

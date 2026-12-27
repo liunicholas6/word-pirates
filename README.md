@@ -62,8 +62,8 @@ and nothing on your router changes. The link and QR code in the room switch to i
   its new owner. The game goes on meanwhile.
 - If a word can be made in several ways, whoever called it clicks the words to steal, and the game stands
   still until they have. Words that every way needs are picked already. After 10 seconds it takes the
-  most letters it can from opponents. It doesn't ask if one way is at least as good as the others against
-  every player, unless there are curses about.
+  most letters it can from opponents. It doesn't ask if the only difference is which of two equal words
+  the same player loses, unless there are curses about.
 - When the bag is empty, a 10-second last call starts. Every new word restarts it.
 - Most letters wins. Ties go to the longest word, then to whoever made theirs first.
 
