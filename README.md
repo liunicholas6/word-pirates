@@ -186,8 +186,8 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 Run the tests with `cargo test`. To see how the bots play after changing `src/bot.rs`, run
 `cargo test --release --test bot_lab -- --ignored --nocapture`. It also measures how much party mode
 evens things out. The built page is included in `web/dist`, so you only need Node if
-you change it: `cd web && npm install && npm run build`. For live reloading, run the server, then
-`npm run dev`.
+you change something under `web/`. `./play.sh` then rebuilds the page for you. Commit `web/dist` and
+`web/dist.sum` along with your change. For live reloading, run the server, then `npm run dev` in `web/`.
 
 ## Credits
 
