@@ -4,6 +4,9 @@
 export type Level = "easy" | "medium" | "hard" | "tutor";
 export type Lesson = "basics" | "party";
 
+/** Which words are too close to a word to steal it. Roughly strictest first. */
+export type FormRule = "root" | "inflections" | "s_hook" | "unrestricted";
+
 export interface Config {
   tile_set: "bananagrams" | "scrabble";
   replacement: boolean;
@@ -11,7 +14,7 @@ export interface Config {
   fish_secs: number;
   last_call_secs: number;
   min_len: number;
-  form_rule: "root" | "inflections";
+  form_rule: FormRule;
   party: boolean;
   party_amount: "few" | "some" | "many";
   curses: Curse[];
@@ -101,12 +104,17 @@ export interface Word {
 export interface PastWord {
   word: string;
   owner: number;
+  /** The ids of its tiles, letter by letter. */
+  tiles: number[];
 }
 
 export interface Claim {
   player: number;
   word_id: number;
+  /** In the log, question marks if it's lost in Fog by now. As it happens, everyone can read it. */
   word: string;
+  /** The ids of its tiles, letter by letter. The ones that aren't in `took` were loose. */
+  tiles: number[];
   took: PastWord[];
   from_pot: number;
 }
@@ -200,7 +208,7 @@ export type Reason =
   | { why: "not_playing" | "not_a_word" | "missing_letters" }
   | { why: "too_short"; min: number }
   | { why: "too_late"; by: number }
-  | { why: "only_rearranged" | "same_root"; word: string }
+  | { why: "only_rearranged" | "blocked_form"; word: string }
   | { why: "asleep"; tiles: number }
   | { why: "ballast"; min: number }
   | { why: "paused" };

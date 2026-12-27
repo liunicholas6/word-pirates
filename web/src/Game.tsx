@@ -1,6 +1,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ChoicePrompt, type Picking, usePicking } from "./choice";
+import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
@@ -8,7 +9,7 @@ import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
 import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, useFresh, useLearned } from "./party";
-import type { Bounty, Curse, LogEntry, Player, Tile, Tool, TreasureMap, Word } from "./protocol";
+import type { Bounty, Curse, FormRule, LogEntry, Player, Tile, Tool, TreasureMap, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, setMuted } from "./sound";
 import { TileFace, trailAt, TrailMark } from "./tiles";
@@ -54,6 +55,11 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const done = () => send({ t: "ready" });
   const choice = pause?.kind === "choice" ? pause : null;
   const picking = usePicking(choice?.offer ?? null, (way) => send({ t: "choose", way }));
+  const [waiting, shown] = useHeists(state);
+  // They would cover the words to pick from, so they're shown after that.
+  const heists = picking ? [] : waiting;
+  /** Words that are still on their way to their owner's hand. */
+  const landing = new Set(heists.map((h) => h.claim.word_id));
   useEffect(() => {
     // Called a moment after the game stopped. Keep it for when play goes on.
     if (refusal?.reason.why === "paused") setDraft((d) => d || refusal.word);
@@ -61,7 +67,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   const add = (letters: string) => setDraft((d) => (d + letters).slice(0, 15));
   const call = () => {
-    if (!draft || pause || card) return;
+    if (!draft || pause || step?.kind === "card") return;
     send({ t: "claim", word: draft });
     last.current = draft;
     setDraft("");
@@ -70,7 +76,8 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const mayFish = !pause && (!step || step.kind === "fish");
   const fish = () => myTurn && mayFish && send({ t: "fish" });
   const next = () => send({ t: "next" });
-  const card = step?.kind === "card";
+  // What there is to read is often about the word that was just taken, so it waits until that has been shown.
+  const card = step?.kind === "card" && !heists.length;
   const cardAt = useRef(0);
   useEffect(() => void (cardAt.current = performance.now()), [card, step?.id, step?.curse, step?.tool]);
 
@@ -141,6 +148,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     map: mark,
     bounties,
     picking,
+    landing,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -177,7 +185,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <section class="table">
         <Fuse clock={clock} urgent={myTurn || game.phase === "last_call"} />
-        {coach && !card && <CoachLine coach={coach} you={you} players={state.players} game={game} />}
+        {coach && step?.kind !== "card" && <CoachLine coach={coach} you={you} players={state.players} game={game} />}
         <div class="pot" ref={pot}>
           <div aria-label="Loose tiles">
           {slots.map((t, i) =>
@@ -233,7 +241,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <Deck el={mine} {...deck(me)} marks={marks} mine />
       {coach && card && <CoachCard coach={coach} you={you} rival={others[0]?.name ?? "The bot"} game={game} left={game.tiles_left} next={next} />}
-      {pause?.kind === "award" && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+      {pause?.kind === "award" && !heists.length && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+
+      {heists[0] && <HeistShow key={heists[0].claim.word_id} heist={heists[0]} you={you} players={state.players} hurry={heists.length > 1} done={shown} />}
 
       <section class="call">
         {!wide && turn}
@@ -245,7 +255,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
-        <Notice refusal={refusal} name={name} typing={!!draft} lesson={!!coach} />
+        <Notice refusal={refusal} rule={state.config.form_rule} name={name} typing={!!draft} lesson={!!coach} />
       </section>
 
       {side && (
@@ -392,7 +402,7 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, map, bounties, picking, marks, mine, el }: {
+function Deck({ player, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
@@ -402,6 +412,8 @@ function Deck({ player, words, turn, tools, map, bounties, picking, marks, mine,
   bounties?: Map<number, Bounty>;
   /** The steal I'm putting together. */
   picking: Picking | null;
+  /** Words that are still being shown on their way here. They keep their place. */
+  landing: Set<number>;
   marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
@@ -428,7 +440,7 @@ function Deck({ player, words, turn, tools, map, bounties, picking, marks, mine,
               key={w.id}
               aria-pressed={offered ? picked : undefined}
               onClick={offered ? (e) => (e.detail && e.currentTarget.blur(), picking?.toggle(w.id)) : undefined}
-              class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
+              class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
             >
               {w.tiles.map((t) => {
                 const curse = marks?.get(t.id);
@@ -506,7 +518,7 @@ function Feed({ log, you, name }: { log: LogEntry[]; you: number; name(id: numbe
   );
 }
 
-function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; name(id: number): string; typing: boolean; lesson: boolean }) {
+function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | null; rule: FormRule; name(id: number): string; typing: boolean; lesson: boolean }) {
   const [shown, setShown] = useState<Refusal | null>(null);
   useEffect(() => {
     if (!refusal || performance.now() - refusal.at > 500) return;
@@ -527,7 +539,10 @@ function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; na
     asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished up.`,
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),
-    same_root: () => `${w} is a form of ${(r as { word: string }).word.toUpperCase()}, so it can't steal it.`,
+    blocked_form: () => {
+      const old = (r as { word: string }).word.toUpperCase();
+      return `${w} is ${rule === "s_hook" ? `just ${old} with an S` : `a form of ${old}`}, so it can't steal it.`;
+    },
   }[r.why]();
   return <p key={shown.at} class={`notice shown ${typing ? "typing" : "shake"}`} role="status">{shown.queued && `${w} is off. `}{text}</p>;
 }

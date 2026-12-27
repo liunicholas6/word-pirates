@@ -50,7 +50,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
 
     let mut out: Vec<Steal> = vec![];
     for e in dict.commonest_between(&have, &reach, old.len() + 1..=usize::MAX, 0) {
-        if dict.is_form_of(&e.text, old, rule) || out.iter().any(|o| related(dict, &o.word, &e.text, rule)) {
+        if dict.is_blocked(&e.text, old, rule) || out.iter().any(|o| dict.same_root(&o.word, &e.text)) {
             continue;
         }
         let need = subtract(&e.counts, &have);
@@ -62,7 +62,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
             } else {
                 m.words.iter().filter(|w| **w != id).find_map(|w| {
                     let (text, c) = &game.every_word[w];
-                    let ok = fits(c, &need) && fits(&subtract(&need, c), &m.pot) && !dict.is_form_of(&e.text, text, rule);
+                    let ok = fits(c, &need) && fits(&subtract(&need, c), &m.pot) && !dict.is_blocked(&e.text, text, rule);
                     ok.then(|| (subtract(&need, c), vec![text.clone()]))
                 })
             };
@@ -83,8 +83,4 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
         }
     }
     out
-}
-
-fn related(dict: &Dictionary, a: &str, b: &str, rule: crate::dict::FormRule) -> bool {
-    dict.is_form_of(a, b, rule) || dict.is_form_of(b, a, rule)
 }
