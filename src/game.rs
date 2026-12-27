@@ -215,11 +215,21 @@ impl Game {
         self.history.record(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
     }
 
-    /// Sit a newcomer at the end of the turn order, or bring back someone who left.
-    pub fn add_player(&mut self, player: PlayerId) {
-        match self.board.places.iter_mut().find(|s| s.player == player) {
-            Some(s) => s.present = true,
-            None => self.board.places.push(Place::new(player, Crew::under(player))),
+    /// Whether `player` has a place at the table, even if they've left it.
+    pub fn has_place(&self, player: PlayerId) -> bool {
+        self.turn_order().any(|p| p == player)
+    }
+
+    /// Sit a newcomer at the end of the turn order.
+    pub fn add_player(&mut self, player: PlayerId, crew: Crew) {
+        debug_assert!(!self.has_place(player));
+        self.board.places.push(Place::new(player, crew));
+    }
+
+    /// Someone who left takes their place again, if they had one.
+    pub fn bring_back(&mut self, player: PlayerId) {
+        if let Some(place) = self.board.places.iter_mut().find(|s| s.player == player) {
+            place.present = true;
         }
     }
 

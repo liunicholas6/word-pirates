@@ -95,7 +95,7 @@ fn the_leader_is_whoever_has_the_best_crew() {
     own(&mut g, CAT, "dog");
     own(&mut g, ANN, "tie");
     own(&mut g, BOB, "zebra");
-    g.add_player(DAN);
+    g.add_player(DAN, Crew::under(DAN));
     g.put_in_pot("wh");
     assert_eq!(call(&mut g, DAN, "white").took[0].owner, ANN);
 }

@@ -314,7 +314,7 @@ impl Room {
         let bot = bot.map(|level| Bot { level, idea: None, fish_at: NEVER });
         self.players.push(Player { id, name, token, flag, conn: None, bot, role: Role::Captain { crew_name: None }, left: false, wins: 0 });
         if let Some(g) = self.game.as_mut().filter(|g| g.phase != Phase::Over) {
-            g.add_player(id);
+            g.add_player(id, Crew::under(id));
         }
         Some(id)
     }
@@ -343,7 +343,7 @@ impl Room {
                     send(&old, &ServerMsg::Error { error: ErrorKind::Replaced });
                 }
                 if let Some(g) = self.game.as_mut().filter(|g| g.phase != Phase::Over) {
-                    g.add_player(id);
+                    g.bring_back(id);
                 }
                 (id, PeopleKind::Returned)
             }
@@ -376,7 +376,7 @@ impl Room {
     fn vacate(&mut self, id: PlayerId) {
         let now = self.now();
         match self.game.as_mut() {
-            Some(g) if g.turn_order().any(|p| p == id) => {
+            Some(g) if g.has_place(id) => {
                 g.remove_player(id, now);
                 if let Some(p) = self.player(id) {
                     p.left = true;
