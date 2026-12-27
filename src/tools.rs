@@ -4,14 +4,16 @@
 //! whichever side is last, and everybody is told. In a crew, everyone can use it. It lends a skill that
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
+use crate::board::{PlayerId, WordId};
+use crate::config::Config;
 use crate::crew::Side;
-use crate::dict::{fits, Dictionary};
-use crate::game::{Config, Game, Phase, PlayerId, Reject, Tile, WordId};
-use crate::party::add;
+use crate::dict::Dictionary;
+use crate::game::{Game, Phase, Reject};
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
+use std::time::Duration;
 
 /// The game is split into this many parts. Each but the first brings one tool, until it's over.
 const PARTS: u16 = 4;
@@ -19,7 +21,7 @@ const PARTS: u16 = 4;
 const AWARD_GAP: usize = 5;
 /// The game stops to announce a tool until everybody has read about it. This is only so that someone
 /// who walked away doesn't hold it up forever.
-pub const AWARD_MS: u64 = 30_000;
+pub const AWARD_PAUSE: Duration = Duration::from_secs(30);
 /// How many treasures a map leads to.
 const TREASURES: u8 = 3;
 
@@ -112,6 +114,11 @@ impl Tools {
         }
     }
 
+    /// In a lesson, whoever runs it announces new tools, instead of the game.
+    pub(crate) fn in_a_lesson(&self) -> bool {
+        self.student.is_some()
+    }
+
     fn give(&mut self, side: Side, tool: Tool, until: u16) {
         let treasures = (tool == Tool::TreasureMap).then_some(TREASURES);
         self.held.entry(side).or_default().push(HeldTool { tool, until, treasures });
@@ -187,13 +194,13 @@ impl Game {
     /// Whether `player` can take `target` with `word` now, or might be able to later.
     fn may_still_take(&self, player: PlayerId, word: &str, target: WordId, dict: &Dictionary) -> Result<(), Reject> {
         self.long_enough(player, word)?;
-        let old = &self.board.words.iter().find(|w| w.id == target).ok_or(Reject::MissingLetters)?.text;
         let letters = self.board.letters_added(word, target).ok_or(Reject::MissingLetters)?;
+        let old = &self.board.words[target].text;
         if dict.is_blocked(word, old, self.config.form_rule) {
             return Err(Reject::BlockedForm { word: old.clone() });
         }
-        let reach = add(&self.board.pot_counts(), &self.undrawn());
-        let possible = word.len() > old.len() && fits(&letters, &reach);
+        let reach = self.board.pot_counts() + self.undrawn();
+        let possible = word.len() > old.len() && letters.fits_in(&reach);
         possible.then_some(()).ok_or(Reject::MissingLetters)
     }
 
@@ -262,15 +269,15 @@ impl Game {
             return Err(Reject::Asleep(sleep));
         }
         self.long_enough(player, word)?;
-        let letter = self.next_tile().ok_or(Reject::MissingLetters)?;
+        let next = self.bag.next().ok_or(Reject::MissingLetters)?;
         let mut board = self.board.clone();
-        board.pot.push(Tile { id: self.drawn, letter });
+        board.add_to_pot(*next);
         board.plan(word, player, dict, self.config.form_rule).map(|_| ())
     }
 
     /// A tile was drawn: a tool may be used up, and it may be time for a new one. Returns who got it.
     pub(crate) fn tile_drawn(&mut self) -> Option<(Side, Tool)> {
-        let drawn = self.drawn;
+        let drawn = self.drawn();
         // The last one stays through last call.
         let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Fishing)?.tools;
         tools.held.values_mut().for_each(|held| held.retain(|t| drawn < t.until));

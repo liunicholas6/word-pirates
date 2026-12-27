@@ -2,44 +2,26 @@
 //!
 //! `data/words.tsv` is built ahead of time by `tools/build_word_forms.py`.
 
+use crate::letters::Counts;
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
-/// How many of each letter A to Z.
-pub type Counts = [u8; 26];
-
-pub fn counts(word: &str) -> Counts {
-    let mut c = [0; 26];
-    for b in word.bytes().filter(u8::is_ascii_lowercase) {
-        c[(b - b'a') as usize] += 1;
-    }
-    c
-}
-
-/// The letters themselves, in order.
-pub fn letters(c: &Counts) -> impl Iterator<Item = char> + '_ {
-    c.iter().enumerate().flat_map(|(i, &n)| std::iter::repeat((b'a' + i as u8) as char).take(n as usize))
-}
-
-/// True when every letter of `small` is available in `big`.
-pub fn fits(small: &Counts, big: &Counts) -> bool {
-    small.iter().zip(big).all(|(s, b)| s <= b)
-}
-
 /// A word's letter counts and then its length, padded so that the compiler can compare them all at once.
-type Row = [u8; 32];
+struct Row([u8; 32]);
 
-fn row(c: &Counts, len: usize) -> Row {
-    let mut row = [0; 32];
-    row[..26].copy_from_slice(c);
-    row[26] = len.min(255) as u8;
-    row
-}
+impl Row {
+    fn new(counts: &Counts, len: usize) -> Self {
+        let mut row = [0; 32];
+        row[..26].copy_from_slice(counts.as_array());
+        row[26] = len.min(255) as u8;
+        Self(row)
+    }
 
-/// `fits`, without stopping early.
-fn row_fits(small: &Row, big: &Row) -> bool {
-    small.iter().zip(big).fold(true, |ok, (s, b)| ok & (s <= b))
+    /// None of the counts, nor the length, is above the one in `big`.
+    fn fits_in(&self, big: &Self) -> bool {
+        self.0.iter().zip(&big.0).fold(true, |ok, (s, b)| ok & (s <= b))
+    }
 }
 
 /// Which words are too close to a word to steal it. Roughly strictest first.
@@ -106,7 +88,7 @@ impl Dictionary {
             let Some(text) = f.next().filter(|w| !w.is_empty()) else { continue };
             entries.push(Entry {
                 text: text.into(),
-                counts: counts(text),
+                counts: Counts::of(text),
                 frequency: f.next().and_then(|n| n.parse().ok()).unwrap_or(0),
                 inflections: list(f.next()),
                 relatives: list(f.next()),
@@ -130,7 +112,7 @@ impl Dictionary {
         let mut entries: Vec<Entry> =
             self.entries.into_iter().filter(|e| wanted.remove(&*e.text)).collect();
         entries.extend(wanted.into_iter().map(|w| Entry {
-            counts: counts(&w),
+            counts: Counts::of(&w),
             text: w.into(),
             frequency: 0,
             inflections: Box::new([]),
@@ -179,14 +161,14 @@ impl Dictionary {
             entries.sort_by_key(|&i| std::cmp::Reverse(self.entries[i as usize].frequency));
             let sorted = || entries.iter().map(|&i| &self.entries[i as usize]);
             ByFrequency {
-                rows: sorted().map(|e| row(&e.counts, e.text.len())).collect(),
+                rows: sorted().map(|e| Row::new(&e.counts, e.text.len())).collect(),
                 entries,
             }
         });
         let common = all.entries.partition_point(|&i| self.entries[i as usize].frequency >= frequency);
-        let (least, most) = (row(least, *len.start()), row(most, *len.end()));
+        let (least, most) = (Row::new(least, *len.start()), Row::new(most, *len.end()));
         let rows = all.rows[..common].iter().zip(&all.entries);
-        rows.map(move |(r, &i)| (i, row_fits(&least, r) & row_fits(r, &most)))
+        rows.map(move |(r, &i)| (i, least.fits_in(r) & r.fits_in(&most)))
     }
 
     pub fn len(&self) -> usize {
@@ -246,9 +228,9 @@ mod tests {
             ("banana", "aaaabbdnnnnsss"),
             ("zzz", "zzz"),
         ] {
-            let (least, most) = (counts(least), counts(most));
+            let (least, most) = (Counts::of(least), Counts::of(most));
             for frequency in [0, 1, 28, 45, 90] {
-                let ok = |e: &&Entry| (4..=9).contains(&e.text.len()) && e.frequency >= frequency && fits(&least, &e.counts) && fits(&e.counts, &most);
+                let ok = |e: &&Entry| (4..=9).contains(&e.text.len()) && e.frequency >= frequency && least.fits_in(&e.counts) && e.counts.fits_in(&most);
                 let mut slow: Vec<&str> = dict.entries().iter().filter(ok).map(|e| &*e.text).collect();
                 let fast: Vec<&str> = dict.between(&least, &most, 4..=9, frequency).map(|e| &*e.text).collect();
                 assert_eq!(fast, slow);

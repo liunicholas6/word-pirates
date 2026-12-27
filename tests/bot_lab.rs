@@ -6,10 +6,14 @@ mod common;
 use common::on_all_cores;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
+use word_pirates::board::*;
 use word_pirates::bot::{self, Bait, Level};
+use word_pirates::config::*;
 use word_pirates::crew::Crew;
-use word_pirates::dict::{fits, Counts, Dictionary};
+use word_pirates::dict::Dictionary;
 use word_pirates::game::*;
+use word_pirates::letters::Counts;
+use word_pirates::protocol::ClaimView;
 
 struct Tally {
     wins: Vec<u32>,
@@ -103,47 +107,48 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
     let n = levels.len();
     let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, handed_over: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
     let mut rng = StdRng::seed_from_u64(seed);
-    let places: Vec<Place> = (0..n).map(|i| Place::new(i as u32, (i < 2 && *pair != Pair::Strangers).then_some(Crew::Kraken))).collect();
+    let places: Vec<Place> = (0..n).map(|i| Place::new(PlayerId(i as u32), (i < 2 && *pair != Pair::Strangers).then_some(Crew::Kraken))).collect();
     let mut g = Game::with_crews((*config).clone(), &places, seed, 0);
     let mut now = 0u64;
     let mut ideas: Vec<Option<Idea>> = (0..n).map(|_| None).collect();
     let mut fish_at;
     while g.phase != Phase::Over {
         // Bots don't need to read about a tool.
-        g.resume(now);
+        g.clock.resume(now);
         {
             t.pot.push(g.board.pot.len());
             let pot = g.board.pot_counts();
-            t.easy_left += easy.iter().any(|w| fits(w, &pot)) as u32;
+            t.easy_left += easy.iter().any(|w| w.fits_in(&pot)) as u32;
             for i in 0..n {
-                let id = i as u32;
+                let id = PlayerId(i as u32);
                 if ideas[i].as_ref().map_or(true, |x| now < x.spotted_at) {
                     let level = levels[i].with_help(g.tools(id));
                     ideas[i] = (g.asleep(id).is_none())
                         .then(|| bot::look(dict, bait, &g.sight(id), id, level, &mut rng))
                         .flatten()
                         .map(|x| {
-                            let hand_over = *pair == Pair::TalkingCrew && id == 1 && rebuilds_cursed(&g, id, &x.word, dict);
-                            let (caller, telling) = if hand_over { (0, TELL_MS) } else { (id, 0) };
+                            let hand_over = *pair == Pair::TalkingCrew && id == PlayerId(1) && rebuilds_cursed(&g, id, &x.word, dict);
+                            let (caller, telling) = if hand_over { (PlayerId(0), TELL_MS) } else { (id, 0) };
                             Idea { word: x.word, caller, spotted_at: now + x.spotted_in, call_at: now + x.called_in + telling }
                         });
                 }
             }
-            fish_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].fish_delay(&mut rng));
+            fish_at = g.current().map_or(u64::MAX, |c| now + levels[c.0 as usize].fish_delay(&mut rng));
         }
         let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.call_at, i))).min();
-        let end = fish_at.min(g.deadline);
+        let end = fish_at.min(g.clock.deadline());
         match next {
             Some((at, i)) if at <= end => {
                 now = at;
                 let Idea { word: w, caller, .. } = ideas[i].take().unwrap();
                 // A crewmate may be asleep, or not allowed to call a word this short.
-                let events = g.call(caller, &w, now, dict).or_else(|_| g.call(i as u32, &w, now, dict)).unwrap_or_default();
-                if let Some(Event::Claim(c)) = events.first() {
+                let events = g.call(caller, &w, now, dict).or_else(|_| g.call(PlayerId(i as u32), &w, now, dict)).unwrap_or_default();
+                if let Some(&Event::Claim(word)) = events.first() {
+                    let c = ClaimView::new(word, &g.board);
                     g.found_treasure(c.player);
-                    t.handed_over += (c.player != i as u32) as u32;
+                    t.handed_over += (c.player != PlayerId(i as u32)) as u32;
                     *t.lengths.entry(w.len()).or_default() += 1;
-                    t.calls[c.player as usize] += 1;
+                    t.calls[c.player.0 as usize] += 1;
                     t.steals += !c.took.is_empty() as u32;
                     t.intact += (!c.took.is_empty() && c.took.iter().all(|old| w.contains(&old.word))) as u32;
                 }
@@ -157,8 +162,8 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
     let table = g.standings();
     t.gap += table[0].score - table[table.len() - 1].score;
     for p in 0..n {
-        t.score[p] += g.board.score(p as u32);
-        t.wins[p] += table.iter().any(|s| s.rank == 1 && s.side == g.board.side(p as u32)) as u32;
+        t.score[p] += g.board.score(PlayerId(p as u32));
+        t.wins[p] += table.iter().any(|s| s.rank == 1 && s.side == g.board.side(PlayerId(p as u32))) as u32;
     }
     t.secs += now / 1000;
     t
@@ -168,7 +173,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
 fn rebuilds_cursed(g: &Game, player: PlayerId, word: &str, dict: &Dictionary) -> bool {
     let Ok(plan) = g.board.plan(word, player, dict, g.config.form_rule) else { return false };
     let mut took = plan.taken(&g.board);
-    took.any(|w| g.board.side(w.owner) == g.board.side(player) && g.curses(w.owner).any(|(t, _)| w.tiles.iter().any(|x| x.id == t.id)))
+    took.any(|w| g.board.side(w.owner) == g.board.side(player) && g.curses(w.owner).any(|(t, _)| w.tiles.contains(&t)))
 }
 
 fn report(name: &str, t: &Tally, games: u64) {
@@ -206,8 +211,8 @@ fn lab() {
 #[ignore]
 fn party_lab() {
     const GAMES: u64 = 60;
-    use word_pirates::curses::Amount;
     use Level::*;
+    use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
     let lineups = [vec![Medium, Hard], vec![Medium, Medium, Hard], vec![Easy, Medium]];
     let mut setups = vec![("normal", Config::default())];

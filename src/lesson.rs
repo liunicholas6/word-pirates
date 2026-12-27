@@ -6,8 +6,9 @@
 //!
 //! What a step says is up to the browser: `web/src/lesson.tsx` has the words.
 
+use crate::board::PlayerId;
+use crate::config::Config;
 use crate::curses::Curse;
-use crate::game::Config;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
@@ -102,8 +103,8 @@ pub enum Note {
 /// How far a player is through a lesson.
 pub struct Coach {
     pub lesson: Lesson,
-    pub player: u32,
-    pub bot: u32,
+    pub player: PlayerId,
+    pub bot: PlayerId,
     step: usize,
     /// Explanations waiting to be read. The first one is on screen, and the game waits for it.
     notes: VecDeque<Note>,
@@ -120,7 +121,7 @@ impl Coach {
     /// The bot's part of the script takes this long, so that it can be followed.
     pub const PAUSE_MS: u64 = 1400;
 
-    pub fn new(lesson: Lesson, player: u32, bot: u32) -> Self {
+    pub fn new(lesson: Lesson, player: PlayerId, bot: PlayerId) -> Self {
         Self {
             lesson,
             player,

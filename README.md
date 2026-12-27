@@ -179,13 +179,18 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 
 | Where | What |
 | --- | --- |
-| `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
+| `src/game.rs` | The rules. The caller says what time it is, and there's no networking, so it's easy to test |
+| `src/config.rs` | The settings of a game |
+| `src/board.rs` | What's on the table: loose tiles, words and players |
+| `src/plan.rs` | How a word can be made from that |
+| `src/bag.rs` | The tiles that are still to be fished |
+| `src/letters.rs` | Letters, and how many there are of each |
 | `src/dict.rs` | Word list and word forms |
 | `src/crew.rs` | Pirate crews: who wins or loses with whom |
 | `src/party.rs` | Party mode: what a player gets to see |
 | `src/curses.rs` | The curses |
 | `src/tools.rs` | The pirate tools, and who gets them |
-| `src/pause.rs` | What the game can stand still for |
+| `src/clock.rs` | When the turn ends, and what the game can stand still for |
 | `src/choice.rs` | Letting players choose what to steal |
 | `src/advice.rs` | What the Treasure Map and the Bounty License show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |

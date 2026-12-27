@@ -2,19 +2,23 @@
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
+use std::time::Duration;
 use word_pirates::advice::{bounties, treasure, Bounty};
+use word_pirates::board::*;
 use word_pirates::bot;
+use word_pirates::config::*;
 use word_pirates::crew::Side;
 use word_pirates::curses::*;
-use word_pirates::dict::{counts, fits, Dictionary, FormRule};
+use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
 use word_pirates::hindsight::steals;
+use word_pirates::letters::Counts;
 use word_pirates::party::*;
 use word_pirates::tools::*;
 
-const A: PlayerId = 1;
-const B: PlayerId = 2;
-const C: PlayerId = 3;
+const A: PlayerId = PlayerId(1);
+const B: PlayerId = PlayerId(2);
+const C: PlayerId = PlayerId(3);
 
 fn dict() -> &'static Dictionary {
     static D: OnceLock<Dictionary> = OnceLock::new();
@@ -24,7 +28,7 @@ fn dict() -> &'static Dictionary {
 /// A party game with nothing hidden yet, so each test can place exactly what it needs.
 fn party(players: &[PlayerId]) -> Game {
     let mut g = Game::new(Config { party: true, ..Config::default() }, players, 7, 0);
-    g.party.as_mut().unwrap().curses.tiles.clear();
+    g.lift_curses();
     g
 }
 
@@ -35,20 +39,20 @@ fn call(g: &mut Game, p: PlayerId, w: &str, now: u64) -> Result<Vec<Event>, Reje
 /// Give `player` a word, with `curse` on its first letter. Curses they already have don't get in the way.
 fn own(g: &mut Game, player: PlayerId, word: &str, curse: Option<Curse>, now: u64) -> WordId {
     g.put_in_pot(word);
-    let curses = std::mem::take(&mut g.party.as_mut().unwrap().curses.tiles);
+    let cursed = g.board.tiles.clone();
+    g.lift_curses();
     let e = call(g, player, word, now).unwrap();
-    g.party.as_mut().unwrap().curses.tiles = curses;
-    let Event::Claim(c) = &e[0] else { panic!("{e:?}") };
-    let w = g.board.words.iter().find(|w| w.id == c.word_id).unwrap();
-    let (id, tile) = (w.id, w.tiles[0].id);
+    g.board.tiles = cursed;
+    let Event::Claim(id) = e[0] else { panic!("{e:?}") };
+    let tile = g.board.words[id].tiles[0];
     if let Some(c) = curse {
-        g.party.as_mut().unwrap().curses.tiles.insert(tile, c);
+        g.board.tiles[tile].curse = Some(c);
     }
     id
 }
 
-fn tiles(g: &Game, id: WordId) -> Vec<u16> {
-    g.board.words.iter().find(|w| w.id == id).unwrap().tiles.iter().map(|t| t.id).collect()
+fn tiles(g: &Game, id: WordId) -> Vec<TileId> {
+    g.board.words[id].tiles.clone()
 }
 
 #[test]
@@ -57,19 +61,19 @@ fn tiles_are_cursed_evenly_and_only_in_party_mode() {
     assert!(g.party.is_none());
     for (amount, n) in [(Amount::Few, 6), (Amount::Some, 10), (Amount::Many, 16)] {
         let g = Game::new(Config { party: true, party_amount: amount, ..Config::default() }, &[A, B], 1, 0);
-        let t = &g.party.unwrap().curses.tiles;
-        assert_eq!(t.len(), n);
-        assert!(t.keys().all(|id| *id < 144));
-        assert!(t.keys().filter(|id| **id < 72).count().abs_diff(n / 2) <= 1, "spread over the game");
+        let cursed: Vec<(usize, Curse)> = g.bag.tiles().enumerate().filter_map(|(i, t)| Some((i, t.curse?))).collect();
+        assert_eq!(cursed.len(), n);
+        assert!(cursed.iter().filter(|(i, _)| *i < 72).count().abs_diff(n / 2) <= 1, "spread over the game");
         for c in Curse::ALL {
-            assert!([n / 3, n.div_ceil(3)].contains(&t.values().filter(|x| **x == c).count()), "{c:?}");
+            assert!([n / 3, n.div_ceil(3)].contains(&cursed.iter().filter(|(_, x)| *x == c).count()), "{c:?}");
         }
     }
     let only = Config { party: true, curses: vec![Curse::Rum], ..Config::default() };
-    assert!(Game::new(only, &[A], 1, 0).party.unwrap().curses.tiles.values().all(|c| *c == Curse::Rum));
+    assert!(Game::new(only, &[A], 1, 0).bag.tiles().all(|t| matches!(t.curse, None | Some(Curse::Rum))));
     let game = |curses, tools| Game::new(Config { party: true, curses, tools, ..Config::default() }, &[A], 1, 0);
     assert!(game(vec![], vec![]).party.is_none(), "nothing to turn up");
-    assert!(game(vec![], vec![Tool::Spyglass]).party.unwrap().curses.tiles.is_empty(), "tools are never on tiles");
+    let g = game(vec![], vec![Tool::Spyglass]);
+    assert!(g.party.is_some() && g.bag.tiles().all(|t| t.curse.is_none()), "tools are never on tiles");
 }
 
 #[test]
@@ -127,7 +131,7 @@ fn ballast_goes_for_steals_and_extensions_too() {
     let id = own(&mut g, A, "tea", None, 0);
     own(&mut g, B, "cat", None, 0);
     for t in &tiles(&g, id)[..2] {
-        g.party.as_mut().unwrap().curses.tiles.insert(*t, Curse::Ballast);
+        g.board.tiles[*t].curse = Some(Curse::Ballast);
     }
     assert_eq!(g.ballast(A), Some(5), "tiles in the same word stack too");
     g.put_in_pot("hmsr");
@@ -181,18 +185,18 @@ fn tiles_fished_while_asleep_stay_face_down() {
     let mut fish = |g: &mut Game| {
         now += 1000;
         g.fish(g.current().unwrap(), now).unwrap();
-        g.drawn - 1
+        *g.board.pot.last().unwrap()
     };
     let old = [fish(&mut g), fish(&mut g)];
     let cat = own(&mut g, A, "cat", None, 0);
     for t in &tiles(&g, cat)[..2] {
-        g.party.as_mut().unwrap().curses.tiles.insert(*t, Curse::Rum);
+        g.board.tiles[*t].curse = Some(Curse::Rum);
     }
-    g.board.pot.retain(|t| t.id < 1000);
+    g.board.pot.retain(|t| old.contains(t));
     assert!(g.face_down(A).is_empty(), "what was there before can still be seen");
     let new = [fish(&mut g), fish(&mut g)];
     assert_eq!((g.face_down(A), g.face_down(B)), (new.to_vec(), vec![]), "A's own tile too");
-    assert_eq!(g.sight(A).board.pot.iter().map(|t| t.id).collect::<Vec<_>>(), g.board.pot.iter().map(|t| t.id).filter(|id| old.contains(id)).collect::<Vec<_>>());
+    assert_eq!(g.sight(A).pot(), &g.board.pot[..g.board.pot.len() - 2]);
     while g.asleep(A).is_some() {
         fish(&mut g);
     }
@@ -216,7 +220,7 @@ fn losing_the_rum_or_the_last_tile_wakes_you_up() {
     g.put_in_pot("syurt");
     call(&mut g, B, "scare", 0).unwrap();
     assert_eq!((g.asleep(A), g.asleep(B).map(|s| s.words)), (None, Some(1)), "B took it, and woke A");
-    g.drawn = g.config.tiles - 1;
+    g.skip_to_last_tile();
     own(&mut g, A, "zebra", Some(Curse::Rum), 0);
     assert_eq!(g.asleep(A).map(|s| s.words), Some(2));
     g.fish(A, 1000).unwrap();
@@ -229,13 +233,13 @@ fn fog_hides_a_share_of_everyone_elses_words() {
     // The same twelve words, split between one, two or four other players.
     const WORDS: [&str; 12] =
         ["cat", "dog", "pig", "emu", "fox", "jar", "wok", "hub", "vet", "lid", "sun", "yak"];
-    for others in [vec![2], vec![2, 3], vec![2, 3, 4, 5]] {
+    for others in [vec![B], vec![B, C], [2, 3, 4, 5].map(PlayerId).to_vec()] {
         let mut g = party(&[&[A][..], &others].concat());
         let ids: Vec<WordId> =
             WORDS.iter().zip(others.iter().cycle()).map(|(w, p)| own(&mut g, *p, w, None, 0)).collect();
         for (stacks, cursed) in ["zebra", "quilt", "ninth", "bingo"].iter().enumerate() {
             assert_eq!(g.fogged(A), ids[..3 * stacks], "{} players", others.len() + 1);
-            assert_eq!(g.sight(A).board.words.len(), g.board.words.len() - 3 * stacks);
+            assert_eq!(g.sight(A).words().count(), g.board.in_play.len() - 3 * stacks);
             own(&mut g, A, cursed, Some(Curse::Fog), 0);
         }
         assert_eq!(g.fogged(A), ids, "in the thick of it");
@@ -276,7 +280,7 @@ fn bots_only_see_what_their_curses_allow() {
     };
     let mut g = board();
     let list = |s: &Sight| -> Vec<String> { bot::plays(dict(), s, A, 35, 8).into_iter().map(|p| p.word).collect() };
-    let (all, allowed) = (list(&Sight::plain(&g.board, &g.config)), list(&g.sight(A)));
+    let (all, allowed) = (list(&everything(&g)), list(&g.sight(A)));
     assert!(allowed.len() > 10 && allowed.len() < all.len(), "{} of {}", allowed.len(), all.len());
     for w in &all {
         if allowed.contains(w) {
@@ -313,13 +317,13 @@ fn building_on_a_cursed_word_doesnt_lift_the_curse() {
 fn play_out(g: &mut Game) -> Vec<(u16, Side, Tool)> {
     let mut given = vec![];
     while g.phase == Phase::Fishing {
-        for e in g.tick(g.deadline) {
+        for e in g.tick(g.clock.deadline()) {
             if let Event::Equipped { side, tool } = e {
                 assert!(g.log.contains(&e), "everybody is told");
                 for player in g.members(side) {
                     assert_eq!(g.tools(player).iter().map(|t| t.tool).collect::<Vec<_>>(), [tool], "one at a time");
                 }
-                given.push((g.drawn, side, tool));
+                given.push((g.drawn(), side, tool));
             }
         }
     }
@@ -350,12 +354,12 @@ fn a_tool_waits_until_somebody_is_far_enough_behind() {
     for (late, when) in [(20, vec![36, 72, 108]), (50, vec![51, 72, 108]), (71, vec![72, 108]), (144, vec![])] {
         let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
         own(&mut g, A, "care", None, 0);
-        while g.drawn < late {
-            g.tick(g.deadline);
+        while g.drawn() < late {
+            g.tick(g.clock.deadline());
         }
         assert!(g.log.len() == 1, "4 letters is close enough");
         if late < 144 {
-            let now = g.deadline - 1;
+            let now = g.clock.deadline() - 1;
             own(&mut g, A, "dog", None, now);
         }
         assert_eq!(play_out(&mut g).iter().map(|x| x.0).collect::<Vec<_>>(), when);
@@ -367,11 +371,11 @@ fn a_spyglass_shows_the_tile_that_comes_next() {
     for replacement in [false, true] {
         let mut g = Game::new(Config { replacement, tiles: 60, ..Config::default() }, &[A, B], 5, 0);
         while let Some(next) = g.next_tile() {
-            let e = g.tick(g.deadline);
+            let e = g.tick(g.clock.deadline());
             let Event::Fish { tile, .. } = e[0] else { panic!() };
-            assert_eq!(tile.letter, next);
+            assert_eq!(g.board.tiles[tile].letter, next);
         }
-        assert_eq!((g.drawn, g.phase), (60, Phase::LastCall));
+        assert_eq!((g.drawn(), g.phase), (60, Phase::LastCall));
     }
 }
 
@@ -392,14 +396,19 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
 }
 
+/// The whole board, as if nothing were hidden.
+fn everything(g: &Game) -> Sight {
+    Sight::plain(&g.board, &g.config)
+}
+
 /// What a Bounty License shows A, as words and letters.
 fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
     bounties(dict(), &g.sight(A), &g.to_come(Side::Alone(A)), up)
 }
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
-    let w = g.board.words.iter().find(|w| w.id == b.word).unwrap();
-    (w.text.clone(), word_pirates::dict::letters(&b.letters(&g.board).unwrap()).collect())
+    let w = &g.board.words[b.word];
+    (w.text.clone(), b.letters(&everything(g)).unwrap().letters().collect())
 }
 
 #[test]
@@ -414,7 +423,7 @@ fn a_bounty_license_is_about_the_three_best_words() {
     assert_eq!(words, ["stain", "ring", "cat"], "longest first, whoever has them, A included");
     for p in &up {
         let (word, letters) = spelled(&g, p);
-        assert!(!p.ready(&g.board) && letters.len() == 1, "{word} + {letters}");
+        assert!(!p.ready(&everything(&g)) && letters.len() == 1, "{word} + {letters}");
         // The letter really is enough for a word people know.
         let mut g = party(&[A, B]);
         own(&mut g, if word == "stain" { A } else { B }, &word, None, 0);
@@ -437,7 +446,7 @@ fn a_bounty_stays_up_until_another_can_be_used() {
     assert_eq!(look_up(&g, &first), first);
     g.put_in_pot("b");
     let now = look_up(&g, &first);
-    assert!(now.len() == 2 && now.iter().all(|p| p.ready(&g.board)), "BRING and BEAT");
+    assert!(now.len() == 2 && now.iter().all(|p| p.ready(&everything(&g))), "BRING and BEAT");
 }
 
 #[test]
@@ -450,21 +459,21 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     while g.phase != Phase::Over {
         // Work out what is left the hard way: by playing on.
         let to_come = g.to_come(Side::Alone(A));
-        assert_eq!(to_come.iter().map(|n| *n as u16).sum::<u16>(), g.tiles_left());
+        assert_eq!(to_come.total(), g.tiles_left() as usize);
         let up = look_up(&g, &[]);
         for p in &up {
-            assert!(p.possible(&g.board, &to_come));
+            assert!(p.possible(&everything(&g), &to_come));
             seen += 1;
         }
         asked.push((up, g.board.pot.len()));
         if g.phase == Phase::LastCall {
             break;
         }
-        g.tick(g.deadline);
+        g.tick(g.clock.deadline());
     }
     assert!(seen > 40);
     // Nobody took a loose tile, so by the end every bounty that was ever up could be used.
-    assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&g.board)));
+    assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&everything(&g))));
     g.board.pot.clear();
     assert!(look_up(&g, &[]).is_empty(), "nothing left to wait for");
 }
@@ -474,10 +483,10 @@ fn face_down_tiles_are_still_to_come() {
     let mut g = party(&[A, B]);
     let cat = own(&mut g, A, "cat", None, 0);
     for t in tiles(&g, cat) {
-        g.party.as_mut().unwrap().curses.tiles.insert(t, Curse::Rum);
+        g.board.tiles[t].curse = Some(Curse::Rum);
     }
     let before = g.to_come(Side::Alone(A));
-    g.tick(g.deadline);
+    g.tick(g.clock.deadline());
     assert_eq!((g.face_down(A).len(), g.to_come(Side::Alone(A))), (1, before));
     assert_ne!(g.to_come(Side::Alone(B)), before);
 }
@@ -502,11 +511,11 @@ fn the_game_stops_to_announce_a_tool() {
     let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, A, "zebra", None, 0);
     while !g.log.iter().any(|e| matches!(e, Event::Equipped { .. })) {
-        assert_eq!(g.paused_for(g.deadline), 0);
-        g.tick(g.deadline);
+        assert!(!g.clock.is_paused(g.clock.deadline()));
+        g.tick(g.clock.deadline());
     }
-    let now = g.deadline - 40_000;
-    assert_eq!(g.paused_for(now), 30_000, "and then the usual 10 seconds to fish");
+    let now = g.clock.deadline() - 40_000;
+    assert_eq!(g.clock.paused_for(now), Duration::from_secs(30), "and then the usual 10 seconds to fish");
     g.put_in_pot("dog");
     let turn = g.current().unwrap();
     assert_eq!(call(&mut g, B, "dog", now + 29_999), Err(Reject::Paused));
@@ -516,12 +525,12 @@ fn the_game_stops_to_announce_a_tool() {
     // Everyone is ready after 3 seconds.
     let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, A, "zebra", None, 0);
-    while g.drawn < 36 {
-        g.tick(g.deadline);
+    while g.drawn() < 36 {
+        g.tick(g.clock.deadline());
     }
-    let now = g.deadline - 37_000;
-    assert_eq!((g.resume(now), g.paused_for(now), g.deadline), (27_000, 0, now + 10_000));
-    assert_eq!(g.resume(now), 0);
+    let now = g.clock.deadline() - 37_000;
+    assert_eq!((g.clock.resume(now), g.clock.paused_for(now), g.clock.deadline()), (Duration::from_secs(27), Duration::ZERO, now + 10_000));
+    assert_eq!(g.clock.resume(now), Duration::ZERO);
     let turn = g.current().unwrap();
     assert!(g.fish(turn, now).is_some());
 }
@@ -539,7 +548,7 @@ fn hindsight_finds_steals_from_any_moment_in_the_game() {
     let own = |g: &mut Game, p, w: &str, t| {
         g.put_in_pot(w);
         g.call(p, w, t, dict()).unwrap();
-        g.board.words.last().unwrap().id
+        *g.board.in_play.last().unwrap()
     };
     let tea = own(&mut g, A, "tea", 0);
     // An M lies loose from 1 s to 6 s, then goes into another word.
@@ -567,7 +576,7 @@ fn hindsight_follows_the_form_rule_but_lists_each_root_once() {
     let mut g = Game::new(config, &[A, B], 1, 0);
     g.put_in_pot("bakesrd");
     call(&mut g, A, "bake", 0).unwrap();
-    let bake = g.board.words[0].id;
+    let bake = g.board.in_play[0];
     g.finish(20_000);
     let forms = steals(&g, dict(), bake, 50).into_iter().filter(|s| dict().same_root(&s.word, "bake")).count();
     assert_eq!(forms, 1);
@@ -590,7 +599,7 @@ fn party_games_hold_together() {
         let mut g = Game::new(config, &players, seed, 0);
         let mut now = 0;
         while g.phase != Phase::Over {
-            now += g.paused_for(now);
+            now += g.clock.paused_for(now).as_millis() as u64;
             for i in 0..250 {
                 let p = *players.choose(&mut rng).unwrap();
                 // Now and then, something a bot would see: always legal once awake.
@@ -610,32 +619,32 @@ fn party_games_hold_together() {
                 }
             }
             for p in players {
-                if g.drawn % 8 != 0 {
+                if g.drawn() % 8 != 0 {
                     continue;
                 }
                 let t = std::time::Instant::now();
                 for bounty in bounties(dict(), &g.sight(p), &g.to_come(Side::Alone(p)), &[]) {
-                    assert!(g.board.words.iter().any(|w| w.id == bounty.word));
+                    assert!(g.board.in_play.contains(&bounty.word));
                 }
                 if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());
             }
-            let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
-            for w in &g.board.words {
-                assert_eq!(w.tiles.iter().map(|t| t.letter).collect::<String>(), w.text);
-                ids.extend(w.tiles.iter().map(|t| t.id));
+            let mut ids: Vec<TileId> = g.board.pot.clone();
+            for (_, w) in g.board.words_in_play() {
+                assert_eq!(g.board.tiles.spell(&w.tiles).collect::<String>(), w.text);
+                ids.extend(&w.tiles);
             }
             ids.sort_unstable();
-            assert_eq!(ids, (0..g.drawn).collect::<Vec<_>>());
-            now = g.deadline;
+            assert_eq!(ids, (0..g.drawn()).map(TileId).collect::<Vec<_>>());
+            now = g.clock.deadline();
             seen.extend(g.tick(now).iter().map(std::mem::discriminant));
         }
-        for w in g.board.words.clone() {
+        for (id, w) in g.board.words_in_play() {
             let t = std::time::Instant::now();
-            for s in steals(&g, dict(), w.id, 3) {
-                assert!(fits(&counts(&w.text), &counts(&s.word)) && s.secs > 0);
+            for s in steals(&g, dict(), id, 3) {
+                assert!(Counts::of(&w.text).fits_in(&Counts::of(&s.word)) && s.secs > 0);
                 let extra = s.letters.len() + s.with.iter().map(String::len).sum::<usize>();
                 assert_eq!(w.text.len() + extra, s.word.len());
             }

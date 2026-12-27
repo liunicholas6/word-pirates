@@ -2,16 +2,20 @@
 
 use std::sync::OnceLock;
 use word_pirates::advice::treasure;
+use word_pirates::board::*;
+use word_pirates::config::*;
 use word_pirates::crew::{Crew, Side};
 use word_pirates::curses::Curse;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::*;
+use word_pirates::protocol::ClaimView;
 use word_pirates::tools::Tool;
 
 /// Ann and Bob are in a crew. Cat sails alone.
-const ANN: PlayerId = 1;
-const BOB: PlayerId = 2;
-const CAT: PlayerId = 3;
+const ANN: PlayerId = PlayerId(1);
+const BOB: PlayerId = PlayerId(2);
+const CAT: PlayerId = PlayerId(3);
+const DAN: PlayerId = PlayerId(4);
 const KRAKEN: Side = Side::Crew(Crew::Kraken);
 
 fn dict() -> &'static Dictionary {
@@ -22,9 +26,7 @@ fn dict() -> &'static Dictionary {
 fn game(config: Config) -> Game {
     let places = [(ANN, Some(Crew::Kraken)), (BOB, Some(Crew::Kraken)), (CAT, None)].map(|(p, crew)| Place::new(p, crew));
     let mut g = Game::with_crews(config, &places, 7, 0);
-    if let Some(party) = &mut g.party {
-        party.curses.tiles.clear();
-    }
+    g.lift_curses();
     g
 }
 
@@ -32,9 +34,9 @@ fn party() -> Game {
     game(Config { party: true, ..Config::default() })
 }
 
-fn call(g: &mut Game, player: PlayerId, word: &str) -> Claim {
+fn call(g: &mut Game, player: PlayerId, word: &str) -> ClaimView {
     match g.call(player, word, 0, dict()).unwrap().swap_remove(0) {
-        Event::Claim(c) => c,
+        Event::Claim(word) => ClaimView::new(word, &g.board),
         other => panic!("not a claim: {other:?}"),
     }
 }
@@ -94,9 +96,9 @@ fn the_leader_is_whoever_has_the_best_side() {
     own(&mut g, CAT, "dog");
     own(&mut g, ANN, "tie");
     own(&mut g, BOB, "zebra");
-    g.add_player(4);
+    g.add_player(DAN);
     g.put_in_pot("wh");
-    assert_eq!(call(&mut g, 4, "white").took[0].owner, ANN);
+    assert_eq!(call(&mut g, DAN, "white").took[0].owner, ANN);
 }
 
 #[test]
@@ -118,8 +120,8 @@ fn fog_never_hides_a_crewmates_words() {
     let cats = own(&mut g, CAT, "ring");
     g.curse(cursed, Curse::Fog);
     assert_eq!((g.fogged(ANN), g.fogged(BOB)), (vec![cats], vec![]));
-    assert!(g.sight(ANN).board.words.iter().any(|w| w.id == bobs));
-    assert_eq!(g.shared_sight(KRAKEN).board.words.len(), 3, "between them they see everything");
+    assert!(g.sight(ANN).words().any(|(id, _)| id == bobs));
+    assert_eq!(g.shared_sight(KRAKEN).words().count(), 3, "between them they see everything");
 }
 
 #[test]
@@ -142,7 +144,7 @@ fn a_tool_goes_to_the_last_side_and_everyone_on_it() {
             own(&mut g, CAT, "gazebos");
             own(&mut g, CAT, "pilfer");
         }
-        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.deadline)));
+        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline())));
         let got = got.flatten().find_map(|e| if let Event::Equipped { side, tool } = e { Some((side, tool)) } else { None });
         let (side, tool) = got.unwrap();
         assert_eq!(side, winner);

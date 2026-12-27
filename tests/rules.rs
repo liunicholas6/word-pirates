@@ -1,13 +1,15 @@
-use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
+use word_pirates::board::*;
+use word_pirates::config::*;
 use word_pirates::crew::Side;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
+use word_pirates::protocol::{ClaimView, TakenWord};
 
-const A: PlayerId = 1;
-const B: PlayerId = 2;
-const C: PlayerId = 3;
-const D: PlayerId = 4;
+const A: PlayerId = PlayerId(1);
+const B: PlayerId = PlayerId(2);
+const C: PlayerId = PlayerId(3);
+const D: PlayerId = PlayerId(4);
 
 fn dict() -> &'static Dictionary {
     static D: OnceLock<Dictionary> = OnceLock::new();
@@ -24,21 +26,19 @@ fn own(g: &mut Game, player: PlayerId, word: &str) {
     claim(g, player, word, 0, dict()).unwrap();
 }
 
-fn claim(g: &mut Game, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Claim, Reject> {
-    g.call(player, word, now, dict).map(|e| match &e[0] {
-        Event::Claim(c) => c.clone(),
-        other => panic!("not a claim: {other:?}"),
+fn claim(g: &mut Game, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<ClaimView, Reject> {
+    g.call(player, word, now, dict).map(|e| match e[0] {
+        Event::Claim(word) => ClaimView::new(word, &g.board),
+        ref other => panic!("not a claim: {other:?}"),
     })
 }
 
 fn words(g: &Game, player: PlayerId) -> Vec<&str> {
-    g.board.words.iter().filter(|w| w.owner == player).map(|w| w.text.as_str()).collect()
+    g.board.words_of(player).map(|w| w.text.as_str()).collect()
 }
 
 fn pot(g: &Game) -> String {
-    let mut c: Vec<char> = g.board.pot.iter().map(|t| t.letter).collect();
-    c.sort_unstable();
-    c.into_iter().collect()
+    g.board.pot_counts().letters().collect()
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn rejections_say_why() {
     assert_eq!(claim(&mut g, A, "aet", 0, dict()), Err(Reject::NotAWord));
     assert_eq!(claim(&mut g, A, "ate!", 0, dict()), Err(Reject::NotAWord));
     assert_eq!(claim(&mut g, A, "teas", 0, dict()), Err(Reject::MissingLetters));
-    assert_eq!(claim(&mut g, 9, "tea", 0, dict()), Err(Reject::NotPlaying));
+    assert_eq!(claim(&mut g, PlayerId(9), "tea", 0, dict()), Err(Reject::NotPlaying));
     assert_eq!(pot(&g), "aeqt", "a rejected call changes nothing");
 }
 
@@ -81,7 +81,7 @@ fn stealing_takes_the_whole_word_plus_a_tile() {
     own(&mut g, A, "care");
     g.put_in_pot("s");
     let c = claim(&mut g, B, "scare", 0, dict()).unwrap();
-    let [PastWord { word, owner: A, .. }] = &c.took[..] else { panic!("{c:?}") };
+    let [TakenWord { word, owner: A, .. }] = &c.took[..] else { panic!("{c:?}") };
     assert_eq!(word, "care");
     assert_eq!((g.board.score(A), g.board.score(B)), (0, 5));
     assert!(g.board.pot.is_empty());
@@ -245,7 +245,7 @@ fn picks_the_way_that_takes_most_from_opponents() {
     g.put_in_pot("steamr");
     // STREAM could come from the pot, from TEA, or from RATE. RATE costs an opponent most.
     let c = claim(&mut g, C, "stream", 0, dict()).unwrap();
-    let [PastWord { word, owner: B, .. }] = &c.took[..] else { panic!("{c:?}") };
+    let [TakenWord { word, owner: B, .. }] = &c.took[..] else { panic!("{c:?}") };
     assert_eq!(word, "rate");
 }
 
@@ -287,11 +287,11 @@ fn turns_go_round_and_time_out() {
     assert!(g.fish(at(1), 5).is_none(), "only the current player may fish");
     let e = g.fish(first, 1000).unwrap();
     assert!(matches!(e[0], Event::Fish { timed_out: false, .. }));
-    assert_eq!((g.current(), g.deadline), (Some(at(1)), 11_000));
+    assert_eq!((g.current(), g.clock.deadline()), (Some(at(1)), 11_000));
     assert!(g.tick(10_999).is_empty());
     let e = g.tick(11_000);
     assert!(matches!(e[0], Event::Fish { player, timed_out: true, .. } if player == at(1)));
-    assert_eq!((g.current(), g.deadline, g.board.pot.len()), (Some(at(2)), 21_000, 2));
+    assert_eq!((g.current(), g.clock.deadline(), g.board.pot.len()), (Some(at(2)), 21_000, 2));
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn whoever_takes_a_word_fishes_next_and_play_goes_on_from_them() {
     let mut g = game(&[A, B, C, D]);
     while g.current() != Some(B) {
         let p = g.current().unwrap();
-        let t = g.deadline;
+        let t = g.clock.deadline();
         g.fish(p, t).unwrap();
     }
     own(&mut g, C, "tea");
@@ -309,7 +309,7 @@ fn whoever_takes_a_word_fishes_next_and_play_goes_on_from_them() {
     // A steal works the same way.
     g.put_in_pot("m");
     claim(&mut g, A, "team", 100_500, dict()).unwrap();
-    assert_eq!((g.current(), g.deadline), (Some(A), 110_500));
+    assert_eq!((g.current(), g.clock.deadline()), (Some(A), 110_500));
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn the_next_player_can_fish_straight_away() {
 fn drain(g: &mut Game) -> u64 {
     let mut now = 0;
     while g.phase == Phase::Fishing {
-        now = g.deadline;
+        now = g.clock.deadline();
         g.tick(now);
     }
     now
@@ -341,11 +341,11 @@ fn drain(g: &mut Game) -> u64 {
 fn last_call_restarts_after_each_play() {
     let mut g = Game::new(Config { tiles: 10, ..Config::default() }, &[A, B], 3, 0);
     let now = drain(&mut g);
-    assert_eq!((g.phase, g.deadline, g.tiles_left(), g.current()), (Phase::LastCall, now + 10_000, 0, None));
+    assert_eq!((g.phase, g.clock.deadline(), g.tiles_left(), g.current()), (Phase::LastCall, now + 10_000, 0, None));
     assert!(g.fish(A, now + 1000).is_none());
     g.put_in_pot("tea");
     claim(&mut g, A, "tea", now + 9_000, dict()).unwrap();
-    assert_eq!(g.deadline, now + 19_000);
+    assert_eq!(g.clock.deadline(), now + 19_000);
     assert!(g.tick(now + 18_999).is_empty());
     assert_eq!(g.tick(now + 19_000), [Event::Over]);
     g.put_in_pot("eat");
@@ -356,13 +356,7 @@ fn last_call_restarts_after_each_play() {
 fn the_whole_bag_comes_out_without_replacement() {
     let mut g = game(&[A, B]);
     drain(&mut g);
-    let mut seen = BTreeMap::new();
-    for t in &g.board.pot {
-        *seen.entry(t.letter).or_insert(0u8) += 1;
-    }
-    let want: BTreeMap<char, u8> =
-        TileSet::Bananagrams.letters().iter().enumerate().map(|(i, &n)| ((b'a' + i as u8) as char, n)).collect();
-    assert_eq!(seen, want);
+    assert_eq!(g.board.pot_counts(), TileSet::Bananagrams.letters());
 }
 
 #[test]
@@ -371,7 +365,7 @@ fn with_replacement_the_game_ends_at_the_tile_limit() {
     let mut g = Game::new(config, &[A], 5, 0);
     drain(&mut g);
     assert_eq!(g.board.pot.len(), 250);
-    let ids: std::collections::HashSet<_> = g.board.pot.iter().map(|t| t.id).collect();
+    let ids: std::collections::HashSet<_> = g.board.pot.iter().collect();
     assert_eq!(ids.len(), 250);
 }
 
@@ -398,7 +392,7 @@ fn players_who_leave_are_skipped_but_can_be_robbed() {
     own(&mut g, B, "tea");
     assert_eq!(g.current(), Some(B));
     g.remove_player(B, 5000);
-    assert_eq!((g.current(), g.deadline), (Some(C), 15_000));
+    assert_eq!((g.current(), g.clock.deadline()), (Some(C), 15_000));
     g.fish(C, 6000).unwrap();
     g.fish(A, 7000).unwrap();
     assert_eq!(g.current(), Some(C));
@@ -425,9 +419,7 @@ fn tiles_are_conserved_through_random_games() {
                 let (p, w) = (*players.choose(&mut rng).unwrap(), common.choose(&mut rng).unwrap());
                 if let Ok(c) = claim(&mut g, p, w, now, dict()) {
                     // The browser shows which tile went where.
-                    let letters: HashMap<u16, char> =
-                        g.board.words.iter().flat_map(|w| &w.tiles).map(|t| (t.id, t.letter)).collect();
-                    let spelled = |ids: &[u16]| ids.iter().map(|id| letters[id]).collect::<String>();
+                    let spelled = |ids: &[TileId]| g.board.tiles.spell(ids).collect::<String>();
                     assert_eq!(spelled(&c.tiles), c.word);
                     assert!(c.took.iter().all(|t| spelled(&t.tiles) == t.word && t.tiles.iter().all(|id| c.tiles.contains(id))));
                     claims += 1;
@@ -438,14 +430,14 @@ fn tiles_are_conserved_through_random_games() {
                     assert!(c.took.iter().all(|t| !dict().is_blocked(&c.word, &t.word, FormRule::Root)));
                 }
             }
-            let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
-            for w in &g.board.words {
-                assert_eq!(w.tiles.iter().map(|t| t.letter).collect::<String>(), w.text);
-                ids.extend(w.tiles.iter().map(|t| t.id));
+            let mut ids: Vec<TileId> = g.board.pot.clone();
+            for (_, w) in g.board.words_in_play() {
+                assert_eq!(g.board.tiles.spell(&w.tiles).collect::<String>(), w.text);
+                ids.extend(&w.tiles);
             }
             ids.sort_unstable();
-            assert_eq!(ids, (0..g.drawn).collect::<Vec<_>>());
-            now = g.deadline;
+            assert_eq!(ids, (0..g.drawn()).map(TileId).collect::<Vec<_>>());
+            now = g.clock.deadline();
             g.tick(now);
         }
     }

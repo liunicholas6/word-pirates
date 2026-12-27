@@ -4,10 +4,12 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{mpsc, oneshot};
+use word_pirates::board::{PlayerId, WordId};
 use word_pirates::bot::Level;
+use word_pirates::config::Config;
 use word_pirates::crew::Crew;
-use word_pirates::dict::{counts, fits, Dictionary};
-use word_pirates::game::{Config, PlayerId};
+use word_pirates::dict::Dictionary;
+use word_pirates::letters::Counts;
 use word_pirates::protocol::{ClientMsg, ErrorKind};
 use word_pirates::room::*;
 
@@ -41,8 +43,9 @@ impl Client {
         Self::try_join(room, name, None).await.unwrap()
     }
 
-    fn id(&self) -> PlayerId {
-        self.seat.player
+    /// As the browser gets it.
+    fn id(&self) -> u32 {
+        self.seat.player.0
     }
 
     async fn say(&self, msg: ClientMsg) {
@@ -80,7 +83,7 @@ impl Client {
         self.player(self.id())
     }
 
-    fn player(&self, id: PlayerId) -> &Value {
+    fn player(&self, id: u32) -> &Value {
         self.state["players"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()
     }
 }
@@ -100,7 +103,7 @@ async fn lobby_settings_and_host_powers() {
     assert_eq!(s["config"]["fish_secs"], 2);
     assert_eq!(s["stage"], "lobby", "only the host can start");
 
-    ann.say(ClientMsg::Remove { player: bob.id() }).await;
+    ann.say(ClientMsg::Remove { player: PlayerId(bob.id()) }).await;
     loop {
         let v = bob.next().await;
         if v["t"] == "error" {
@@ -191,7 +194,7 @@ async fn crews_are_made_in_the_lobby() {
     let room = harbor().open().unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
-    let enlist = |player, crew| ClientMsg::Enlist { player, crew };
+    let enlist = |player, crew| ClientMsg::Enlist { player: PlayerId(player), crew };
     let crews = |s: &Value| -> Vec<Value> { s["players"].as_array().unwrap().iter().map(|p| p["crew"].clone()).collect() };
     // Only the host can sign up someone else, such as a bot.
     bob.say(enlist(ann.id(), Some(Crew::Marlin))).await;
@@ -250,7 +253,7 @@ impl Nap {
 /// What the two players must and must not know, worked out from where the tiles went. Fed every
 /// state that one of them received during a game, in order.
 struct Secrets {
-    me: PlayerId,
+    me: u32,
     /// The curse on every tile, as revealed at the end.
     curses: HashMap<u64, String>,
     /// The letters of every word, whoever holds it.
@@ -259,7 +262,7 @@ struct Secrets {
     letters: HashMap<u64, String>,
     took_at: u64,
     nap: Nap,
-    last_word: u64,
+    last_word: Option<u64>,
     seen: HashMap<&'static str, usize>,
 }
 
@@ -304,7 +307,7 @@ impl Secrets {
 
         // The list of curses says what those tiles add up to, and nothing else.
         let drawn = 90 - num(&g["tiles_left"]);
-        let newest = mine.iter().map(|w| num(&w["id"])).max().unwrap_or(0);
+        let newest = mine.iter().map(|w| num(&w["id"])).max();
         if newest > self.last_word {
             (self.last_word, self.took_at) = (newest, drawn);
         }
@@ -492,11 +495,11 @@ async fn party_secrets_stay_with_their_holder() {
                 let pot: String = list(&g["pot"]).iter().map(|t| t["letter"].as_str().unwrap()).collect();
                 let mine = list(&g["words"]).iter().filter(|w| w["owner"] == c.id()).map(spelled);
                 for own in mine.chain([String::new()]) {
-                    let have = counts(&format!("{pot}{own}").replace('?', ""));
-                    let need = counts(&own);
+                    let have = Counts::of(&format!("{pot}{own}"));
+                    let need = Counts::of(&own);
                     let best = common
                         .iter()
-                        .filter(|e| e.text.len() > own.len() && fits(&need, &e.counts) && fits(&e.counts, &have))
+                        .filter(|e| e.text.len() > own.len() && need.fits_in(&e.counts) && e.counts.fits_in(&have))
                         .max_by_key(|e| e.text.len());
                     if let Some(e) = best {
                         c.say(ClientMsg::Claim { word: e.text.to_string() }).await;
@@ -529,7 +532,7 @@ async fn party_secrets_stay_with_their_holder() {
                 letters: letters.clone(),
                 took_at: 0,
                 nap: Nap::default(),
-                last_word: 0,
+                last_word: None,
                 seen: HashMap::new(),
             };
             history.iter().for_each(|s| secrets.check(s));
@@ -545,7 +548,7 @@ async fn party_secrets_stay_with_their_holder() {
 
     // The results screen can ask about any word.
     let word = ann.state["game"]["words"][0]["id"].as_u64().unwrap() as u32;
-    ann.say(ClientMsg::Steals { word }).await;
+    ann.say(ClientMsg::Steals { word: WordId(word) }).await;
     loop {
         let v = ann.next().await;
         if v["t"] == "steals" {

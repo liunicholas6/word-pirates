@@ -2,31 +2,34 @@
 //! (`tools.rs`). The two have nothing to do with each other, except that both change what a player
 //! gets to see.
 
+use crate::board::{Board, PlayerId, TileId, Word, WordId};
+use crate::config::Config;
 use crate::crew::Side;
-use crate::curses::Curses;
-use crate::dict::{Counts, FormRule};
-use crate::game::{Board, Config, Game, PlayerId};
+use crate::curses::Naps;
+use crate::dict::{Dictionary, FormRule};
+use crate::game::Game;
+use crate::letters::{Counts, Letter};
+use crate::plan::{Plan, Planner};
 use crate::tools::Tools;
 use rand::rngs::StdRng;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 pub struct Party {
-    pub curses: Curses,
+    pub naps: Naps,
     pub tools: Tools,
 }
 
 impl Party {
-    pub fn new(config: &Config, rng: &mut StdRng) -> Option<Self> {
+    pub(crate) fn new(config: &Config, rng: &mut StdRng) -> Option<Self> {
         if !config.party || config.curses.is_empty() && config.tools.is_empty() {
             return None;
         }
-        Some(Self { curses: Curses::new(config, rng), tools: Tools::new(config, rng) })
+        Some(Self { naps: Naps::default(), tools: Tools::new(config, rng) })
     }
 
-    /// Nothing is left to chance in a lesson: no curses until the player gets one (see `Game::curse`),
-    /// and each tool in turn.
+    /// Nothing is left to chance in a lesson: each tool comes in turn.
     pub(crate) fn for_lesson(student: PlayerId, tiles: u16) -> Self {
-        Self { curses: Curses::default(), tools: Tools::for_lesson(student, tiles) }
+        Self { naps: Naps::default(), tools: Tools::for_lesson(student, tiles) }
     }
 }
 
@@ -37,10 +40,12 @@ pub fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<
     Ok(names.into_iter().filter_map(|n| serde_json::from_value(n).ok()).collect())
 }
 
-/// The board as one player sees it, and what they may do with it.
+/// The words and loose tiles that a player can see, and what they may do with them.
 #[derive(Clone, Debug)]
 pub struct Sight {
-    pub board: Board,
+    /// With only what they can see in `pot` and `in_play`. It still knows every other tile and word, and
+    /// which tiles are cursed, so don't hand it out.
+    board: Board,
     pub forms: FormRule,
     pub min_len: u8,
 }
@@ -48,6 +53,42 @@ pub struct Sight {
 impl Sight {
     pub fn plain(board: &Board, config: &Config) -> Self {
         Self { board: board.clone(), forms: config.form_rule, min_len: config.min_len }
+    }
+
+    pub fn words(&self) -> impl Iterator<Item = (WordId, &Word)> {
+        self.board.words_in_play()
+    }
+
+    pub fn words_of(&self, player: PlayerId) -> impl Iterator<Item = &Word> {
+        self.board.words_of(player)
+    }
+
+    /// The loose tiles.
+    pub fn pot(&self) -> &[TileId] {
+        &self.board.pot
+    }
+
+    pub fn pot_counts(&self) -> Counts {
+        self.board.pot_counts()
+    }
+
+    /// The letter that was fished last, of those that are still loose.
+    pub fn newest(&self) -> Option<Letter> {
+        self.board.pot.iter().max().map(|&t| self.board.tiles[t].letter)
+    }
+
+    /// See `Board::letters_added`.
+    pub fn letters_added(&self, word: &str, target: WordId) -> Option<Counts> {
+        self.board.letters_added(word, target)
+    }
+
+    pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary) -> Planner<'a> {
+        self.board.planner(player, dict, self.forms)
+    }
+
+    /// The words that a plan made here takes.
+    pub fn taken<'a>(&'a self, plan: &'a Plan) -> impl Iterator<Item = &'a Word> {
+        plan.taken(&self.board)
     }
 }
 
@@ -66,18 +107,18 @@ impl Game {
     fn sight_of(&self, players: &[PlayerId]) -> Sight {
         let fog: Vec<_> = players.iter().map(|&p| self.fogged(p)).collect();
         let down = self.face_down_for(players);
-        let words = self.board.words.iter().filter(|w| !fog.iter().all(|f| f.contains(&w.id))).cloned().collect();
-        let pot = self.board.pot.iter().filter(|t| !down.contains(&t.id)).copied().collect();
+        let in_play = self.board.in_play.iter().filter(|id| !fog.iter().all(|f| f.contains(id))).copied().collect();
+        let pot = self.board.pot.iter().filter(|t| !down.contains(t)).copied().collect();
         let min_len = players.iter().map(|&p| self.ballast(p).unwrap_or(self.config.min_len)).min();
         Sight {
-            board: Board { pot, words, places: self.board.places.clone() },
+            board: Board { pot, in_play, ..self.board.clone() },
             forms: self.config.form_rule,
             min_len: min_len.unwrap_or(self.config.min_len),
         }
     }
 
     /// Loose tiles that none of these players can see yet.
-    fn face_down_for(&self, players: &[PlayerId]) -> Vec<u16> {
+    fn face_down_for(&self, players: &[PlayerId]) -> Vec<TileId> {
         let Some((&first, rest)) = players.split_first() else { return vec![] };
         let mut down = self.face_down(first);
         for &p in rest {
@@ -90,12 +131,9 @@ impl Game {
     /// Letters that may still turn up for `side`: tiles that are yet to be fished, and those that
     /// are face down until someone wakes.
     pub fn to_come(&self, side: Side) -> Counts {
-        let mut to_come = self.undrawn();
         let down = self.face_down_for(&self.members(side).collect::<Vec<_>>());
-        for t in self.board.pot.iter().filter(|t| down.contains(&t.id)) {
-            to_come[(t.letter as u8 - b'a') as usize] += 1;
-        }
-        to_come
+        let face_down: Counts = self.board.tiles.spell(&down).collect();
+        self.undrawn() + face_down
     }
 }
 
@@ -103,12 +141,4 @@ impl Game {
 /// 30 up, and those past 52 are as familiar as words get.
 pub fn how_known(frequency: u8) -> u8 {
     ((frequency.clamp(30, 52) - 30) as u16 * 100 / 22) as u8
-}
-
-pub fn add(a: &Counts, b: &Counts) -> Counts {
-    std::array::from_fn(|i| a[i] + b[i])
-}
-
-pub fn subtract(a: &Counts, b: &Counts) -> Counts {
-    std::array::from_fn(|i| a[i] - b[i])
 }

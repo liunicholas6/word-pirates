@@ -15,12 +15,14 @@
 //! time has no memory (it is exponential), so looking again neither helps nor hurts, and bots of
 //! the same level have equal chances however often the board changes.
 
-use crate::dict::{counts, Counts, Dictionary, FormRule};
-use crate::game::{Board, Config, PlayerId};
+use crate::board::{Board, PlayerId};
+use crate::config::Config;
+use crate::dict::{Dictionary, FormRule};
+use crate::letters::{Counts, Letter};
 use crate::party::Sight;
 use crate::tools::HeldTool;
-use rand::distributions::{Distribution, WeightedIndex};
 use rand::Rng;
+use rand::distributions::{Distribution, WeightedIndex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -151,20 +153,16 @@ pub struct Play {
 
 /// Every word `player` could make right now, limited to words at least this common.
 pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8, longest: usize) -> Vec<Play> {
-    let board = &sight.board;
-    let mut all = board.pot_counts();
-    for t in board.words.iter().flat_map(|w| &w.tiles) {
-        all[(t.letter as u8 - b'a') as usize] += 1;
-    }
+    let all = sight.words().fold(sight.pot_counts(), |all, (_, w)| all + Counts::of(&w.text));
     let min = sight.min_len as usize;
-    let planner = board.planner(player, dict, sight.forms);
-    dict.between(&[0; 26], &all, min..=longest, vocabulary)
+    let planner = sight.planner(player, dict);
+    dict.between(&Counts::NONE, &all, min..=longest, vocabulary)
         .filter_map(|e| {
             let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
                 word: e.text.to_string(),
                 swing: e.text.len() - plan.letters_from_own_side + plan.letters_from_opponents,
-                took: plan.steals.iter().map(|&i| board.words[i].text.clone()).collect(),
+                took: sight.taken(&plan).map(|w| w.text.clone()).collect(),
             })
         })
         .collect()
@@ -197,10 +195,11 @@ impl Bait {
     pub fn new(dict: &Dictionary) -> Self {
         let mut one_more: HashMap<Counts, Vec<Box<str>>> = HashMap::new();
         for e in dict.entries().iter().filter(|e| e.frequency >= WELL_KNOWN) {
-            for letter in (0..26).filter(|&l| e.counts[l] > 0) {
+            for letter in Letter::all() {
                 let mut rest = e.counts;
-                rest[letter] -= 1;
-                one_more.entry(rest).or_default().push(e.text.clone());
+                if rest.take(letter) {
+                    one_more.entry(rest).or_default().push(e.text.clone());
+                }
             }
         }
         Self { one_more }
@@ -208,7 +207,7 @@ impl Bait {
 
     /// How many well-known words are `word` and one more letter, in any order.
     fn ways_to_steal(&self, dict: &Dictionary, word: &str, forms: FormRule) -> usize {
-        let longer = self.one_more.get(&counts(word)).into_iter().flatten();
+        let longer = self.one_more.get(&Counts::of(word)).into_iter().flatten();
         longer.filter(|new| !dict.is_blocked(new, word, forms)).count()
     }
 }
@@ -219,7 +218,7 @@ const PLENTY: usize = 2;
 /// Look at the board once.
 pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, level: Level, rng: &mut impl Rng) -> Option<Idea> {
     let h = level.habits();
-    let newest = sight.board.pot.iter().max_by_key(|t| t.id).map(|t| t.letter);
+    let newest = sight.newest();
     let weigh = |p: &Play| {
         let common = dict.get(&p.word).map_or(0, |e| e.frequency).saturating_sub(h.vocabulary) as f64;
         let common = 0.2 + 0.8 * (common / 15.0).min(1.0);
@@ -228,7 +227,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
         let length = h.per_letter.powi(loose.saturating_sub(free) as i32);
         let steals = h.scrambled.powf(p.took.iter().map(|old| 1.0 - similarity(old, &p.word)).sum());
         // Eyes go to the tile that was just fished.
-        let fresh = if newest.is_some_and(|l| p.word.contains(l)) { 1.5 } else { 1.0 };
+        let fresh = if newest.is_some_and(|l| p.word.contains(char::from(l))) { 1.5 } else { 1.0 };
         // Jump at any small word that can be stolen, the easier the better.
         let tempting = match h.generous && p.took.is_empty() {
             true => match bait.ways_to_steal(dict, &p.word, sight.forms) {
@@ -244,7 +243,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
     options.retain(|p| dict.get(&p.word).is_some_and(|e| e.frequency as usize >= hard(p)));
     if h.generous {
         // Its own words stay small, so they stay easy to steal.
-        let mine = |w: &String| sight.board.words.iter().any(|x| x.owner == player && x.text == *w);
+        let mine = |w: &String| sight.words_of(player).any(|x| x.text == *w);
         options.retain(|p| !p.took.iter().any(mine));
     }
     let weights: Vec<f64> = options.iter().map(weigh).collect();
@@ -252,7 +251,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
     let word = WeightedIndex::new(&weights).ok().map(|w| options[w.sample(rng)].word.clone())?;
     // With a few words out for the taking already, there's no hurry to add more.
     let plenty = match h.generous {
-        true => sight.board.words.iter().filter(|w| w.owner == player).count().saturating_sub(PLENTY),
+        true => sight.words_of(player).count().saturating_sub(PLENTY),
         false => 0,
     };
     let mean = h.pace_ms * (1 + plenty).pow(2) as f64 * (total + h.sparse) / total;
@@ -263,7 +262,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
 
 /// The best words nobody called, for the end of the game.
 pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
-    const NOBODY: PlayerId = PlayerId::MAX;
+    const NOBODY: PlayerId = PlayerId(u32::MAX);
     let mut found = plays(dict, &Sight::plain(board, config), NOBODY, 28, 15);
     let common = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
     found.sort_by_key(|p| std::cmp::Reverse((p.word.len(), common(p))));
@@ -282,8 +281,8 @@ pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
 
 #[cfg(test)]
 mod tests {
+    use crate::dict::{Dictionary, FormRule};
     use super::{similarity, Bait, WELL_KNOWN};
-    use crate::dict::{fits, Dictionary, FormRule};
 
     #[test]
     fn ways_to_steal_agrees_with_a_full_search() {
@@ -296,7 +295,7 @@ mod tests {
                 let slow = dict
                     .entries()
                     .iter()
-                    .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && fits(&old.counts, &e.counts))
+                    .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && old.counts.fits_in(&e.counts))
                     .filter(|e| !dict.is_blocked(&e.text, &old.text, form_rule))
                     .count();
                 assert_eq!(bait.ways_to_steal(&dict, &old.text, form_rule), slow, "{}", old.text);

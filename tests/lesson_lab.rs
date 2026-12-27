@@ -7,13 +7,16 @@ mod common;
 
 use common::on_all_cores;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use word_pirates::board::PlayerId;
 use word_pirates::bot::{self, Bait, Level};
+use word_pirates::config::Config;
 use word_pirates::dict::Dictionary;
-use word_pirates::game::{Config, Event, Game, Phase};
+use word_pirates::game::{Event, Game, Phase};
 use word_pirates::lesson::{Lesson, Step};
+use word_pirates::protocol::ClaimView;
 
-const YOU: u32 = 0;
-const BOT: u32 = 1;
+const YOU: PlayerId = PlayerId(0);
+const BOT: PlayerId = PlayerId(1);
 
 /// How a lesson went, from the first tile after the script.
 #[derive(Clone, Copy, Debug, Default)]
@@ -45,7 +48,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
         now += 1000;
         match step {
             Step::Fish(n) => {
-                while g.drawn < *n {
+                while g.drawn() < *n {
                     now += 1000;
                     g.fish(g.current().unwrap(), now).unwrap();
                 }
@@ -55,7 +58,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             Step::Card(_) => {}
         }
     }
-    let (begin, from) = (now, g.drawn);
+    let (begin, from) = (now, g.drawn());
     let mut l = Lap::default();
     let (mut dry, mut steps) = (0, 0);
     // What each has in mind, and when they'll fish.
@@ -68,20 +71,20 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             for (id, level) in [(YOU, learner), (BOT, Level::Tutor)] {
                 // Someone new to the game is slower than the bots.
                 let slow = if id == YOU { 1.6 } else { 1.0 };
-                ideas[id as usize] = bot::look(dict, bait, &g.sight(id), id, level, &mut rng)
+                ideas[id.0 as usize] = bot::look(dict, bait, &g.sight(id), id, level, &mut rng)
                     .map(|i| (i.word, now + (i.called_in as f64 * slow) as u64));
             }
-            let few = g.board.words.iter().filter(|w| w.owner == BOT).count() <= 2;
+            let few = g.board.words_of(BOT).count() <= 2;
             waits.extend(ideas[1].as_ref().filter(|_| few).map(|i| (i.1 - now) as f64 / 1000.0));
             fish_at = now + if g.current() == Some(YOU) { rng.gen_range(3000..9000) } else { Level::Tutor.fish_delay(&mut rng) };
         }
-        let fish = if g.phase == Phase::Fishing { fish_at } else { g.deadline };
+        let fish = if g.phase == Phase::Fishing { fish_at } else { g.clock.deadline() };
         let next = ideas.iter().enumerate().filter_map(|(i, x)| Some((x.as_ref()?.1, i))).min();
         let events = match next {
             Some((at, i)) if at < fish => {
                 now = at.max(now);
                 let (word, _) = ideas[i].take().unwrap();
-                g.call(i as u32, &word, now, dict).unwrap_or_default()
+                g.call(PlayerId(i as u32), &word, now, dict).unwrap_or_default()
             }
             _ => {
                 now = fish;
@@ -100,7 +103,8 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             }
         };
         changed = !events.is_empty();
-        if let Some(Event::Claim(c)) = events.first() {
+        if let Some(&Event::Claim(word)) = events.first() {
+            let c = ClaimView::new(word, &g.board);
             if c.took.iter().any(|t| t.owner == YOU) && c.player == BOT {
                 l.robbed += 1.0;
             }

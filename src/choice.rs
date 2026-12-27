@@ -1,14 +1,18 @@
 //! When a word can be made in several ways, its caller gets to choose one. The game stands still
 //! until they have.
 
+use crate::board::{Board, PlayerId};
+use crate::clock::PauseReason;
 use crate::crew::Side;
-use crate::dict::{counts, Dictionary};
-use crate::game::{Board, Event, Game, Plan, PlayerId};
-use crate::pause::PauseReason;
+use crate::dict::Dictionary;
+use crate::game::{Event, Game};
+use crate::letters::Counts;
+use crate::plan::Plan;
 use std::cmp::Reverse;
+use std::time::Duration;
 
 /// How long a player has to choose. After that they get the best plan.
-pub const CHOICE_MS: u64 = 10_000;
+pub const CHOICE_PAUSE: Duration = Duration::from_secs(10);
 
 /// A word that `player` has called, but not made yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,18 +27,18 @@ impl Game {
     /// `player` calls `word`. If they have a real choice of how to make it, stop the game to let
     /// them choose. Returns whether it did.
     pub(crate) fn ask(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> bool {
-        if self.paused_for(now) > 0 {
+        if self.clock.is_paused(now) {
             return false;
         }
         let Ok(word) = self.may_call(player, word, dict) else { return false };
         let planner = self.board.planner(player, dict, self.config.form_rule);
-        let mut plans = planner.plans(&word, &counts(&word));
+        let mut plans = planner.plans(&word, &Counts::of(&word));
         plans.sort_by_key(|plan| Reverse(planner.rank(plan)));
 
         let curses = self.config.party && !self.config.curses.is_empty();
         let asks = worth_asking(&plans, &self.board, player, curses);
         if asks {
-            self.pause(PauseReason::Choice(Choice { player, word, plans }), CHOICE_MS, now);
+            self.clock.pause(PauseReason::Choice(Choice { player, word, plans }), CHOICE_PAUSE, now);
         }
         asks
     }
@@ -62,7 +66,7 @@ pub fn worth_asking(plans: &[Plan], board: &Board, player: PlayerId, curses: boo
 /// Whether `plan` takes at least as much from every other side as `other` does, and no more from
 /// `player`'s.
 fn as_good(plan: &Plan, other: &Plan, board: &Board, player: PlayerId) -> bool {
-    board.words.iter().map(|w| board.side(w.owner)).all(|side| {
+    board.words_in_play().map(|(_, w)| board.side(w.owner)).all(|side| {
         let (this, that) = (letters_from(plan, board, side), letters_from(other, board, side));
         if side == board.side(player) { this <= that } else { this >= that }
     })
@@ -75,28 +79,25 @@ fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::board::{Place, Word, WordId};
     use crate::crew::Crew;
-    use crate::game::{BoardWord, Place};
+    use super::*;
 
-    const ME: PlayerId = 1;
-    const BESS: PlayerId = 2;
-    const GUS: PlayerId = 3;
+    const ME: PlayerId = PlayerId(1);
+    const BESS: PlayerId = PlayerId(2);
+    const GUS: PlayerId = PlayerId(3);
 
     fn board(words: &[(PlayerId, &str)]) -> Board {
-        let words = words.iter().enumerate();
-        let words = words.map(|(i, &(owner, text))| BoardWord {
-            id: i as u32,
-            owner,
-            text: text.into(),
-            tiles: vec![],
-            past: vec![],
-        });
-        Board { words: words.collect(), ..Board::default() }
+        let mut board = Board::default();
+        for &(owner, text) in words {
+            board.add_word(Word { owner, text: text.into(), tiles: vec![], took: vec![] });
+        }
+        board
     }
 
-    fn taking(steals: &[usize]) -> Plan {
-        Plan { steals: steals.to_vec(), from_pot: [0; 26], letters_from_opponents: 0, letters_from_own_side: 0 }
+    fn taking(steals: &[u32]) -> Plan {
+        let steals = steals.iter().copied().map(WordId).collect();
+        Plan { steals, from_pot: Counts::NONE, letters_from_opponents: 0, letters_from_own_side: 0 }
     }
 
     #[test]

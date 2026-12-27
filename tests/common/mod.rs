@@ -1,7 +1,7 @@
 //! Shared by the labs.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `f(0)`, `f(1)`, ... `f(n - 1)`, worked out on all cores and returned in that order. Games depend
 /// only on their seed, so the results are the same however many cores there are.
