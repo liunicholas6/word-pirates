@@ -211,7 +211,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           </div>
           {!slots.length && <p>No loose tiles</p>}
         </div>
-        {choice && <ChoicePrompt by={name(choice.player)} picking={picking} ends={received + choice.ms_left} />}
+        {choice && <ChoicePrompt by={name(choice.player)} picking={picking} words={game.words} ends={received + choice.ms_left} />}
         {wide ? (
           <div class="turnline">
             {turn}
@@ -440,6 +440,8 @@ function Deck({ player, words, turn, tools, map, bounties, picking, landing, mar
               key={w.id}
               aria-pressed={offered ? picked : undefined}
               onClick={offered ? (e) => (e.detail && e.currentTarget.blur(), picking?.toggle(w.id)) : undefined}
+              onPointerEnter={offered ? (e) => e.pointerType === "mouse" && picking?.point(w.id) : undefined}
+              onPointerLeave={offered ? () => picking?.point(null) : undefined}
               class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
             >
               {w.tiles.map((t) => {
