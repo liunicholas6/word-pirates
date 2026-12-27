@@ -430,6 +430,9 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .ghosts { display: inline-flex; gap: inherit; margin-left: 1px; color: #a3b5b6; }
 .ready .ghosts { color: var(--yellow); animation: pulse .5s ease-in-out 3; }
 .word .ghosts .tile { background: none; box-shadow: none; outline: 1.5px dashed; outline-offset: -1.5px; color: inherit; }
+/* Small enough not to pass for one more tile. */
+.ghosts .plus { display: inline-flex; align-items: center; gap: 1px; margin: 0 2px 0 1px; height: var(--tile); font: 800 calc(var(--tile) * .55)/1 var(--text); }
+.ghosts .icon { width: calc(var(--tile) * .5); height: calc(var(--tile) * .53); }
 /* A letter's place in the new word, once the bounty has given it away. */
 .tile .order { position: absolute; right: calc(var(--s) * .06); bottom: calc(var(--s) * .12); color: #17409c; font: 800 max(.5rem, var(--s) * .3)/.8 var(--text); }
 /* Clear of the outline. */
