@@ -5,7 +5,7 @@ use crate::curses::{Amount, Curse, Sleep};
 use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
 use crate::hindsight::Moment;
 use crate::lesson::Lesson;
-use crate::party::{known, Party};
+use crate::party::{known, subtract, Party};
 use crate::pause::{Pause, PauseReason};
 use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
@@ -179,6 +179,13 @@ impl Board {
             c[(t.letter as u8 - b'a') as usize] += 1;
         }
         c
+    }
+
+    /// The letters that `word` adds to `target`, or nothing if `target` is gone or doesn't fit in it.
+    pub fn letters_added(&self, word: &str, target: WordId) -> Option<Counts> {
+        let old = counts(&self.words.iter().find(|w| w.id == target)?.text);
+        let new = counts(word);
+        fits(&old, &new).then(|| subtract(&new, &old))
     }
 
     pub fn score(&self, player: PlayerId) -> usize {
@@ -379,6 +386,13 @@ pub struct Claim {
     /// The words this one took, with their owners at the time.
     pub took: Vec<PastWord>,
     pub from_pot: usize,
+}
+
+impl Claim {
+    /// The loose letters it used.
+    pub fn loose_letters(&self) -> Counts {
+        self.took.iter().fold(counts(&self.word), |left, w| subtract(&left, &counts(&w.word)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -694,9 +708,7 @@ impl Game {
         if !dict.contains(&word) {
             return Err(Reject::NotAWord);
         }
-        if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
-            return Err(Reject::Ballast { min });
-        }
+        self.long_enough(player, &word)?;
         Ok(word)
     }
 

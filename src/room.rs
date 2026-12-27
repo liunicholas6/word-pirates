@@ -1,6 +1,6 @@
 //! One task per room. It owns the game, so calls are judged strictly in the order they arrive.
 
-use crate::advice::{self, most_given, Bounty};
+use crate::advice::{self, Bounty, Map};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
 use crate::curses::Curse;
@@ -8,10 +8,10 @@ use crate::dict::{counts, letters, Counts, Dictionary};
 use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
-use crate::party::{how_known, subtract};
+use crate::party::{how_known, Sight};
 use crate::pause::PauseReason;
 use crate::protocol::*;
-use crate::tools::{HeldTool, Tool, WaitsFor};
+use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
 use axum::extract::ws::Utf8Bytes;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::borrow::Cow;
@@ -53,32 +53,38 @@ pub enum Cmd {
 /// What a player's tools have found for them.
 #[derive(Clone, Default)]
 pub struct Finds {
-    /// The word the Treasure Map leads to.
-    map: Option<String>,
-    /// How many letters after the first the map gives away. They count for any treasure it moves to.
-    more: usize,
+    map: Map,
     bounties: Vec<Bounty>,
 }
 
 impl Finds {
-    /// Somebody took a word, which left this `pot`. The map gives away one more letter. If it was a
-    /// `rival`, so do the bounties that could have been used until then.
-    fn reveal(&mut self, claim: &Claim, rival: bool, pot: &Counts) {
-        if self.map.is_some() {
-            self.more += 1;
-        }
-        if rival {
-            let used = claim.took.iter().fold(counts(&claim.word), |left, w| subtract(&left, &counts(&w.word)));
-            self.bounties.iter_mut().filter(|b| b.missed(&used, pot)).for_each(Bounty::reveal);
-        }
+    /// The bounty that `word` would collect. Any word made of the same letters will do.
+    fn bounty_for(&self, word: &str) -> Option<&Bounty> {
+        let letters = counts(&word.trim().to_ascii_lowercase());
+        self.bounties.iter().find(|b| counts(&b.answer) == letters)
     }
+}
 
-    /// Have `player` take a word with a bounty on it as soon as its letters are there. Any word made
-    /// of the same letters will do.
-    fn queue_bounty(&self, game: &mut Game, player: PlayerId, word: &str, dict: &Dictionary) -> bool {
-        let word = word.trim().to_ascii_lowercase();
-        let bounty = self.bounties.iter().find(|b| counts(&b.answer) == counts(&word));
-        bounty.is_some_and(|b| game.queue_steal(player, &word, b.word, dict).is_ok())
+/// What a player's tools are given to work out new finds.
+struct Survey {
+    player: PlayerId,
+    sight: Sight,
+    to_come: Counts,
+    /// What was found before stays up until the new finds are in.
+    was: Finds,
+    has_map: bool,
+    has_license: bool,
+}
+
+impl Survey {
+    fn look(self, dict: &Dictionary) -> Finds {
+        let Self { player, sight, to_come, was, has_map, has_license } = self;
+        let map = has_map.then(|| {
+            let treasure = advice::treasure(dict, &sight, player, was.map.treasure.as_deref());
+            was.map.moved_to(treasure)
+        });
+        let bounties = has_license.then(|| advice::bounties(dict, &sight, &to_come, &was.bounties));
+        Finds { map: map.unwrap_or_default(), bounties: bounties.unwrap_or_default() }
     }
 }
 
@@ -642,23 +648,26 @@ impl Room {
         }
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
         let events = match game.call(id, word, now, &self.dict) {
-            // Not yet, but with the next tile it will be, or once a bounty is ready. Bots don't plan ahead.
-            Err(why) if !bot && game.paused_for(now) == 0 => match game.queue(id, word, &self.dict) {
-                Ok(()) => {
-                    self.dirty = true;
-                    return Ok(());
-                }
-                Err(_) if self.finds.get(&id).is_some_and(|f| f.queue_bounty(game, id, word, &self.dict)) => {
-                    self.dirty = true;
-                    return Ok(());
-                }
-                // The letters are there, or will be, but that's not all it takes.
-                Err(not_even_then) if why == Reject::MissingLetters => return Err(not_even_then),
-                Err(_) => return Err(why),
-            },
+            // Bots don't plan ahead.
+            Err(why) if !bot && game.paused_for(now) == 0 => {
+                // The letters may be there, or on their way, but that's not all it takes.
+                let missing = why == Reject::MissingLetters;
+                return self.queue(id, word).map_err(|not_even_then| if missing { not_even_then } else { why });
+            }
             called => called?,
         };
         self.took(id, word, events);
+        Ok(())
+    }
+
+    /// Have `word` wait for the tile in a Spyglass, or for the letters of a bounty. If neither will do,
+    /// says why the next tile won't.
+    fn queue(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
+        let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
+        let bounty = self.finds.get(&id).and_then(|f| f.bounty_for(word));
+        game.queue(id, word, &self.dict)
+            .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))?;
+        self.dirty = true;
         Ok(())
     }
 
@@ -705,12 +714,12 @@ impl Room {
         let Some(game) = &mut self.game else { return };
         // Any word made of the marked letters will do. Bots don't look at the map, so all of theirs
         // count.
-        let map = self.finds.get(&id).and_then(|f| f.map.as_ref());
+        let map = self.finds.get(&id).and_then(|f| f.map.treasure.as_ref());
         if bot || map.is_some_and(|m| counts(m) == counts(&word.to_ascii_lowercase())) {
             game.found_treasure(id);
             // The next treasure starts over.
             if let Some(finds) = self.finds.get_mut(&id) {
-                (finds.map, finds.more) = (None, 0);
+                finds.map = Map::default();
             }
         }
         self.game_events(events);
@@ -730,14 +739,14 @@ impl Room {
             let Some(game) = &mut self.game else { return };
             match game.take(id, &word, now, &self.dict) {
                 Ok(events) => self.took(id, &word, events),
-                Err(why) => off.push((id, word, why)),
+                Err(why) => off.push(Dropped { player: id, word, why }),
             }
         }
         if let Some(game) = &mut self.game {
             off.extend(game.recheck_queue(taken_by, &self.dict));
         }
-        for (id, word, why) in off {
-            self.refuse(id, &word, why, true);
+        for Dropped { player, word, why } in off {
+            self.refuse(player, &word, why, true);
         }
     }
 
@@ -831,8 +840,11 @@ impl Room {
             self.players.iter_mut().filter(|p| winners.contains(&p.id)).for_each(|p| p.wins += 1);
         }
         if let (Some(claim), Some(game)) = (&claim, &self.game) {
-            for (&id, finds) in &mut self.finds {
-                finds.reveal(claim, claim.player != id, &game.sight(id).board.pot_counts());
+            self.finds.values_mut().for_each(|f| f.map.reveal());
+            let used = claim.loose_letters();
+            for (&id, finds) in self.finds.iter_mut().filter(|(&id, _)| id != claim.player) {
+                let board = game.sight(id).board;
+                finds.bounties.iter_mut().filter(|b| b.missed(&used, &board)).for_each(Bounty::reveal);
             }
         }
         self.check_queue(fished, claim.map(|c| c.player));
@@ -860,28 +872,30 @@ impl Room {
                 }
             }
         }
-        let mut watchers = vec![];
+        let mut surveys = vec![];
         self.finds.retain(|p, _| playing && !game.tools(*p).is_empty());
         for p in self.players.iter().filter(|p| playing && !p.left && p.bot.is_none()) {
-            let (map, license) = (game.has_tool(p.id, Tool::TreasureMap), game.has_tool(p.id, Tool::BountyLicense));
-            if map || license {
-                // What was found before stays up until the new finds are in.
-                let was = self.finds.get(&p.id).cloned().unwrap_or_default();
-                watchers.push((p.id, game.sight(p.id), game.to_come(p.id), was, map, license));
+            let has_map = game.has_tool(p.id, Tool::TreasureMap);
+            let has_license = game.has_tool(p.id, Tool::BountyLicense);
+            if has_map || has_license {
+                surveys.push(Survey {
+                    player: p.id,
+                    sight: game.sight(p.id),
+                    to_come: game.to_come(p.id),
+                    was: self.finds.get(&p.id).cloned().unwrap_or_default(),
+                    has_map,
+                    has_license,
+                });
             }
         }
-        if thinkers.is_empty() && watchers.is_empty() {
+        if thinkers.is_empty() && surveys.is_empty() {
             return;
         }
         let (dict, bait) = (self.dict.clone(), self.bait.clone());
         let (tx, version) = (self.tx.clone(), self.version);
         tokio::task::spawn_blocking(move || {
-            for (player, sight, to_come, was, map, license) in watchers {
-                let finds = Finds {
-                    map: map.then(|| advice::treasure(&dict, &sight, player, was.map.as_deref())).flatten(),
-                    more: if map { was.more } else { 0 },
-                    bounties: if license { advice::bounties(&dict, &sight, &to_come, &was.bounties) } else { vec![] },
-                };
+            for survey in surveys {
+                let (player, finds) = (survey.player, survey.look(&dict));
                 let _ = tx.blocking_send(Cmd::Finds { player, version, finds });
             }
             for (player, level, sight) in thinkers {
@@ -1179,7 +1193,7 @@ impl Room {
             let q = g.queued(player).filter(|q| waits(&q.waits_for))?;
             let letters = match q.waits_for {
                 WaitsFor::NextTile => g.next_tile().into_iter().collect(),
-                WaitsFor::LettersFor(target) => letters(&g.letters_added(&q.word, target)?).collect(),
+                WaitsFor::LettersFor(target) => letters(&g.board.letters_added(&q.word, target)?).collect(),
             };
             Some(QueuedView { word: q.word.clone(), letters })
         };
@@ -1198,15 +1212,16 @@ impl Room {
                 }
                 Tool::TreasureMap => Shows::TreasureMap {
                     left: t.treasures.unwrap_or(0),
-                    map: found.and_then(|f| self.map(g, player, f.map.as_ref()?, 1 + f.more)),
+                    map: found.and_then(|f| self.map(g, player, &f.map)),
                 },
             },
         };
         g.tools(player).iter().map(view).collect()
     }
 
-    /// Mark a word on the map, if it can still be made.
-    fn map(&self, g: &Game, player: PlayerId, word: &str, given: usize) -> Option<MapView> {
+    /// Mark the treasure on the map, if it can still be made.
+    fn map(&self, g: &Game, player: PlayerId, map: &Map) -> Option<MapView> {
+        let word = map.treasure.as_deref()?;
         let sight = g.sight(player);
         let plan = sight.board.plan(word, player, &self.dict, sight.forms).ok()?;
         let mut need = plan.from_pot;
@@ -1222,7 +1237,7 @@ impl Room {
         let mut unmarked: Vec<Tile> = loose.iter().chain(taken.iter().flat_map(|w| &w.tiles)).copied().collect();
         let mut mark = |letter: char| Some(unmarked.swap_remove(unmarked.iter().position(|t| t.letter == letter)?));
         let end = mark(word.chars().last()?)?;
-        let opening = word.chars().take(given.min(most_given(word))).map(mark).collect::<Option<_>>()?;
+        let opening = map.opening().chars().map(mark).collect::<Option<_>>()?;
         Some(MapView {
             length: word.len(),
             known: how_known(self.dict.get(word)?.frequency),
@@ -1248,14 +1263,16 @@ fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
 /// The bounties that still hold: about a word this player can see, and letters that may still turn up.
 fn bounties(g: &Game, player: PlayerId, found: &[Bounty]) -> Vec<BountyView> {
     let board = g.sight(player).board;
-    let (pot, to_come) = (board.pot_counts(), g.to_come(player));
-    let there = |b: &&Bounty| board.words.iter().any(|w| w.id == b.word);
-    found
-        .iter()
-        .filter(there)
-        .filter(|b| b.possible(&pot, &to_come))
-        .map(|b| BountyView { word: b.word, letters: letters(&b.letters).collect(), opening: b.opening().into(), ready: b.ready(&pot) })
-        .collect()
+    let to_come = g.to_come(player);
+    let view = |b: &Bounty| {
+        Some(BountyView {
+            word: b.word,
+            letters: letters(&b.letters(&board)?).collect(),
+            opening: b.opening().into(),
+            ready: b.ready(&board),
+        })
+    };
+    found.iter().filter(|b| b.possible(&board, &to_come)).filter_map(view).collect()
 }
 
 /// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
@@ -1778,7 +1795,7 @@ mod tests {
         t.game().give_tool(ann, Tool::BountyLicense, 5);
         t.room.claim(bob, "care").unwrap();
         let word = t.game().board.words[0].id;
-        let bounty = Bounty { word, letters: counts("s"), answer: "scare".into(), given: 0 };
+        let bounty = Bounty::new(word, "scare");
         t.room.finds.insert(ann, Finds { bounties: vec![bounty], ..Finds::default() });
         t
     }
@@ -1865,7 +1882,7 @@ mod tests {
         let mut t = Lookout::new("vv", "staredogpigsunfoxd");
         let (ann, bob) = (t.ann, t.bob);
         t.game().give_tool(ann, Tool::TreasureMap, 5);
-        let lead_to = |t: &mut Lookout, word: &str| t.room.finds.entry(ann).or_default().map = Some(word.into());
+        let lead_to = |t: &mut Lookout, word: &str| t.room.finds.entry(ann).or_default().map.treasure = Some(word.into());
         let shown = |t: &Lookout| {
             let tools = serde_json::to_value(t.room.state(Some(ann)).game.unwrap().tools).unwrap();
             let map = tools.as_array().unwrap().iter().find(|t| t["tool"] == "treasure_map").unwrap();
@@ -1902,14 +1919,14 @@ mod tests {
         g.party.as_mut().unwrap().curses.tiles.clear();
         g.give_tool(ann, Tool::TreasureMap, 36);
         g.put_in_pot("staredogsaint");
-        room.finds.insert(ann, Finds { map: Some("rates".into()), ..Finds::default() });
+        room.finds.insert(ann, Finds { map: Map::default().moved_to(Some("rates".into())), ..Finds::default() });
         room.claim(ann, "dog").unwrap();
         let left = |room: &Room| room.game.as_ref().unwrap().tools(ann).first().and_then(|t| t.treasures);
         assert_eq!(left(&room), Some(3), "not on the map");
         room.claim(ann, "stare").unwrap();
         assert_eq!(left(&room), Some(2));
         for left_after in [Some(1), None] {
-            room.finds.insert(ann, Finds { map: Some("saint".into()), ..Finds::default() });
+            room.finds.insert(ann, Finds { map: Map::default().moved_to(Some("saint".into())), ..Finds::default() });
             room.game.as_mut().unwrap().put_in_pot("saint");
             room.claim(ann, "stain").unwrap();
             assert_eq!(left(&room), left_after);

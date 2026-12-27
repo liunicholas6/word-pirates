@@ -396,7 +396,7 @@ fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
     let w = g.board.words.iter().find(|w| w.id == b.word).unwrap();
-    (w.text.clone(), word_pirates::dict::letters(&b.letters).collect())
+    (w.text.clone(), word_pirates::dict::letters(&b.letters(&g.board).unwrap()).collect())
 }
 
 #[test]
@@ -411,7 +411,7 @@ fn a_bounty_license_is_about_the_three_best_words() {
     assert_eq!(words, ["stain", "ring", "cat"], "longest first, whoever has them, A included");
     for p in &up {
         let (word, letters) = spelled(&g, p);
-        assert!(!p.ready(&g.board.pot_counts()) && letters.len() == 1, "{word} + {letters}");
+        assert!(!p.ready(&g.board) && letters.len() == 1, "{word} + {letters}");
         // The letter really is enough for a word people know.
         let mut g = party(&[A, B]);
         own(&mut g, if word == "stain" { A } else { B }, &word, None, 0);
@@ -434,7 +434,7 @@ fn a_bounty_stays_up_until_another_can_be_used() {
     assert_eq!(look_up(&g, &first), first);
     g.put_in_pot("b");
     let now = look_up(&g, &first);
-    assert!(now.len() == 2 && now.iter().all(|p| p.ready(&g.board.pot_counts())), "BRING and BEAT");
+    assert!(now.len() == 2 && now.iter().all(|p| p.ready(&g.board)), "BRING and BEAT");
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
         assert_eq!(to_come.iter().map(|n| *n as u16).sum::<u16>(), g.tiles_left());
         let up = look_up(&g, &[]);
         for p in &up {
-            assert!(p.possible(&g.board.pot_counts(), &to_come));
+            assert!(p.possible(&g.board, &to_come));
             seen += 1;
         }
         asked.push((up, g.board.pot.len()));
@@ -461,8 +461,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     }
     assert!(seen > 40);
     // Nobody took a loose tile, so by the end every bounty that was ever up could be used.
-    let pot = g.board.pot_counts();
-    assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&pot)));
+    assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&g.board)));
     g.board.pot.clear();
     assert!(look_up(&g, &[]).is_empty(), "nothing left to wait for");
 }
