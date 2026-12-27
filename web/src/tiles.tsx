@@ -37,15 +37,19 @@ export function moveTiles() {
   before.clear();
 }
 
-/** Where a tile is on the path to a treasure. The tiles in between are all alike. */
-export type Trail = "start" | "middle" | "end";
-export const trailAt = (map: TreasureMap, tile: number): Trail => (tile === map.start ? "start" : tile === map.end ? "end" : "middle");
+/** Where a tile is on the path to a treasure: at one of the ends, or in between, where a number is its place in the word if that's known. */
+export type Trail = "start" | "middle" | "end" | number;
+export const trailAt = (map: TreasureMap, tile: number): Trail => {
+  if (tile === map.end.id) return "end";
+  const place = map.opening.findIndex((t) => t.id === tile);
+  return place < 0 ? "middle" : place === 0 ? "start" : place + 1;
+};
 
 /** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. */
-export const TrailMark = ({ at }: { at: Trail }) => (
+export const TrailMark = ({ at }: { at: Trail }) => (<>
   <svg class="trail" viewBox="0 0 24 24" aria-hidden="true">
     {[3, 9, 15, 21]
-      .filter((x) => at === "middle" || (at === "start" ? x > 20 : x < 4))
+      .filter((x) => (at === "start" ? x > 20 : at === "end" ? x < 4 : true))
       .map((x) => <circle key={x} cx={x} cy={x % 12 === 3 ? 10.6 : 11.8} r="1.5" />)}
     {/* Both ends are 16 wide and high with their line widths, so they leave the same margins. */}
     {at === "start" && (
@@ -56,7 +60,8 @@ export const TrailMark = ({ at }: { at: Trail }) => (
     )}
     {at === "end" && <path d="m6.5 5.2 12 12M18.5 5.2l-12 12" />}
   </svg>
-);
+  {typeof at === "number" && <b class="place" aria-label={`, letter ${at}`}>{at}</b>}
+</>);
 
 export const TileFace = ({ tile, state, title, trail }: { tile: Tile; state?: string; title?: string; trail?: Trail }) => (
   <span class={`tile ${state ?? ""}`} data-tile={tile.id} title={title}>

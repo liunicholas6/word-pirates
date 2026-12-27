@@ -24,42 +24,55 @@ export interface Config {
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
 
+/** Words that others must take, or tiles that they must fish. */
+export interface Sleep {
+  words: number;
+  tiles: number;
+}
+
 export interface HeldCurse {
   curse: Curse;
   /** Tiles of this curse. More make it stronger. */
   stacks: number;
   /** The shortest word I may call (Ballast). */
   min_len: number | null;
-  /** How many tiles until I wake up, if I'm asleep (Rum). */
-  asleep: number | null;
+  /** What it takes to wake me up, if I'm asleep (Rum). */
+  asleep: Sleep | null;
 }
 
 export type HeldTool = {
   /** How many tiles until it's gone. */
   tiles: number;
 } & (
-  | { tool: "spyglass"; /** The next tile. */ next: string | null; /** The word I'll take with it. */ queued: string | null }
-  | { tool: "bounty_license"; bounties: Bounty[] }
+  | { tool: "spyglass"; /** The next tile. */ next: string | null; /** The word I'll take with it. */ queued: Queued | null }
+  | { tool: "bounty_license"; bounties: Bounty[]; /** The word I'll take as soon as its letters are there. */ queued: Queued | null }
   | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
 );
 
+/** A word I've called that can't be made yet. */
+export interface Queued {
+  word: string;
+  /** The letters it's waiting for. */
+  letters: string[];
+}
+
 export interface TreasureMap {
-  first: string;
-  last: string;
   length: number;
   /** How common the word is, 0 (rare) to 100 (everyday). */
   known: number;
   tiles: number[];
   words: number[];
-  /** The tiles for its first and last letter, loose or in one of those words. */
-  start: number;
-  end: number;
+  /** The tiles for its first letters, as many as have been given away, and for its last. They're loose or in one of those words. */
+  opening: Tile[];
+  end: Tile;
 }
 
 /** A word worth taking, and the letters that would do it. */
 export interface Bounty {
   word: number;
   letters: string[];
+  /** How the word they would make begins, as far as that has been given away. */
+  opening: string;
   /** All of the letters are in the middle right now. */
   ready: boolean;
 }
@@ -205,11 +218,11 @@ export interface Coach {
 }
 
 export type Reason =
-  | { why: "not_playing" | "not_a_word" | "missing_letters" }
+  | { why: "not_playing" | "not_a_word" | "missing_letters" | "license_expired" }
   | { why: "too_short"; min: number }
   | { why: "too_late"; by: number }
   | { why: "only_rearranged" | "blocked_form"; word: string }
-  | { why: "asleep"; tiles: number }
+  | ({ why: "asleep" } & Sleep)
   | { why: "ballast"; min: number }
   | { why: "paused" };
 
@@ -218,7 +231,7 @@ export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "bad_m
 export type ServerMsg =
   | { t: "welcome"; you: number; code: string; token: string }
   | ({ t: "state" } & State)
-  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting for the next tile. */ queued: boolean }
+  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting for its letters. */ queued: boolean }
   | { t: "steals"; word: number; steals: Steal[] }
   | { t: "error"; error: ErrorKind };
 

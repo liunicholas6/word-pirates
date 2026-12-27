@@ -214,6 +214,8 @@ struct Secrets {
     /// The letter on every tile, and how many had been drawn when I last took a word.
     letters: HashMap<u64, String>,
     took_at: u64,
+    worn_off: u64,
+    tiles: u64,
     last_word: u64,
     seen: HashMap<&'static str, usize>,
 }
@@ -265,7 +267,19 @@ impl Secrets {
         }
         let count = |curse: &str| want.iter().filter(|m| m.1 == curse).count();
         let rum = count("rum") as u64;
-        let asleep = if g["phase"] == "last_call" { 0 } else { (self.took_at + rum).saturating_sub(drawn) };
+        // Every rum tile wears off with a word someone else takes, or three tiles they fish.
+        for e in list(&state["events"]) {
+            match e["kind"].as_str().unwrap() {
+                "claim" if num(&e["player"]) == me => (self.worn_off, self.tiles) = (0, 0),
+                "claim" => (self.worn_off, self.tiles) = (self.worn_off + 1, 0),
+                "fish" if num(&e["player"]) != me => self.tiles += 1,
+                _ => {}
+            }
+            if self.tiles == 3 {
+                (self.worn_off, self.tiles) = (self.worn_off + 1, 0);
+            }
+        }
+        let asleep = if g["phase"] == "last_call" { 0 } else { rum.saturating_sub(self.worn_off) };
         let by_name = |key: &str, name: &str| -> HashMap<String, &Value> {
             let found: HashMap<_, _> = list(&g[key]).iter().map(|x| (x[name].as_str().unwrap().to_string(), x)).collect();
             assert_eq!(found.len(), list(&g[key]).len(), "one entry for each of the {key}");
@@ -283,7 +297,7 @@ impl Secrets {
             assert_eq!(c["stacks"], json!(stacks), "{curse}");
             let min = [None, Some(4), Some(5), Some(6)][stacks.min(3)].filter(|_| curse == "ballast");
             assert_eq!(c["min_len"], json!(min));
-            assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then_some(asleep)));
+            assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then(|| json!({ "words": asleep, "tiles": asleep * 3 - self.tiles }))));
         }
 
         // Tiles fished while I'm asleep have no letter, wherever they are mentioned.
@@ -321,10 +335,13 @@ impl Secrets {
             // The path starts and ends on two of the marked tiles.
             let taken = others.iter().chain(&mine).filter(|w| list(&m["words"]).contains(&w["id"])).flat_map(|w| list(&w["tiles"]));
             let used: HashSet<u64> = taken.map(|t| num(&t["id"])).chain(list(&m["tiles"]).iter().map(num)).collect();
-            let (start, end) = (num(&m["start"]), num(&m["end"]));
+            let opening = list(&m["opening"]);
+            let (start, end) = (num(&opening[0]["id"]), num(&m["end"]["id"]));
             assert_eq!(used.len() as u64, num(&m["length"]));
-            assert!(start != end && used.contains(&start) && used.contains(&end));
-            assert_eq!((&m["first"], &m["last"]), (&json!(self.letters[&start]), &json!(self.letters[&end])));
+            assert!(start != end && used.contains(&end));
+            let marked: HashSet<u64> = opening.iter().map(|t| num(&t["id"])).collect();
+            assert!(marked.len() == opening.len() && marked.is_subset(&used) && !marked.contains(&end));
+            assert!(opening.iter().chain([&m["end"]]).all(|t| t["letter"] == json!(self.letters[&num(&t["id"])])));
             self.note("map", 1);
         }
         self.note("face down", down.len());
@@ -468,6 +485,8 @@ async fn party_secrets_stay_with_their_holder() {
                 texts: texts.clone(),
                 letters: letters.clone(),
                 took_at: 0,
+                worn_off: 0,
+                tiles: 0,
                 last_word: 0,
                 seen: HashMap::new(),
             };

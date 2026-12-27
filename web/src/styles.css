@@ -416,6 +416,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tile:has(.trail) { isolation: isolate; }
 .trail { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; fill: #8a3a00; pointer-events: none; }
 .trail circle { opacity: .5; }
+/* A letter's place in the word, once the map has given it away. */
+.place { position: absolute; top: calc(var(--s) * .04); right: calc(var(--s) * .07); color: #8a3a00; font: 800 max(.55rem, var(--s) * .34)/1 var(--text); }
 .trail path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .42; }
 /* Both ends are light, so that the letter on top stands out. The group fades as one, or overlaps would show. */
 .trail .anchor { opacity: .7; }
@@ -424,6 +426,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 /* What the Bounty License says: letters pinned to the word they would take. */
 .need { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; padding: 0 3px 0 2px; border-radius: calc(var(--tile) * .16); border: 1.5px dashed var(--yellow); color: var(--yellow); font: 800 calc(var(--tile) * .6)/1 var(--text); height: var(--tile); text-transform: uppercase; }
+.need i { margin-left: 3px; font-style: normal; font-size: .8em; opacity: .9; }
 .ready .need { border-style: solid; background: var(--yellow); color: #17409c; animation: pulse .5s ease-in-out 3; }
 
 /* Everyone can see who has a tool. */

@@ -1,7 +1,7 @@
 //! The rules of the game. No clocks, sockets or global state: callers pass in the time
 //! (milliseconds), so every rule can be tested exactly.
 
-use crate::curses::{Amount, Curse};
+use crate::curses::{Amount, Curse, Sleep};
 use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
 use crate::hindsight::Moment;
 use crate::lesson::Lesson;
@@ -152,12 +152,14 @@ pub enum Reject {
     /// CARE -> CARES, or whatever else `Config::form_rule` blocks.
     BlockedForm { word: String },
     // Party mode:
-    /// Rum: still sleeping it off, until this many more tiles are fished.
-    Asleep { tiles: u16 },
+    /// Rum: still sleeping it off.
+    Asleep(Sleep),
     /// Too short to call.
     Ballast { min: u8 },
     /// The game is standing still.
     Paused,
+    /// The word was waiting for its letters, but the Bounty License it was called with is gone.
+    LicenseExpired,
 }
 
 /// How a word would be made: which words it takes and which loose letters it uses.
@@ -602,6 +604,7 @@ impl Game {
         self.drawn += 1;
         self.board.pot.push(tile);
         self.last_fish = Some((self.seats[self.turn].player, now));
+        self.fished_tile(self.seats[self.turn].player);
         let mut events = vec![Event::Fish { player: self.seats[self.turn].player, tile, timed_out }];
         self.pass_turn();
         if self.tiles_left() == 0 {
@@ -662,7 +665,7 @@ impl Game {
     pub(crate) fn make(&mut self, player: PlayerId, word: String, plan: Plan, now: u64) -> Vec<Event> {
         self.before = Some((self.board.clone(), player, now));
         let claim = self.apply(player, word, plan);
-        if self.queued(player) == Some(&claim.word) {
+        if self.queued(player).is_some_and(|q| q.word == claim.word) {
             self.unqueue(player);
         }
         self.claims.push(claim.clone());
@@ -685,8 +688,8 @@ impl Game {
         if word.chars().count() < self.config.min_len as usize {
             return Err(Reject::TooShort { min: self.config.min_len });
         }
-        if let tiles @ 1.. = self.asleep_for(player) {
-            return Err(Reject::Asleep { tiles });
+        if let Some(sleep) = self.asleep(player) {
+            return Err(Reject::Asleep(sleep));
         }
         if !dict.contains(&word) {
             return Err(Reject::NotAWord);

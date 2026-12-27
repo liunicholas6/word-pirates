@@ -100,7 +100,7 @@ told. The more tiles of one curse you hold, the worse it gets:
 | --- | --- | --- | --- | --- |
 | Ballast: the shortest word you can call, steals included | 4 letters | 5 | 6 | 6 |
 | Fog: how much of your opponents' words is hidden, oldest first. You can still steal them, and you still see each word while it's being taken | A quarter | Half | Three quarters | All |
-| Rum: after taking a word, how many tiles must be fished before you can call another. You don't see those until you wake up. Last call wakes everyone | 1 tile | 2 | 3 | 1 for each |
+| Rum: after taking a word, how much has to happen before you can call another. Either someone else takes a word, or the others fish three tiles between them. Your own tiles don't count. New tiles stay face down until you wake up. Last call wakes everyone | Once | Twice | 3 times | Once for each |
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 
@@ -118,8 +118,8 @@ after 30 seconds if somebody walked away.
 | Tool | What it shows |
 | --- | --- |
 | Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter. You can call a word that needs it right away: it waits, and is yours the moment the tile comes up. A new one takes its place |
-| Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be fished, and light up when they're all in the middle |
-| Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from an anchor on its first letter to an X on its last. It's used up after three of those |
+| Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be fished, and light up when they're all in the middle. You can call that word early: it waits, and is yours the moment the letters are there. Each time anybody takes a word, every bounty shows one more letter of how its new word begins, up to half of it |
+| Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from an anchor on its first letter to an X on its last. Each time anybody takes a word, the next letter is numbered. If they took part of the path, a new one starts. It's used up after three of those |
 
 Each tool turns up once a game, in any order. A bot with a tool plays like the next level up.
 
