@@ -1,7 +1,7 @@
 # Word Pirates
 
 A real-time word game for 2 to 8 players, based on Merriam-Webster's Pilfer. Fish tiles, call
-words, steal everyone else's. Runs on your laptop; everyone else joins from a browser.
+words, steal everyone else's. Runs on your laptop, or online; everyone else joins from a browser.
 
 ## Play
 
@@ -42,6 +42,22 @@ and nothing on your router changes. The link and QR code in the room switch to i
   stops the game.
 - **Only people with the room code can get into a room.** Anyone with the link can open a room of their
   own, so don't post it in public.
+
+### Online, without your laptop
+
+[Render](https://render.com) can run the game from this repository. `render.yaml` tells it how.
+
+1. Sign up at Render with your GitHub account, and let it see this repository.
+2. Choose New, then Blueprint, pick the repository, and deploy it. The first build takes a few minutes.
+3. Open the address that ends in `onrender.com`. To use a domain of your own, add it under the service's
+   settings, and Render shows what to enter where you bought it.
+
+- **On the free plan it falls asleep** after 15 quiet minutes, and takes about a minute to wake up. To keep it
+  awake, change `plan` in `render.yaml`.
+- **Every deploy ends the games being played**, because rooms live in the server's memory. A change on `main`
+  deploys by itself, unless it only touches things the server doesn't use.
+- **There's room for 200 rooms at once**, and 20 for any one internet address. Those numbers are at the top of
+  `src/room.rs`.
 
 ### Other options
 
@@ -201,6 +217,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/room.rs` | One task per room: players, turns, timers |
 | `src/protocol.rs` | Messages between browser and server |
 | `src/web.rs`, `src/main.rs` | Web server and start-up |
+| `render.yaml` | How Render runs the game online |
 | `web/src/` | The page, in TypeScript with Preact |
 | `tests/` | Rules, rooms, and full bot games |
 

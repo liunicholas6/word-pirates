@@ -3,11 +3,11 @@
 use axum::{Json, Router};
 use axum::extract::{Query, State};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::http::{header, StatusCode, Uri};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use crate::protocol::{ClientMsg, ErrorKind, ServerMsg};
-use crate::room::{send, Cmd, Harbor, RoomHandle, Seat};
+use crate::room::{send, Address, Cmd, Harbor, RoomHandle, Seat};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use std::sync::{Arc, RwLock};
@@ -77,11 +77,19 @@ async fn file(uri: Uri) -> Response {
 const PING_EVERY: Duration = Duration::from_secs(10);
 const SILENT_FOR: Duration = Duration::from_secs(30);
 
-async fn socket(ws: WebSocketUpgrade, State(app): State<Arc<App>>) -> Response {
-    ws.max_message_size(8 * 1024).on_upgrade(move |ws| connection(ws, app))
+async fn socket(ws: WebSocketUpgrade, headers: HeaderMap, State(app): State<Arc<App>>) -> Response {
+    let address = address(&headers);
+    ws.max_message_size(8 * 1024).on_upgrade(move |ws| connection(ws, app, address))
 }
 
-async fn connection(ws: WebSocket, app: Arc<App>) {
+/// The address a request came from, according to Cloudflare. It stands in front of both Render and the
+/// tunnel, so the connection itself only shows a proxy's address. On a home network nobody says.
+fn address(headers: &HeaderMap) -> Option<Address> {
+    let ip = headers.get("cf-connecting-ip")?.to_str().ok()?.parse().ok()?;
+    Some(Address(ip))
+}
+
+async fn connection(ws: WebSocket, app: Arc<App>, address: Option<Address>) {
     let (mut sink, mut stream) = ws.split();
     let (out, mut outbox) = mpsc::channel::<Utf8Bytes>(64);
 
@@ -118,7 +126,7 @@ async fn connection(ws: WebSocket, app: Arc<App>) {
             continue;
         };
         match (&seat, msg) {
-            (None, msg) => match enter(&app.harbor, msg, &out).await {
+            (None, msg) => match enter(&app.harbor, address, msg, &out).await {
                 Ok(s) => seat = Some(s),
                 Err(error) => {
                     // Guessing room codes gets slow.
@@ -141,10 +149,15 @@ async fn connection(ws: WebSocket, app: Arc<App>) {
     let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
 }
 
-async fn enter(harbor: &Arc<Harbor>, msg: ClientMsg, out: &mpsc::Sender<Utf8Bytes>) -> Result<(RoomHandle, Seat), ErrorKind> {
+async fn enter(
+    harbor: &Arc<Harbor>,
+    address: Option<Address>,
+    msg: ClientMsg,
+    out: &mpsc::Sender<Utf8Bytes>,
+) -> Result<(RoomHandle, Seat), ErrorKind> {
     let (room, name, token, lesson) = match msg {
-        ClientMsg::Create { name } => (harbor.open()?, name, None, None),
-        ClientMsg::Learn { name, lesson } => (harbor.open()?, name, None, Some(lesson)),
+        ClientMsg::Create { name } => (harbor.open(address)?, name, None, None),
+        ClientMsg::Learn { name, lesson } => (harbor.open(address)?, name, None, Some(lesson)),
         ClientMsg::Join { code, name, token } => (harbor.find(&code).ok_or(ErrorKind::NoSuchRoom)?, name, token, None),
         _ => return Err(ErrorKind::BadMessage),
     };

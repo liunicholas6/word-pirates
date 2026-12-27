@@ -90,7 +90,7 @@ impl Client {
 
 #[tokio::test(start_paused = true)]
 async fn lobby_settings_and_host_powers() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "  Ann  ").await;
     let mut bob = Client::join(&room, "ann").await;
     assert_eq!(bob.me()["name"], "ann 2", "names are unique");
@@ -117,7 +117,7 @@ async fn lobby_settings_and_host_powers() {
 
 #[tokio::test(start_paused = true)]
 async fn rooms_hold_eight() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut all = vec![];
     for i in 0..8 {
         all.push(Client::join(&room, &format!("P{i}")).await);
@@ -131,7 +131,7 @@ async fn rooms_hold_eight() {
 
 #[tokio::test(start_paused = true)]
 async fn rejoining_keeps_the_seat_and_absent_turns_are_quick() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
     ann.say(ClientMsg::Start).await;
@@ -152,7 +152,7 @@ async fn rejoining_keeps_the_seat_and_absent_turns_are_quick() {
 
 #[tokio::test(start_paused = true)]
 async fn the_game_waits_while_everyone_is_gone() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     ann.say(ClientMsg::Start).await;
     ann.until("start", |s| s["stage"] == "playing").await;
@@ -165,9 +165,24 @@ async fn the_game_waits_while_everyone_is_gone() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn one_address_cannot_take_every_room() {
+    let h = harbor();
+    let [greedy, other] = [1, 2].map(|n| Some(Address([203, 0, 113, n].into())));
+    while h.open(greedy).is_ok() {}
+    assert_eq!(h.open(greedy).err(), Some(ErrorKind::TooManyRoomsFromAddress));
+    assert!(h.open(other).is_ok());
+    // On a home network, where nobody's address is known, only the total counts.
+    for _ in 0..50 {
+        assert!(h.open(None).is_ok());
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(16 * 60)).await;
+    assert!(h.open(greedy).is_ok(), "closed rooms don't count");
+}
+
+#[tokio::test(start_paused = true)]
 async fn empty_rooms_close() {
     let h = harbor();
-    let room = h.open().unwrap();
+    let room = h.open(None).unwrap();
     let ann = Client::join(&room, "Ann").await;
     room.tx.send(Cmd::Gone { seat: ann.seat }).await.ok().unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(14 * 60)).await;
@@ -178,7 +193,7 @@ async fn empty_rooms_close() {
 
 #[tokio::test(start_paused = true)]
 async fn the_host_role_moves_on() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let ann = Client::join(&room, "Ann").await;
     let mut bob = Client::join(&room, "Bob").await;
     let bid = bob.id();
@@ -196,7 +211,7 @@ fn captains(s: &Value) -> Vec<u32> {
 
 #[tokio::test(start_paused = true)]
 async fn crews_are_made_in_the_lobby() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
     let (a, b) = (ann.id(), bob.id());
@@ -229,7 +244,7 @@ async fn crews_are_made_in_the_lobby() {
 
 #[tokio::test(start_paused = true)]
 async fn a_lackey_takes_over_when_the_captain_goes() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
     let cat = Client::join(&room, "Cat").await;
@@ -257,7 +272,7 @@ async fn a_lackey_takes_over_when_the_captain_goes() {
 
 #[tokio::test(start_paused = true)]
 async fn latecomers_pick_a_crew_once() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
     let (a, b) = (ann.id(), bob.id());
@@ -291,7 +306,7 @@ async fn latecomers_pick_a_crew_once() {
 
 #[tokio::test(start_paused = true)]
 async fn leaving_mid_game_keeps_words_in_play() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
     ann.say(ClientMsg::Start).await;
@@ -525,7 +540,7 @@ async fn party_secrets_stay_with_their_holder() {
     use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
     let common: Vec<_> = dict.entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let mut bob = Client::join(&room, "Bob").await;
     let config = Config { party: true, party_amount: Amount::Many, tiles: 90, fish_secs: 2, ..Config::default() };
@@ -634,7 +649,7 @@ async fn party_secrets_stay_with_their_holder() {
 /// Full games between bots of each level. Prints the results with `--nocapture`.
 #[tokio::test(start_paused = true)]
 async fn bots_play_whole_games_and_better_bots_win() {
-    let room = harbor().open().unwrap();
+    let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     for level in [Level::Easy, Level::Medium, Level::Hard] {
         ann.say(ClientMsg::AddBot { level }).await;
