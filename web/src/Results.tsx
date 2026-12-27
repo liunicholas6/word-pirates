@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { callCrew, crewColor, crewName, isKnown, membersOf, together } from "./crew";
+import { crewColor, crewName, membersOf, standsOut, together, winLine } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
@@ -60,12 +60,11 @@ export function Results({ you, state, steals, send, leave }: Table) {
   };
 
   const [winner] = winners;
-  const wins = (who: string) => (who === "You" ? "You win" : `${who} wins`);
   const title = !winners.length
     ? "Nobody called a word"
     : winners.length > 1
       ? "It's a tie"
-      : wins(callCrew(winner.crew, you, state.players));
+      : winLine(winner.crew, you, state.players);
 
   return (
     <main class="results">
@@ -95,7 +94,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
         <ol class="standings">
           {standings.map((s) => (
             <li key={s.crew}>
-              {isKnown(s.crew, state.players) && (
+              {standsOut(s.crew, state.players) && (
                 <div class={`row crewrow ${crewColor(s.crew, state.players)}`}>
                   <span class="name">{crewName(s.crew, state.players)}</span>
                   <span class="score">{s.score}</span>

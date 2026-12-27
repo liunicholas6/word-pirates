@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { crewColor, crewName, CrewNamer, crewsOf, crewUnder, isKnown, membersOf, RolePicker } from "./crew";
+import { crewColor, crewName, CrewNamer, crewsOf, crewUnder, standsOut, membersOf, RolePicker } from "./crew";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
 import { CURSES, TOOLS } from "./party";
@@ -99,10 +99,10 @@ export function Lobby({ you, code, state, send, leave }: Table) {
         <h2>Players</h2>
         <ul>
           {crews.map((crew) => (
-            <li key={crew} class={isKnown(crew, state.players) ? `known ${crewColor(crew, state.players)}` : ""}>
+            <li key={crew} class={standsOut(crew, state.players) ? `standout ${crewColor(crew, state.players)}` : ""}>
               {crew === crewUnder(you)
                 ? <CrewNamer crew={crew} players={state.players} rename={(name) => send({ t: "name_crew", name })} />
-                : isKnown(crew, state.players) && <h3 class="crewname">{crewName(crew, state.players)}</h3>}
+                : standsOut(crew, state.players) && <h3 class="crewname">{crewName(crew, state.players)}</h3>}
               <ul>{membersOf(crew, state.players).map(member)}</ul>
             </li>
           ))}

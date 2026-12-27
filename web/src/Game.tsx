@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ChoicePrompt, type Picking, usePicking } from "./choice";
 import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
-import { callCrew, CrewTag, crewsOf, isKnown, membersOf, together } from "./crew";
+import { callCrew, CrewTag, crewsOf, standsOut, membersOf, together } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
@@ -436,7 +436,7 @@ function Deck({ player, players, words, turn, tools, map, bounties, picking, lan
         <h2>{player.name}</h2>
         {tools.map((t) => <span key={t} class="carried" role="img" aria-label={`Has a ${TOOLS[t].name}`} title={`${TOOLS[t].name}: ${TOOLS[t].about}`}><ToolIcon tool={t} /></span>)}
         {(player.left || !player.online) && <span class="note">{player.left ? "left" : "reconnecting"}</span>}
-        {isKnown(player.crew, players) && <CrewTag crew={player.crew} players={players} />}
+        {standsOut(player.crew, players) && <CrewTag crew={player.crew} players={players} />}
         <span class="score" aria-label={`${player.score} letters`}>{player.score}</span>
       </header>
       <div class="words">

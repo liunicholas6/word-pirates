@@ -137,7 +137,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .roster { display: grid; gap: 1.25rem; align-content: start; }
 .roster ul { display: grid; }
 .roster > ul { gap: .8rem; }
-.roster .known { border-left: 6px solid var(--crew); border-radius: 6px; padding-left: .8rem; }
+.roster .standout { border-left: 6px solid var(--crew); border-radius: 6px; padding-left: .8rem; }
 .roster ul ul li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; padding: .55rem 0; border-bottom: 1px solid var(--shallow); }
 .roster .name { font-weight: 700; font-size: 1.15rem; color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roster .who { flex: 1 1 8.5rem; min-width: 0; display: grid; line-height: 1.25; }

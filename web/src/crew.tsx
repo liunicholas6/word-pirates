@@ -20,16 +20,20 @@ export const together = (players: Player[], a: number, b: number) =>
 const plainName = (crew: Crew, players: Player[]) => `${captainOf(crew, players)?.name ?? "Someone"}'s crew`;
 export const crewName = (crew: Crew, players: Player[]) => captainOf(crew, players)?.crew_name ?? plainName(crew, players);
 
-/** Whether there's more to say about a crew than who its captain is. */
-export const isKnown = (crew: Crew, players: Player[]) =>
+/** Whether to show it as a crew, with its name and color. A crew of one without a name looks like just its captain. */
+export const standsOut = (crew: Crew, players: Player[]) =>
   membersOf(crew, players).length > 1 || !!captainOf(crew, players)?.crew_name;
 
 /** What to call a crew at the start of a sentence, as `you` would hear it. */
 export function callCrew(crew: Crew, you: number, players: Player[]) {
   const mine = isIn(you, crew, players);
-  if (isKnown(crew, players)) return mine ? "Your crew" : crewName(crew, players);
+  if (standsOut(crew, players)) return mine ? "Your crew" : crewName(crew, players);
   return mine ? "You" : (captainOf(crew, players)?.name ?? "Someone");
 }
+
+/** The news that a crew has won. */
+export const winLine = (crew: Crew, you: number, players: Player[]) =>
+  `${callCrew(crew, you, players)} ${isIn(you, crew, players) && !standsOut(crew, players) ? "win" : "wins"}`;
 
 /** All crews, in the order of their first players. */
 export const crewsOf = (players: Player[]) => [...new Set(players.map((p) => p.crew))];
