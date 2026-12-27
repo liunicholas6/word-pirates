@@ -588,6 +588,34 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .need, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
+  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .need, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
   .fresh .face, .buttons .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }
+
+/* ------------------------------------------------------------ choosing what to steal */
+
+/* Everything that can't be clicked steps back. */
+.deciding .pot, .deciding .deck .word:not(.offered) { opacity: .35; }
+.offered { appearance: none; padding: 0; border: 0; background: none; border-radius: 4px; outline: 2px dashed var(--yellow); outline-offset: 2px; cursor: pointer; touch-action: manipulation; }
+.offered:hover, .offered:focus-visible { outline-style: solid; }
+.picked { outline: 3px solid var(--yellow); }
+.picked .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; color: var(--ink); }
+
+/* Over the loose tiles, clear of everyone's words. */
+.table { position: relative; }
+.choosing { position: absolute; z-index: 8; inset: 0; display: grid; place-items: center; }
+.choosing > * { display: grid; justify-items: center; gap: .7rem; padding: 1rem 1.4rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); text-align: center; }
+.choosing > p { display: block; font-size: 1.25rem; font-weight: 650; color: var(--bone); }
+.choosing h2 { font: 800 clamp(1.4rem, 5vw, 2.4rem)/1.05 var(--stencil); }
+.outlines { display: inline-flex; gap: 3px; --tile: min(2.6rem, 78vw / var(--letters) - 3px); }
+.outlines .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; animation: fill .2s ease-out; }
+.outlines .empty { background: none; box-shadow: inset 0 0 0 2px var(--foam); color: var(--foam); opacity: .45; animation: none; }
+@keyframes fill { from { transform: scale(.7); } }
+.small .outlines { --tile: min(1.9rem, 78vw / var(--letters) - 3px); }
+.small .choosing > * { gap: .4rem; padding: .5rem .8rem; border-width: 3px; }
+.keyboard .choosing > * { grid-template-columns: auto auto; align-items: center; gap: .15rem .7rem; padding: .3rem .6rem; }
+.keyboard .choosing > p { display: block; }
+.keyboard .choosing h2 { font-size: 1.1rem; }
+.keyboard .outlines { --tile: min(1.5rem, 44vw / var(--letters) - 3px); }
+.keyboard .choosing .button { padding: .2rem .7rem; }
+.keyboard .choosing section p { font-size: .85rem; }

@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ChoicePrompt, type Picking, usePicking } from "./choice";
 import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
 import { PlayerFlag } from "./flags";
@@ -47,15 +48,18 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const side = wide && (log || held > 0);
   const name = (id: number) => (id === you ? "You" : (state.players.find((p) => p.id === id)?.name ?? "Someone"));
 
-  const [heists, shown] = useHeists(state);
-  /** Words that are still on their way to their owner's hand. */
-  const landing = new Set(heists.map((h) => h.claim.word_id));
-
   const pause = game.pause;
   const pausedAt = useRef(0);
   useEffect(() => void (pausedAt.current = performance.now()), [!pause]);
   const clock: Clock = { ends: deadline, total: game.ms_total, stopped: step || pause ? game.ms_left : null };
   const done = () => send({ t: "ready" });
+  const choice = pause?.kind === "choice" ? pause : null;
+  const picking = usePicking(choice?.offer ?? null, (way) => send({ t: "choose", way }));
+  const [waiting, shown] = useHeists(state);
+  // They would cover the words to pick from, so they're shown after that.
+  const heists = picking ? [] : waiting;
+  /** Words that are still on their way to their owner's hand. */
+  const landing = new Set(heists.map((h) => h.claim.word_id));
   useEffect(() => {
     // Called a moment after the game stopped. Keep it for when play goes on.
     if (refusal?.reason.why === "paused") setDraft((d) => d || refusal.word);
@@ -86,7 +90,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     const inBox = e.target instanceof HTMLInputElement;
     if (inBox && (/^[a-z]$/i.test(e.key) || e.key === "Backspace")) return;
     const onButton = e.target instanceof HTMLButtonElement;
-    if (pause && (e.key === "Enter" || e.key === " ")) {
+    // Typing does nothing, but the words and the button can be reached with Tab.
+    if (choice) return onButton ? undefined : e.preventDefault();
+    if (pause?.kind === "award" && (e.key === "Enter" || e.key === " ")) {
       // Not at once: whoever was busy typing would miss it.
       if (performance.now() - pausedAt.current > 2500) done();
       return e.preventDefault();
@@ -141,6 +147,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
     map: mark,
     bounties,
+    picking,
     landing,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
@@ -158,7 +165,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   return (
     <main
-      class={`game ${wide ? "wide" : "narrow"} ${small ? "small" : ""} ${keyboard ? "keyboard" : ""} ${side ? "sided" : ""} ${coach ? "learning" : ""}`}
+      class={`game ${choice ? "deciding" : ""} ${wide ? "wide" : "narrow"} ${small ? "small" : ""} ${keyboard ? "keyboard" : ""} ${side ? "sided" : ""} ${coach ? "learning" : ""}`}
       style={{ "--others": Math.min(others.length ** 0.7, 2.5) }}
       onMouseDown={keepKeyboard}
       {...taps}
@@ -204,6 +211,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           </div>
           {!slots.length && <p>No loose tiles</p>}
         </div>
+        {choice && <ChoicePrompt by={name(choice.player)} picking={picking} words={game.words} ends={received + choice.ms_left} />}
         {wide ? (
           <div class="turnline">
             {turn}
@@ -233,7 +241,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <Deck el={mine} {...deck(me)} marks={marks} mine />
       {coach && card && <CoachCard coach={coach} you={you} rival={others[0]?.name ?? "The bot"} game={game} left={game.tiles_left} next={next} />}
-      {pause && !heists.length && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+      {pause?.kind === "award" && !heists.length && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
 
       {heists[0] && <HeistShow key={heists[0].claim.word_id} heist={heists[0]} you={you} players={state.players} hurry={heists.length > 1} done={shown} />}
 
@@ -394,7 +402,7 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, map, bounties, landing, marks, mine, el }: {
+function Deck({ player, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
@@ -402,6 +410,8 @@ function Deck({ player, words, turn, tools, map, bounties, landing, marks, mine,
   map?: TreasureMap | null;
   /** What the Bounty License says about these words. */
   bounties?: Map<number, Bounty>;
+  /** The steal I'm putting together. */
+  picking: Picking | null;
   /** Words that are still being shown on their way here. They keep their place. */
   landing: Set<number>;
   marks?: Map<number, Curse>;
@@ -421,14 +431,25 @@ function Deck({ player, words, turn, tools, map, bounties, landing, marks, mine,
         {words.map((w) => {
           const bounty = bounties?.get(w.id);
           const treasure = map?.words.includes(w.id);
+          // Words I could steal right now can be clicked.
+          const offered = picking?.offered.has(w.id);
+          const picked = picking?.picked.has(w.id);
+          const Word = offered ? "button" : "span";
           return (
-            <span key={w.id} class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
+            <Word
+              key={w.id}
+              aria-pressed={offered ? picked : undefined}
+              onClick={offered ? (e) => (e.detail && e.currentTarget.blur(), picking?.toggle(w.id)) : undefined}
+              onPointerEnter={offered ? (e) => e.pointerType === "mouse" && picking?.point(w.id) : undefined}
+              onPointerLeave={offered ? () => picking?.point(null) : undefined}
+              class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
+            >
               {w.tiles.map((t) => {
                 const curse = marks?.get(t.id);
                 return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
               })}
               {bounty && <span class="need" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.ready ? ", ready" : ""}`}>+{bounty.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
-            </span>
+            </Word>
           );
         })}
       </div>
@@ -519,7 +540,7 @@ function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | nu
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
     asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished up.`,
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
-    paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, everyone's reading."),
+    paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),
     blocked_form: () => {
       const old = (r as { word: string }).word.toUpperCase();
       return `${w} is ${rule === "s_hook" ? `just ${old} with an S` : `a form of ${old}`}, so it can't steal it.`;

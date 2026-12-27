@@ -121,7 +121,7 @@ impl Game {
     /// `player` calls a word that needs the tile in their Spyglass. If that will do, the word waits
     /// for the tile, in place of any other they had waiting.
     pub fn queue(&mut self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
-        let (_, word) = self.may_call(player, word, dict)?;
+        let word = self.may_call(player, word, dict)?;
         if !self.has_tool(player, Tool::Spyglass) {
             return Err(Reject::MissingLetters);
         }

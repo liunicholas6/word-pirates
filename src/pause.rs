@@ -1,9 +1,9 @@
 //! The game can stand still for a while. Until it goes on, nobody can fish or call, and whoever's
 //! turn it is loses no time.
 
+use crate::choice::Choice;
 use crate::game::{Game, PlayerId};
 use crate::tools::Tool;
-use serde::Serialize;
 
 /// Something the whole game is waiting for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,8 +13,7 @@ pub struct Pause {
     pub why: PauseReason,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PauseReason {
     /// Everyone is told that `player` got a tool.
     Award {
@@ -23,6 +22,8 @@ pub enum PauseReason {
         /// Who is done reading.
         ready: Vec<PlayerId>,
     },
+    /// Somebody is choosing how to make their word.
+    Choice(Choice),
 }
 
 impl Game {
