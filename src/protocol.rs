@@ -2,7 +2,7 @@
 //! `web/src/protocol.ts` mirrors this file.
 
 use crate::bot::{Level, Play};
-use crate::curses::Curse;
+use crate::curses::{Curse, Sleep};
 use crate::game::{Claim, Config, Event, Phase, PlayerId, Reject, Standing, Tile, WordId};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
@@ -177,8 +177,8 @@ pub struct CurseView {
     pub stacks: usize,
     /// The shortest word that can be called (Ballast).
     pub min_len: Option<u8>,
-    /// How many tiles from now they wake up, if they're asleep (Rum).
-    pub asleep: Option<u16>,
+    /// What it takes to wake them up, if they're asleep (Rum).
+    pub asleep: Option<Sleep>,
 }
 
 /// A tool a player has, and what it shows them.
@@ -197,10 +197,12 @@ pub enum Shows {
         /// The next tile.
         next: Option<char>,
         /// The word that will be taken with it.
-        queued: Option<String>,
+        queued: Option<QueuedView>,
     },
     BountyLicense {
         bounties: Vec<BountyView>,
+        /// The word that will be taken as soon as its letters are there.
+        queued: Option<QueuedView>,
     },
     TreasureMap {
         /// How many more treasures it's good for.
@@ -209,20 +211,27 @@ pub enum Shows {
     },
 }
 
+/// A word that has been called, but can't be made yet.
+#[derive(Debug, Serialize)]
+pub struct QueuedView {
+    pub word: String,
+    /// The letters it's waiting for.
+    pub letters: Vec<char>,
+}
+
 /// Where the Treasure Map says to look.
 #[derive(Debug, Serialize)]
 pub struct MapView {
-    pub first: char,
-    pub last: char,
     pub length: usize,
     /// How common the word is, from 0 (rare) to 100 (everyday).
     pub known: u8,
     /// Loose tiles it needs, and whole words it takes.
     pub tiles: Vec<u16>,
     pub words: Vec<WordId>,
-    /// The tiles for its first and last letter, loose or in one of those words.
-    pub start: u16,
-    pub end: u16,
+    /// The tiles for its first letters, as many as have been given away, and for its last. They are
+    /// loose or in one of those words.
+    pub opening: Vec<Tile>,
+    pub end: Tile,
 }
 
 /// A word worth taking, and the letters that would do it.
@@ -230,6 +239,8 @@ pub struct MapView {
 pub struct BountyView {
     pub word: WordId,
     pub letters: Vec<char>,
+    /// How the word that they would make begins, as far as that has been given away.
+    pub opening: String,
     /// All of the letters are in the middle right now.
     pub ready: bool,
 }

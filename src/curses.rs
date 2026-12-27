@@ -18,9 +18,9 @@ use std::collections::HashMap;
 const BALLAST_MIN: [u8; 3] = [4, 5, 6];
 /// Fog: how many quarters of the other players' words are hidden.
 const FOG_QUARTERS: [usize; 4] = [1, 2, 3, 4];
-/// Rum: how many tiles each stack adds to the ones that must be fished before a player wakes up
-/// after taking a word.
-const RUM_TILES: u16 = 1;
+/// Rum: each stack wears off when another player takes a word, or when others have fished this many
+/// tiles. A player who took a word sleeps until all of theirs have.
+const RUM_TILES: u16 = 3;
 
 fn level<T: Copy>(table: &[T], stacks: usize) -> Option<T> {
     table.get(stacks.min(table.len()).checked_sub(1)?).copied()
@@ -35,10 +35,6 @@ pub fn fog_hides(stacks: usize, words: usize) -> usize {
     (words * level(&FOG_QUARTERS, stacks).unwrap_or(0)).div_ceil(4)
 }
 
-pub fn rum_tiles(stacks: usize) -> u16 {
-    RUM_TILES * stacks as u16
-}
-
 // ---------------------------------------------------------------------------- the curses
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -48,7 +44,7 @@ pub enum Curse {
     Ballast,
     /// The oldest words of the other players are hidden.
     Fog,
-    /// No calls after taking a word until some more tiles are fished, and those stay face down.
+    /// No calls after taking a word until others have taken some words or fished some tiles. New tiles stay face down.
     Rum,
 }
 
@@ -80,8 +76,34 @@ impl Amount {
 pub struct Curses {
     /// The curse on each cursed tile, by tile id.
     pub tiles: HashMap<u16, Curse>,
-    /// How many tiles had been drawn when each player last took a word, for Rum.
-    took_at: HashMap<PlayerId, u16>,
+    /// When each player last took a word, for Rum.
+    naps: HashMap<PlayerId, Nap>,
+}
+
+/// What has happened since a player took a word.
+struct Nap {
+    /// How many tiles had been drawn when they took it.
+    since: u16,
+    /// How many stacks of Rum have worn off.
+    worn_off: u16,
+    /// Tiles that others have fished since the last one did.
+    tiles: u16,
+}
+
+impl Nap {
+    fn wear_off(&mut self) {
+        self.worn_off += 1;
+        self.tiles = 0;
+    }
+}
+
+/// What it takes for a player to wake from their Rum: either of these, or some of both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Sleep {
+    /// Words that others take.
+    pub words: u16,
+    /// Tiles that others fish.
+    pub tiles: u16,
 }
 
 impl Curses {
@@ -101,7 +123,7 @@ impl Curses {
                 tiles.insert(rng.gen_range(i * total / n..(i + 1) * total / n) as u16, deck.pop().unwrap());
             }
         }
-        Self { tiles, took_at: HashMap::new() }
+        Self { tiles, naps: HashMap::new() }
     }
 }
 
@@ -145,31 +167,41 @@ impl Game {
         others
     }
 
-    /// How many more tiles must be fished before `player` wakes from their Rum. Losing the Rum
-    /// wakes them at once, and so does the end of the bag, or they'd never get up.
-    pub fn asleep_for(&self, player: PlayerId) -> u16 {
-        let took_at = self.party.as_ref().and_then(|p| p.curses.took_at.get(&player));
-        match took_at {
-            Some(at) if self.phase == Phase::Fishing => {
-                (at + rum_tiles(self.stacks(player, Curse::Rum))).saturating_sub(self.drawn)
-            }
-            _ => 0,
-        }
+    /// Whether `player` is asleep from Rum, and what it takes to wake them. Losing the Rum wakes them
+    /// at once, and so does the end of the bag, or they'd never get up.
+    pub fn asleep(&self, player: PlayerId) -> Option<Sleep> {
+        let nap = self.party.as_ref()?.curses.naps.get(&player).filter(|_| self.phase == Phase::Fishing)?;
+        let words = (self.stacks(player, Curse::Rum) as u16).saturating_sub(nap.worn_off);
+        (words > 0).then(|| Sleep { words, tiles: words * RUM_TILES - nap.tiles })
     }
 
     /// Loose tiles that were fished while `player` was asleep. They can't see those until they wake.
     pub fn face_down(&self, player: PlayerId) -> Vec<u16> {
-        if self.asleep_for(player) == 0 {
+        if self.asleep(player).is_none() {
             return vec![];
         }
-        let from = self.party.as_ref().map_or(0, |p| p.curses.took_at[&player]);
+        let from = self.party.as_ref().map_or(0, |p| p.curses.naps[&player].since);
         self.board.pot.iter().map(|t| t.id).filter(|id| *id >= from).collect()
     }
 
-    /// `player` took a word. That's when Rum kicks in.
+    /// `player` took a word. That's when their Rum kicks in, and it helps the others wake up.
     pub(crate) fn took_word(&mut self, player: PlayerId) {
         if let Some(party) = &mut self.party {
-            party.curses.took_at.insert(player, self.drawn);
+            let naps = &mut party.curses.naps;
+            naps.iter_mut().filter(|(p, _)| **p != player).for_each(|(_, nap)| nap.wear_off());
+            naps.insert(player, Nap { since: self.drawn, worn_off: 0, tiles: 0 });
+        }
+    }
+
+    /// `player` fished a tile. That wakes the others, but not `player`, unless they're the only one left.
+    pub(crate) fn fished_tile(&mut self, player: PlayerId) {
+        let alone = self.present().all(|p| p == player);
+        let naps = self.party.iter_mut().flat_map(|p| &mut p.curses.naps);
+        for (_, nap) in naps.filter(|(p, _)| **p != player || alone) {
+            nap.tiles += 1;
+            if nap.tiles == RUM_TILES {
+                nap.wear_off();
+            }
         }
     }
 }

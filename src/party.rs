@@ -81,6 +81,10 @@ pub fn how_known(frequency: u8) -> u8 {
     ((frequency.clamp(30, 52) - 30) as u16 * 100 / 22) as u8
 }
 
+pub fn add(a: &Counts, b: &Counts) -> Counts {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
 pub fn subtract(a: &Counts, b: &Counts) -> Counts {
     std::array::from_fn(|i| a[i] - b[i])
 }

@@ -192,6 +192,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .score { margin-left: auto; font: 800 1.45rem/1 var(--text); color: var(--bone); font-variant-numeric: tabular-nums; }
 .words { display: flex; flex-wrap: wrap; gap: .4rem .6rem; }
 .word { display: inline-flex; gap: 1px; }
+.measuring .word { overflow: clip; }
 .word.landing { visibility: hidden; }
 .deck.mine { background: var(--shallow); overflow: auto; scrollbar-width: thin; }
 .wide .mine { max-height: 30dvh; }
@@ -416,15 +417,26 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tile:has(.trail) { isolation: isolate; }
 .trail { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; fill: #8a3a00; pointer-events: none; }
 .trail circle { opacity: .5; }
+/* A letter's place in the word, once the map has given it away. */
+.place { position: absolute; top: calc(var(--s) * .04); right: calc(var(--s) * .07); color: #8a3a00; font: 800 max(.55rem, var(--s) * .34)/1 var(--text); }
 .trail path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .42; }
 /* Both ends are light, so that the letter on top stands out. The group fades as one, or overlaps would show. */
 .trail .anchor { opacity: .7; }
 .trail .anchor path { stroke: #3d8bff; stroke-width: 2.8; opacity: 1; }
 .trail .anchor .fluke { fill: #3d8bff; stroke-width: 1; stroke-linejoin: round; }
 
-/* What the Bounty License says: letters pinned to the word they would take. */
-.need { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; padding: 0 3px 0 2px; border-radius: calc(var(--tile) * .16); border: 1.5px dashed var(--yellow); color: var(--yellow); font: 800 calc(var(--tile) * .6)/1 var(--text); height: var(--tile); text-transform: uppercase; }
-.ready .need { border-style: solid; background: var(--yellow); color: #17409c; animation: pulse .5s ease-in-out 3; }
+/* What the Bounty License says: the letters to add to a word, as tiles that aren't there yet. Gold once
+   they're all in the middle. */
+.ghosts { display: inline-flex; gap: inherit; margin-left: 1px; color: #a3b5b6; }
+.ready .ghosts { color: var(--yellow); animation: pulse .5s ease-in-out 3; }
+.word .ghosts .tile { background: none; box-shadow: none; outline: 1.5px dashed; outline-offset: -1.5px; color: inherit; }
+/* Small enough not to pass for one more tile. */
+.ghosts .plus { display: inline-flex; align-items: center; gap: 1px; margin: 0 2px 0 1px; height: var(--tile); font: 800 calc(var(--tile) * .55)/1 var(--text); }
+.ghosts .icon { width: calc(var(--tile) * .5); height: calc(var(--tile) * .5); }
+/* A letter's place in the new word, once the bounty has given it away. */
+.tile .order { position: absolute; right: calc(var(--s) * .06); bottom: calc(var(--s) * .12); color: #17409c; font: 800 max(.5rem, var(--s) * .3)/.8 var(--text); }
+/* Clear of the outline. */
+.ghosts .tile .order { right: calc(var(--s) * .13); bottom: calc(var(--s) * .13); color: inherit; }
 
 /* Everyone can see who has a tool. */
 .carried { flex: none; line-height: 0; animation: pulse .6s ease-in-out 4; }
@@ -588,7 +600,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .need, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
+  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .ghosts, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
   .fresh .face, .buttons .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }
 

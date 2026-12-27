@@ -1,9 +1,9 @@
 //! Pointing things out: the Treasure Map and the Bounty License.
 
 use crate::bot::{plays, Play};
-use crate::dict::{counts, fits, Counts, Dictionary};
-use crate::game::{PlayerId, WordId};
-use crate::party::{subtract, Sight};
+use crate::dict::{counts, fits, Counts, Dictionary, Entry};
+use crate::game::{Board, BoardWord, PlayerId, WordId};
+use crate::party::{add, subtract, Sight};
 use std::cmp::Reverse;
 
 /// Words at least this common are fair to expect of anyone (see `Entry::frequency`).
@@ -12,6 +12,43 @@ const KNOWN: u8 = 40;
 const WORTH_MOVING: usize = 3;
 /// How many bounties are up at once.
 const BOUNTIES: usize = 3;
+
+/// The first `given` letters of `word`, but never more than half of it, so that there's still something
+/// to work out.
+fn opening(word: &str, given: usize) -> &str {
+    &word[..given.min(word.len() / 2)]
+}
+
+/// What a Treasure Map leads to, and how much of it the map gives away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Map {
+    pub treasure: Option<String>,
+    /// How many letters it gives away, from the first on. They count for any treasure it moves to.
+    given: usize,
+}
+
+impl Default for Map {
+    fn default() -> Self {
+        Self { treasure: None, given: 1 }
+    }
+}
+
+impl Map {
+    /// The same map, now leading to this. It shows as many letters as before.
+    pub fn moved_to(self, treasure: Option<String>) -> Self {
+        Self { treasure, ..self }
+    }
+
+    /// Give away one more letter, if there's a treasure.
+    pub fn reveal(&mut self) {
+        self.given += self.treasure.is_some() as usize;
+    }
+
+    /// How the treasure begins, as far as that has been given away.
+    pub fn opening(&self) -> &str {
+        self.treasure.as_deref().map_or("", |t| opening(t, self.given))
+    }
+}
 
 /// The well-known word that would change the scores most, or the one the map shows `now` if that's
 /// still about as good.
@@ -26,26 +63,95 @@ pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<
     Some(same.unwrap_or(best).word.clone())
 }
 
-/// A word worth stealing, or extending if it's the player's own, and the loose letters that would do it.
+/// A word worth stealing, or extending if it's the player's own, and what it would become.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bounty {
     pub word: WordId,
-    pub letters: Counts,
+    pub answer: String,
+    /// How many letters of the answer have been given away, from the first on.
+    given: usize,
 }
 
 impl Bounty {
-    pub fn ready(&self, pot: &Counts) -> bool {
-        fits(&self.letters, pot)
+    pub fn new(word: WordId, answer: &str) -> Self {
+        Self { word, answer: answer.into(), given: 0 }
+    }
+
+    /// The loose letters that would do it, if the word is on this board.
+    pub fn letters(&self, board: &Board) -> Option<Counts> {
+        board.letters_added(&self.answer, self.word)
+    }
+
+    pub fn ready(&self, board: &Board) -> bool {
+        self.letters(board).is_some_and(|l| fits(&l, &board.pot_counts()))
     }
 
     /// The letters are there, or may still turn up.
-    pub fn possible(&self, pot: &Counts, to_come: &Counts) -> bool {
-        (0..26).all(|i| self.letters[i] <= pot[i] + to_come[i])
+    pub fn possible(&self, board: &Board, to_come: &Counts) -> bool {
+        self.letters(board).is_some_and(|l| fits(&l, &add(&board.pot_counts(), to_come)))
     }
 
-    fn size(&self) -> u8 {
-        self.letters.iter().sum()
+    /// The letters were all there, until somebody `used` some of them, which left this board.
+    pub fn missed(&self, used: &Counts, board: &Board) -> bool {
+        let pot = board.pot_counts();
+        self.letters(board).is_some_and(|l| fits(&l, &add(used, &pot)) && !fits(&l, &pot))
     }
+
+    /// Give away one more letter.
+    pub fn reveal(&mut self) {
+        self.given += 1;
+    }
+
+    /// How the answer begins, as far as that has been given away.
+    pub fn opening(&self) -> &str {
+        opening(&self.answer, self.given)
+    }
+}
+
+/// A well-known word that would take one on the board, and the loose letters it needs.
+struct Taker<'a> {
+    entry: &'a Entry,
+    letters: Counts,
+    needs: Needs,
+}
+
+/// How soon a word can be taken, and how easily. Later is better.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Needs {
+    ready: bool,
+    one_letter: bool,
+}
+
+/// Which of the words that could take the same one to go for. Later is better.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Appeal {
+    needs: Needs,
+    chance: u64,
+    frequency: u8,
+}
+
+/// Which words on the board to put a bounty on. Later is better.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Worth {
+    /// There's a word that takes it with 1 letter.
+    easy: bool,
+    length: usize,
+    word: WordId,
+}
+
+/// Every well-known word that can take `target` with 1 or 2 loose letters, now or later.
+fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &BoardWord) -> Vec<Taker<'a>> {
+    let (have, pot) = (counts(&target.text), sight.board.pot_counts());
+    let reach = add(&have, &add(&pot, to_come));
+    let len = (target.text.len() + 1).max(sight.min_len as usize)..=target.text.len() + 2;
+    dict.between(&have, &reach, len, KNOWN)
+        .filter(|e| !dict.is_blocked(&e.text, &target.text, sight.forms))
+        .map(|entry| {
+            let letters = subtract(&entry.counts, &have);
+            let needs = Needs { ready: fits(&letters, &pot), one_letter: entry.text.len() == target.text.len() + 1 };
+            Taker { entry, letters, needs }
+        })
+        .collect()
 }
 
 /// The longest words, whoever has them, that a well-known word can take with 1 loose letter, or
@@ -54,28 +160,26 @@ impl Bounty {
 /// that is already up stays for as long as it's true, unless another one could be used right away.
 pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty]) -> Vec<Bounty> {
     let pot = sight.board.pot_counts();
-    let mut found: Vec<_> = sight
+    let appeal = |t: &Taker| Appeal {
+        needs: t.needs,
+        chance: chance(&t.letters, &pot, to_come),
+        frequency: t.entry.frequency,
+    };
+    let mut found: Vec<(Worth, Bounty)> = sight
         .board
         .words
         .iter()
         .filter_map(|w| {
-            let have = counts(&w.text);
-            let reach: Counts = std::array::from_fn(|i| have[i] + pot[i] + to_come[i]);
-            let len = (w.text.len() + 1).max(sight.min_len as usize)..=w.text.len() + 2;
-            let options: Vec<(Bounty, u8)> = dict
-                .between(&have, &reach, len, KNOWN)
-                .map(|e| (e, Bounty { word: w.id, letters: subtract(&e.counts, &have) }))
-                .filter(|(e, _)| !dict.is_blocked(&e.text, &w.text, sight.forms))
-                .map(|(e, b)| (b, e.frequency))
-                .collect();
-            let easy = options.iter().any(|(b, _)| b.size() == 1);
-            let kind = |b: &Bounty| (b.ready(&pot), b.size() == 1);
-            let best = options.iter().max_by_key(|(b, known)| (kind(b), chance(&b.letters, &pot, to_come), *known))?;
-            let same = options.iter().find(|(b, _)| up.contains(b) && kind(b) == kind(&best.0));
-            Some(((easy, w.text.len(), w.id), same.unwrap_or(best).0.clone()))
+            let takers = takers(dict, sight, to_come, w);
+            let best = takers.iter().max_by_key(|t| appeal(t))?;
+            let as_good = |b: &&Bounty| takers.iter().any(|t| *t.entry.text == *b.answer && t.needs == best.needs);
+            let same = up.iter().filter(|b| b.word == w.id).find(as_good).cloned();
+            let easy = takers.iter().any(|t| t.needs.one_letter);
+            let worth = Worth { easy, length: w.text.len(), word: w.id };
+            Some((worth, same.unwrap_or_else(|| Bounty::new(w.id, &best.entry.text))))
         })
         .collect();
-    found.sort_by_key(|(rank, _)| Reverse(*rank));
+    found.sort_by_key(|(worth, _)| Reverse(*worth));
     found.into_iter().take(BOUNTIES).map(|(_, b)| b).collect()
 }
 

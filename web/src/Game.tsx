@@ -8,11 +8,11 @@ import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
-import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, useFresh, useLearned } from "./party";
-import type { Bounty, Curse, FormRule, LogEntry, Player, Tile, Tool, TreasureMap, Word } from "./protocol";
+import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, toWake, useFresh, useLearned } from "./party";
+import type { Bounty, Curse, FormRule, LogEntry, Player, Queued, Sleep, Tile, Tool, TreasureMap, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, setMuted } from "./sound";
-import { TileFace, trailAt, TrailMark } from "./tiles";
+import { Ghosts, placesIn, TileFace, trailAt, TrailMark } from "./tiles";
 import { NextTile } from "./water";
 
 export function Game({ you, code, state, deadline, received, refusal, send, leave }: Table) {
@@ -29,17 +29,17 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const [slots, shuffle] = useSlots(game.pot, sunk);
   const myTurn = game.current === you;
   const marks = new Map(game.marks);
-  const asleep = game.curses.find((c) => c.curse === "rum")?.asleep ?? 0;
+  const asleep = game.curses.find((c) => c.curse === "rum")?.asleep ?? null;
   const bounties = new Map(toolIn(game, "bounty_license")?.bounties.map((b) => [b.word, b]));
   const coach = state.coach;
   const step = coach?.step;
   /** Where the Treasure Map leads. */
   const mark = toolIn(game, "treasure_map")?.map;
   /** What my Spyglass shows. */
-  const spyglass = toolIn(game, "spyglass");
-  const spied = spyglass?.next ?? null;
-  /** The word I'll take when that comes up. */
-  const queued = spyglass?.queued ?? null;
+  const spied = toolIn(game, "spyglass")?.next ?? null;
+  /** The tool through which I've called a word that can't be made yet. */
+  const ahead = game.tools.find((t) => t.tool !== "treasure_map" && t.queued);
+  const queued = ahead && "queued" in ahead ? ahead.queued : null;
   const fresh = useFresh(game);
   const memory = useLearned();
   const taps = useTaps();
@@ -251,7 +251,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           {draft ? [...draft].map((c, i) => <span class="tile" key={i} aria-hidden="true">{c}</span>) : (
             !queued && <Prompt asleep={asleep} />
           )}
-          {queued && <Queued word={queued} letter={spied} cancel={unqueue} />}
+          {queued && <Waiting {...queued} tool={ahead!.tool} cancel={unqueue} />}
           {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
@@ -382,15 +382,21 @@ function useSlots(loose: Tile[], sunk: number | null): [(Tile | null)[], () => v
   return [next, shuffle];
 }
 
-/** The word that will be taken with the next tile. Makes way for a word being typed where there's no room for both. */
-function Queued({ word, letter, cancel }: { word: string; letter: string | null; cancel(): void }) {
-  // The letter it's waiting for. If there are more of those, any will do.
-  const last = word.lastIndexOf(letter ?? "");
+/** The word that will be taken once its letters are there. Makes way for a word being typed where there's no room for both. */
+function Waiting({ word, letters, tool, cancel }: Queued & { tool: Tool; cancel(): void }) {
+  // Where the letters it's waiting for go. If the word has more of those, any will do.
+  const awaited = new Set<number>();
+  for (const c of letters) {
+    let at = word.lastIndexOf(c);
+    while (awaited.has(at)) at = word.lastIndexOf(c, at - 1);
+    awaited.add(at);
+  }
+  const waitsFor = tool === "spyglass" ? "the next tile" : letters.join(" and ").toUpperCase();
   return (
     <div class="queued" style={{ "--letters": word.length }}>
-      <ToolIcon tool="spyglass" />
-      <span class="letters" role="status" aria-label={`${word.toUpperCase()} is waiting for the next tile`}>
-        {[...word].map((c, i) => <span class={`tile ${i === last ? "awaited" : ""}`} key={i} aria-hidden="true">{c}</span>)}
+      <ToolIcon tool={tool} />
+      <span class="letters" role="status" aria-label={`${word.toUpperCase()} is waiting for ${waitsFor}`}>
+        {[...word].map((c, i) => <span class={`tile ${awaited.has(i) ? "awaited" : ""}`} key={i} aria-hidden="true">{c}</span>)}
       </span>
       <button aria-label={`Don't take ${word.toUpperCase()}`} title="Don't take it" onClick={(e) => (e.stopPropagation(), e.currentTarget.blur(), cancel())}>×</button>
     </div>
@@ -398,8 +404,8 @@ function Queued({ word, letter, cancel }: { word: string; letter: string | null;
 }
 
 /** What the word box says while it's empty. */
-function Prompt({ asleep }: { asleep: number }) {
-  return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
+function Prompt({ asleep }: { asleep: Sleep | null }) {
+  return <span class="prompt">{asleep ? `Asleep until others ${toWake(asleep)}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
 function Deck({ player, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
@@ -430,6 +436,7 @@ function Deck({ player, words, turn, tools, map, bounties, picking, landing, mar
       <div class="words">
         {words.map((w) => {
           const bounty = bounties?.get(w.id);
+          const places = bounty && placesIn(w.tiles, bounty);
           const treasure = map?.words.includes(w.id);
           // Words I could steal right now can be clicked.
           const offered = picking?.offered.has(w.id);
@@ -444,11 +451,11 @@ function Deck({ player, words, turn, tools, map, bounties, picking, landing, mar
               onPointerLeave={offered ? () => picking?.point(null) : undefined}
               class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
             >
-              {w.tiles.map((t) => {
+              {w.tiles.map((t, i) => {
                 const curse = marks?.get(t.id);
-                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
+                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} place={places?.own[i]} />;
               })}
-              {bounty && <span class="need" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.ready ? ", ready" : ""}`}>+{bounty.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
+              {bounty && <Ghosts bounty={bounty} places={places!.added} />}
             </Word>
           );
         })}
@@ -538,7 +545,8 @@ function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | nu
     missing_letters: () => `The letters for ${w} aren't all in play.`,
     too_late: () => `${name((r as { by: number }).by)} got there first.`,
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
-    asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished up.`,
+    asleep: () => `You're asleep until the others ${toWake(r as Sleep)}.`,
+    license_expired: () => "Your Bounty License has run out.",
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),
     blocked_form: () => {

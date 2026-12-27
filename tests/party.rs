@@ -85,7 +85,6 @@ fn curses_start_weak_and_grow() {
     assert_eq!([0, 1, 2, 3, 9].map(ballast_min), [None, Some(4), Some(5), Some(6), Some(6)]);
     assert_eq!([0, 1, 2, 3, 9].map(|n| fog_hides(n, 8)), [0, 2, 4, 6, 8]);
     assert_eq!([0, 1, 5].map(|words| fog_hides(1, words)), [0, 1, 2], "rounded up");
-    assert_eq!([0, 1, 2, 4, 9].map(rum_tiles), [0, 1, 2, 4, 9]);
 }
 
 #[test]
@@ -138,20 +137,40 @@ fn ballast_goes_for_steals_and_extensions_too() {
     assert_eq!(g.ballast(A), Some(5), "they are still there");
 }
 
-#[test]
-fn rum_puts_you_to_sleep_for_longer_each_time() {
-    let mut g = party(&[A, B]);
-    g.put_in_pot("yurt");
-    for (word, tiles) in [("cat", 1), ("dog", 2), ("pig", 3), ("emu", 4), ("fox", 5)] {
-        own(&mut g, A, word, Some(Curse::Rum), 0);
-        assert_eq!(g.asleep_for(A), tiles, "the cursed word counts too");
-        g.drawn += tiles - 1;
-        assert_eq!(call(&mut g, A, "yurt", u64::MAX / 2), Err(Reject::Asleep { tiles: 1 }), "waiting doesn't help");
-        g.drawn += 1;
+/// Fish a tile, whoever's turn it is.
+fn fish_as(g: &mut Game, player: PlayerId, now: &mut u64) {
+    *now += 1000;
+    while g.current() != Some(player) {
+        let p = g.current().unwrap();
+        g.fish(p, *now).unwrap();
+        *now += 1000;
     }
-    assert!(call(&mut g, B, "yurt", 0).is_ok(), "B is sober");
+    g.fish(player, *now).unwrap();
+}
+
+#[test]
+fn rum_wears_off_as_others_play() {
+    let mut g = party(&[A, B]);
+    let sleep = |words, tiles| Some(Sleep { words, tiles });
+    let mut now = 0;
+    own(&mut g, A, "cat", Some(Curse::Rum), 0);
+    own(&mut g, A, "dog", Some(Curse::Rum), 0);
+    assert_eq!(g.asleep(A), sleep(2, 6), "the cursed word counts too");
+    g.put_in_pot("yurt");
+    assert_eq!(call(&mut g, A, "yurt", u64::MAX / 2), Err(Reject::Asleep(sleep(2, 6).unwrap())), "waiting doesn't help");
+    fish_as(&mut g, A, &mut now);
+    assert_eq!(g.asleep(A), sleep(2, 6), "nor does fishing");
+    fish_as(&mut g, B, &mut now);
+    assert_eq!(g.asleep(A), sleep(2, 5));
+    call(&mut g, B, "yurt", now).unwrap();
+    assert_eq!(g.asleep(A), sleep(1, 3), "B is sober, and noisy");
+    (0..2).for_each(|_| fish_as(&mut g, B, &mut now));
+    assert_eq!(g.asleep(A), sleep(1, 1));
+    fish_as(&mut g, B, &mut now);
+    assert_eq!(g.asleep(A), None);
     g.put_in_pot("zebra");
-    assert!(call(&mut g, A, "zebra", 0).is_ok());
+    assert!(call(&mut g, A, "zebra", now).is_ok());
+    assert_eq!(g.asleep(A), sleep(2, 6), "every word puts A back to sleep");
 }
 
 #[test]
@@ -170,11 +189,22 @@ fn tiles_fished_while_asleep_stay_face_down() {
     }
     g.board.pot.retain(|t| t.id < 1000);
     assert!(g.face_down(A).is_empty(), "what was there before can still be seen");
-    let new = fish(&mut g);
-    assert_eq!((g.face_down(A), g.face_down(B)), (vec![new], vec![]));
+    let new = [fish(&mut g), fish(&mut g)];
+    assert_eq!((g.face_down(A), g.face_down(B)), (new.to_vec(), vec![]), "A's own tile too");
     assert_eq!(g.sight(A).board.pot.iter().map(|t| t.id).collect::<Vec<_>>(), g.board.pot.iter().map(|t| t.id).filter(|id| old.contains(id)).collect::<Vec<_>>());
-    fish(&mut g);
-    assert!(g.face_down(A).is_empty() && g.asleep_for(A) == 0, "all are turned over on waking");
+    while g.asleep(A).is_some() {
+        fish(&mut g);
+    }
+    assert!(g.face_down(A).is_empty(), "all are turned over on waking");
+}
+
+#[test]
+fn whoever_plays_alone_wakes_themselves() {
+    let mut g = party(&[A, B]);
+    own(&mut g, A, "cat", Some(Curse::Rum), 0);
+    g.remove_player(B, 0);
+    (1..=3).for_each(|i| drop(g.fish(A, i * 1000).unwrap()));
+    assert_eq!(g.asleep(A), None);
 }
 
 #[test]
@@ -184,12 +214,12 @@ fn losing_the_rum_or_the_last_tile_wakes_you_up() {
     own(&mut g, A, "dog", Some(Curse::Rum), 0);
     g.put_in_pot("syurt");
     call(&mut g, B, "scare", 0).unwrap();
-    assert_eq!((g.asleep_for(A), g.asleep_for(B)), (1, 1));
+    assert_eq!((g.asleep(A), g.asleep(B).map(|s| s.words)), (None, Some(1)), "B took it, and woke A");
     g.drawn = g.config.tiles - 1;
     own(&mut g, A, "zebra", Some(Curse::Rum), 0);
-    assert_eq!(g.asleep_for(A), 2);
+    assert_eq!(g.asleep(A).map(|s| s.words), Some(2));
     g.fish(A, 1000).unwrap();
-    assert_eq!((g.phase, g.asleep_for(A)), (Phase::LastCall, 0));
+    assert_eq!((g.phase, g.asleep(A)), (Phase::LastCall, None));
     assert!(call(&mut g, A, "yurt", 1000).is_ok());
 }
 
@@ -366,7 +396,7 @@ fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
     let w = g.board.words.iter().find(|w| w.id == b.word).unwrap();
-    (w.text.clone(), word_pirates::dict::letters(&b.letters).collect())
+    (w.text.clone(), word_pirates::dict::letters(&b.letters(&g.board).unwrap()).collect())
 }
 
 #[test]
@@ -381,7 +411,7 @@ fn a_bounty_license_is_about_the_three_best_words() {
     assert_eq!(words, ["stain", "ring", "cat"], "longest first, whoever has them, A included");
     for p in &up {
         let (word, letters) = spelled(&g, p);
-        assert!(!p.ready(&g.board.pot_counts()) && letters.len() == 1, "{word} + {letters}");
+        assert!(!p.ready(&g.board) && letters.len() == 1, "{word} + {letters}");
         // The letter really is enough for a word people know.
         let mut g = party(&[A, B]);
         own(&mut g, if word == "stain" { A } else { B }, &word, None, 0);
@@ -404,7 +434,7 @@ fn a_bounty_stays_up_until_another_can_be_used() {
     assert_eq!(look_up(&g, &first), first);
     g.put_in_pot("b");
     let now = look_up(&g, &first);
-    assert!(now.len() == 2 && now.iter().all(|p| p.ready(&g.board.pot_counts())), "BRING and BEAT");
+    assert!(now.len() == 2 && now.iter().all(|p| p.ready(&g.board)), "BRING and BEAT");
 }
 
 #[test]
@@ -420,7 +450,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
         assert_eq!(to_come.iter().map(|n| *n as u16).sum::<u16>(), g.tiles_left());
         let up = look_up(&g, &[]);
         for p in &up {
-            assert!(p.possible(&g.board.pot_counts(), &to_come));
+            assert!(p.possible(&g.board, &to_come));
             seen += 1;
         }
         asked.push((up, g.board.pot.len()));
@@ -431,8 +461,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     }
     assert!(seen > 40);
     // Nobody took a loose tile, so by the end every bounty that was ever up could be used.
-    let pot = g.board.pot_counts();
-    assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&pot)));
+    assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&g.board)));
     g.board.pot.clear();
     assert!(look_up(&g, &[]).is_empty(), "nothing left to wait for");
 }
@@ -562,7 +591,7 @@ fn party_games_hold_together() {
             for i in 0..250 {
                 let p = *players.choose(&mut rng).unwrap();
                 // Now and then, something a bot would see: always legal once awake.
-                let seen_by_bot = (i == 0 && g.asleep_for(p) == 0)
+                let seen_by_bot = (i == 0 && g.asleep(p).is_none())
                     .then(|| bot::plays(dict(), &g.sight(p), p, 45, 6))
                     .and_then(|all| all.choose(&mut rng).map(|x| x.word.clone()));
                 let w = seen_by_bot.clone().unwrap_or_else(|| common.choose(&mut rng).unwrap().to_string());
@@ -585,7 +614,7 @@ fn party_games_hold_together() {
                 for bounty in bounties(dict(), &g.sight(p), &g.to_come(p), &[]) {
                     assert!(g.board.words.iter().any(|w| w.id == bounty.word));
                 }
-                if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep_for(p) == 0) {
+                if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());
@@ -611,7 +640,7 @@ fn party_games_hold_together() {
         }
     }
     assert_eq!(seen.len(), 5, "every kind of event happened");
-    for why in [Reject::Asleep { tiles: 0 }, Reject::Ballast { min: 0 }] {
+    for why in [Reject::Asleep(Sleep { words: 0, tiles: 0 }), Reject::Ballast { min: 0 }] {
         assert!(refused.contains(&std::mem::discriminant(&why)), "{why:?} never happened");
     }
     assert!(bot_calls > 50, "{bot_calls} bot calls");

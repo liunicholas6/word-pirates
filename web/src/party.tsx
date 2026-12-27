@@ -5,7 +5,7 @@ import { useSeconds } from "./clock";
 import { CurseIcon, ToolIcon } from "./icons";
 import { useFit } from "./layout";
 import { local } from "./net";
-import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
+import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Sleep, Tool } from "./protocol";
 import { play } from "./sound";
 
 interface CurseText {
@@ -27,6 +27,9 @@ interface ToolText<T extends Tool> {
   theirs: string;
 }
 
+/** What the others have to do before I wake up. */
+export const toWake = ({ words, tiles }: Sleep) => `take ${words === 1 ? "a word" : `${words} words`} or fish ${tiles === 1 ? "a tile" : `${tiles} tiles`}`;
+
 const FOG = [["¼", "a quarter"], ["½", "half"], ["¾", "three quarters"], ["All", "all"]];
 const fog = (c: HeldCurse) => FOG[Math.min(c.stacks, 4) - 1];
 
@@ -43,8 +46,8 @@ export const CURSES: Record<Curse, CurseText> = {
   },
   rum: {
     name: "Rum",
-    about: "After taking a word, fall asleep until a number of tiles are fished up. You can't call words or see those tiles until you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${c.stacks === 1 ? "a tile is" : `${c.stacks} tiles are`} fished up. While you are asleep, you may not call any words, and new tiles stay face down.`,
+    about: "After taking a word, fall asleep until someone else takes a word, or the others have fished three tiles. You can't call words or see those tiles until you wake up.",
+    now: (c) => `After taking a word, fall asleep. To wake you up, the others have to ${toWake(c.asleep ?? { words: c.stacks, tiles: 3 * c.stacks })}. Your own tiles don't help. While you are asleep, you may not call any words, and new tiles stay face down.`,
   },
 };
 
@@ -58,22 +61,22 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
   },
   bounty_license: {
     name: "Bounty License",
-    about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included.",
+    about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included, and call the steal before they're even there.",
     now: (t) =>
       t.bounties.length
-        ? "Know what to hunt for! Add these letters to the word they're pinned to and you can take it with a word you know. They light up when they're all in the middle. If the word is yours, make it longer before somebody steals it."
+        ? "Know what to hunt for! Add the outlined letters to the word they're next to and you can take it with a word you know. They turn gold once they're all in the middle. You can call that word right away: if letters are missing, you'll take it the moment they come up. If the letters were all there and a rival uses them up, one more tile gets a number, which is its place in the new word, up to half of them. If the word is yours, make it longer before somebody steals it."
         : "Know what to hunt for! There's no bounty on any word right now.",
-    mine: "Know what to hunt for! Up to three words show the letters you need to steal them, or to make them longer if they're yours. They light up when those are all in the middle.",
-    theirs: "They can see which letters to wait for to steal the best words, or to protect their own.",
+    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. If a rival uses those up first, numbers show how it begins.",
+    theirs: "They can see which letters would steal the best words, and call the steal before those come up.",
   },
   treasure_map: {
     name: "Treasure Map",
     about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
     now: (t) =>
       t.map
-        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with the ${t.map.first.toUpperCase()} at the anchor and ends with the ${t.map.last.toUpperCase()} at the X. Use all of them. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
+        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X. Each time anybody takes a word, you see one more letter, up to half of the word. If the map finds something better, it shows as many letters of that. Use all of the tiles. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
         : "X marks the spot! But there's no treasure on the table right now.",
-    mine: "X marks the spot! The yellow tiles and words hide something valuable. Its first letter has an anchor and its last an X. Use all of them to dig it up. The map is good for three treasures.",
+    mine: "X marks the spot! Use all the yellow tiles and words to dig up a treasure. An anchor marks the first letter, an X the last. Every word anybody takes shows you one more letter. Good for three treasures.",
     theirs: "They can see which tiles hide a valuable word, three times.",
   },
 };
@@ -188,7 +191,7 @@ const curseItem = (c: HeldCurse): Item => ({
   kind: "curse",
   name: CURSES[c.curse].name,
   icon: <CurseIcon curse={c.curse} />,
-  corner: { ballast: c.min_len, fog: fog(c)[0], rum: c.asleep }[c.curse],
+  corner: { ballast: c.min_len, fog: fog(c)[0], rum: c.asleep?.words }[c.curse],
   now: CURSES[c.curse].now(c),
   about: (
     <>

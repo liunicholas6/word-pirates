@@ -83,7 +83,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
                 let id = i as u32;
                 if ideas[i].as_ref().map_or(true, |x| now < x.2) {
                     let level = levels[i].with_help(g.tools(id));
-                    ideas[i] = (g.asleep_for(id) == 0)
+                    ideas[i] = (g.asleep(id).is_none())
                         .then(|| bot::look(dict, bait, &g.sight(id), id, level, &mut rng))
                         .flatten()
                         .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
