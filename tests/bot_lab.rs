@@ -6,11 +6,13 @@ mod common;
 use common::on_all_cores;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
+use word_pirates::board::*;
 use word_pirates::bot::{self, Bait, Level};
+use word_pirates::config::*;
 use word_pirates::crew::Crew;
 use word_pirates::dict::Dictionary;
-use word_pirates::letters::Counts;
 use word_pirates::game::*;
+use word_pirates::letters::Counts;
 
 struct Tally {
     wins: Vec<u32>,
@@ -207,8 +209,8 @@ fn lab() {
 #[ignore]
 fn party_lab() {
     const GAMES: u64 = 60;
-    use word_pirates::curses::Amount;
     use Level::*;
+    use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
     let lineups = [vec![Medium, Hard], vec![Medium, Medium, Hard], vec![Easy, Medium]];
     let mut setups = vec![("normal", Config::default())];

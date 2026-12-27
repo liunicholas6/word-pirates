@@ -1,8 +1,8 @@
 //! Pointing things out: the Treasure Map and the Bounty License.
 
+use crate::board::{Board, BoardWord, PlayerId, WordId};
 use crate::bot::{plays, Play};
 use crate::dict::{Dictionary, Entry};
-use crate::game::{Board, BoardWord, PlayerId, WordId};
 use crate::letters::{Counts, Letter};
 use crate::party::Sight;
 use std::cmp::Reverse;

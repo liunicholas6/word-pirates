@@ -3,13 +3,15 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 use word_pirates::advice::{bounties, treasure, Bounty};
+use word_pirates::board::*;
 use word_pirates::bot;
+use word_pirates::config::*;
 use word_pirates::crew::Side;
 use word_pirates::curses::*;
 use word_pirates::dict::{Dictionary, FormRule};
-use word_pirates::letters::Counts;
 use word_pirates::game::*;
 use word_pirates::hindsight::steals;
+use word_pirates::letters::Counts;
 use word_pirates::party::*;
 use word_pirates::tools::*;
 

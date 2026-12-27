@@ -4,11 +4,12 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{mpsc, oneshot};
+use word_pirates::board::PlayerId;
 use word_pirates::bot::Level;
+use word_pirates::config::Config;
 use word_pirates::crew::Crew;
 use word_pirates::dict::Dictionary;
 use word_pirates::letters::Counts;
-use word_pirates::game::{Config, PlayerId};
 use word_pirates::protocol::{ClientMsg, ErrorKind};
 use word_pirates::room::*;
 

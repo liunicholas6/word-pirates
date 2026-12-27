@@ -1,10 +1,12 @@
 //! Messages between browser and server, as JSON over a WebSocket.
 //! `web/src/protocol.ts` mirrors this file.
 
+use crate::board::{PlayerId, Tile, WordId};
 use crate::bot::{Level, Play};
+use crate::config::Config;
 use crate::crew::{Crew, Side};
 use crate::curses::{Curse, Sleep};
-use crate::game::{Claim, Config, Phase, PlayerId, Reject, Standing, Tile, WordId};
+use crate::game::{Claim, Phase, Reject, Standing};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
 use crate::letters::Letter;

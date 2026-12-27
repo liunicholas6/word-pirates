@@ -1,7 +1,8 @@
 //! After the game: how could that word have been stolen?
 
+use crate::board::WordId;
 use crate::dict::Dictionary;
-use crate::game::{Game, WordId};
+use crate::game::Game;
 use crate::letters::Counts;
 use serde::Serialize;
 

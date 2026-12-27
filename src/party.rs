@@ -2,10 +2,12 @@
 //! (`tools.rs`). The two have nothing to do with each other, except that both change what a player
 //! gets to see.
 
+use crate::board::{Board, PlayerId};
+use crate::config::Config;
 use crate::crew::Side;
 use crate::curses::Curses;
 use crate::dict::FormRule;
-use crate::game::{Board, Config, Game, PlayerId};
+use crate::game::Game;
 use crate::letters::Counts;
 use crate::tools::Tools;
 use rand::rngs::StdRng;

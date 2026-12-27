@@ -1,6 +1,8 @@
 pub mod advice;
+pub mod board;
 pub mod bot;
 pub mod choice;
+pub mod config;
 pub mod crew;
 pub mod curses;
 pub mod dict;
@@ -10,6 +12,7 @@ pub mod lesson;
 pub mod letters;
 pub mod party;
 pub mod pause;
+pub mod plan;
 pub mod protocol;
 pub mod room;
 pub mod tools;

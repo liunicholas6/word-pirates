@@ -15,13 +15,14 @@
 //! time has no memory (it is exponential), so looking again neither helps nor hurts, and bots of
 //! the same level have equal chances however often the board changes.
 
+use crate::board::{Board, PlayerId};
+use crate::config::Config;
 use crate::dict::{Dictionary, FormRule};
-use crate::game::{Board, Config, PlayerId};
 use crate::letters::{Counts, Letter};
 use crate::party::Sight;
 use crate::tools::HeldTool;
-use rand::distributions::{Distribution, WeightedIndex};
 use rand::Rng;
+use rand::distributions::{Distribution, WeightedIndex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -281,8 +282,8 @@ pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
 
 #[cfg(test)]
 mod tests {
-    use super::{similarity, Bait, WELL_KNOWN};
     use crate::dict::{Dictionary, FormRule};
+    use super::{similarity, Bait, WELL_KNOWN};
 
     #[test]
     fn ways_to_steal_agrees_with_a_full_search() {

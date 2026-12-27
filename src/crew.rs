@@ -4,7 +4,7 @@
 //! tools. Crewmates keep their own words, though, and with them the curses, so one of them can take a
 //! curse off another by building on the word that has it.
 
-use crate::game::PlayerId;
+use crate::board::PlayerId;
 use serde::{Deserialize, Serialize};
 
 /// The crews that players can sign up for.

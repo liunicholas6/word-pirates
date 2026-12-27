@@ -1,11 +1,13 @@
 //! When a word can be made in several ways, its caller gets to choose one. The game stands still
 //! until they have.
 
+use crate::board::{Board, PlayerId};
 use crate::crew::Side;
 use crate::dict::Dictionary;
-use crate::game::{Board, Event, Game, Plan, PlayerId};
+use crate::game::{Event, Game};
 use crate::letters::Counts;
 use crate::pause::PauseReason;
+use crate::plan::Plan;
 use std::cmp::Reverse;
 
 /// How long a player has to choose. After that they get the best plan.
@@ -76,9 +78,9 @@ fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::board::{BoardWord, Place};
     use crate::crew::Crew;
-    use crate::game::{BoardWord, Place};
+    use super::*;
 
     const ME: PlayerId = 1;
     const BESS: PlayerId = 2;

@@ -8,8 +8,9 @@ mod common;
 use common::on_all_cores;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use word_pirates::bot::{self, Bait, Level};
+use word_pirates::config::Config;
 use word_pirates::dict::Dictionary;
-use word_pirates::game::{Config, Event, Game, Phase};
+use word_pirates::game::{Event, Game, Phase};
 use word_pirates::lesson::{Lesson, Step};
 
 const YOU: u32 = 0;

@@ -1,12 +1,15 @@
 //! One task per room. It owns the game, so calls are judged strictly in the order they arrive.
 
+use axum::extract::ws::Utf8Bytes;
 use crate::advice::{self, Bounty, Map};
+use crate::board::{BoardWord, Place, PlayerId, Tile, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
+use crate::config::Config;
 use crate::crew::{Crew, Side};
 use crate::curses::Curse;
 use crate::dict::Dictionary;
-use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, Place, PlayerId, Reject, Tile, WordId};
+use crate::game::{Claim, Event, Game, Phase, Reject};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::letters::{Counts, Letter};
@@ -14,7 +17,6 @@ use crate::party::{how_known, Sight};
 use crate::pause::PauseReason;
 use crate::protocol::*;
 use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
-use axum::extract::ws::Utf8Bytes;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -1343,8 +1345,8 @@ fn offered_word(word: &BoardWord) -> OfferedWord {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::tools::Tools;
+    use super::*;
 
     fn test_room(tx: mpsc::Sender<Cmd>) -> Room {
         let dict = Arc::new(Dictionary::embedded());

@@ -2,6 +2,8 @@
 
 use std::sync::OnceLock;
 use word_pirates::advice::treasure;
+use word_pirates::board::*;
+use word_pirates::config::*;
 use word_pirates::crew::{Crew, Side};
 use word_pirates::curses::Curse;
 use word_pirates::dict::Dictionary;

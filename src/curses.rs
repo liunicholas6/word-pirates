@@ -4,7 +4,9 @@
 //! know. The more tiles of one curse a player holds, the stronger it gets. The curse moves with the
 //! tile when the word is taken, and that's the only way to be rid of it. A crewmate can take it too.
 
-use crate::game::{BoardWord, Config, Game, Phase, PlayerId, Tile, WordId};
+use crate::board::{BoardWord, PlayerId, Tile, WordId};
+use crate::config::Config;
+use crate::game::{Game, Phase};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

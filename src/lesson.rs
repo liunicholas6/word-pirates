@@ -6,8 +6,8 @@
 //!
 //! What a step says is up to the browser: `web/src/lesson.tsx` has the words.
 
+use crate::config::Config;
 use crate::curses::Curse;
-use crate::game::Config;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};

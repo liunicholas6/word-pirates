@@ -4,9 +4,11 @@
 //! whichever side is last, and everybody is told. In a crew, everyone can use it. It lends a skill that
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
+use crate::board::{PlayerId, Tile, WordId};
+use crate::config::Config;
 use crate::crew::Side;
 use crate::dict::Dictionary;
-use crate::game::{Config, Game, Phase, PlayerId, Reject, Tile, WordId};
+use crate::game::{Game, Phase, Reject};
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};

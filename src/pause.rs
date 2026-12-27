@@ -1,9 +1,10 @@
 //! The game can stand still for a while. Until it goes on, nobody can fish or call, and whoever's
 //! turn it is loses no time.
 
+use crate::board::PlayerId;
 use crate::choice::Choice;
 use crate::crew::Side;
-use crate::game::{Game, PlayerId};
+use crate::game::Game;
 use crate::tools::Tool;
 
 /// Something the whole game is waiting for.
