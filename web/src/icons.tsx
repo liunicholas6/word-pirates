@@ -1,6 +1,7 @@
 // One picture per curse and pirate tool, plus the few that buttons need. Each is drawn in two flat
 // colours on a tile, so it can still be told apart at 26 pixels.
 import type { ComponentChildren } from "preact";
+import { useId } from "preact/hooks";
 import type { Curse, Tool } from "./protocol";
 
 interface Paint {
@@ -70,6 +71,21 @@ const Icon = ({ paint, picture }: { paint: Paint & { edge: string }; picture(p: 
 
 export const CurseIcon = ({ curse }: { curse: Curse }) => <Icon paint={CURSE} picture={CURSES[curse]} />;
 export const ToolIcon = ({ tool }: { tool: Tool }) => <Icon paint={TOOL} picture={TOOLS[tool]} />;
+
+/** A tool's tile in the colour of the text around it, with the picture cut out of it. */
+export const ToolStencil = ({ tool }: { tool: Tool }) => {
+  const cut = useId();
+  return (
+    <svg class="icon" viewBox="-2 -2 28 28" aria-hidden="true">
+      {/* White stays, black goes. */}
+      <mask id={cut} maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">
+        <rect x="-2" y="-2" width="28" height="28" fill="#fff" />
+        {TOOLS[tool]({ ink: "#000", tile: "#fff" })}
+      </mask>
+      <rect x="-2" y="-2" width="28" height="28" rx="4.5" fill="currentColor" mask={`url(#${cut})`} />
+    </svg>
+  );
+};
 
 /** A tile that's half curse and half tool. */
 export const PartyIcon = () => (
