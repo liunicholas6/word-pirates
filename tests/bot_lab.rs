@@ -42,6 +42,14 @@ impl Tally {
     }
 }
 
+/// A word that a bot is about to call.
+struct Idea {
+    word: String,
+    /// Until this moment the bot is still looking, and may come up with something else.
+    spotted_at: u64,
+    call_at: u64,
+}
+
 struct Setup<'a> {
     config: &'a Config,
     levels: &'a [Level],
@@ -80,7 +88,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
     let places: Vec<Place> = (0..n).map(|i| Place::new(i as u32, (i < *crew).then_some(Crew::Kraken))).collect();
     let mut g = Game::with_crews((*config).clone(), &places, seed, 0);
     let mut now = 0u64;
-    let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
+    let mut ideas: Vec<Option<Idea>> = (0..n).map(|_| None).collect();
     let mut fish_at;
     while g.phase != Phase::Over {
         // Bots don't need to read about a tool.
@@ -91,22 +99,22 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
             t.easy_left += easy.iter().any(|w| fits(w, &pot)) as u32;
             for i in 0..n {
                 let id = i as u32;
-                if ideas[i].as_ref().map_or(true, |x| now < x.2) {
+                if ideas[i].as_ref().map_or(true, |x| now < x.spotted_at) {
                     let level = levels[i].with_help(g.tools(id));
                     ideas[i] = (g.asleep(id).is_none())
                         .then(|| bot::look(dict, bait, &g.sight(id), id, level, &mut rng))
                         .flatten()
-                        .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
+                        .map(|x| Idea { word: x.word, spotted_at: now + x.spotted_in, call_at: now + x.called_in });
                 }
             }
             fish_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].fish_delay(&mut rng));
         }
-        let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.1, i))).min();
+        let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.call_at, i))).min();
         let end = fish_at.min(g.deadline);
         match next {
             Some((at, i)) if at <= end => {
                 now = at;
-                let (w, ..) = ideas[i].take().unwrap();
+                let Idea { word: w, .. } = ideas[i].take().unwrap();
                 let events = g.call(i as u32, &w, now, dict).unwrap_or_default();
                 if let Some(Event::Claim(c)) = events.first() {
                     g.found_treasure(i as u32);
