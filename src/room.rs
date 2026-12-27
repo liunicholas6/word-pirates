@@ -1260,15 +1260,15 @@ fn pause_view<'a>(why: &'a PauseReason, game: &Game, viewer: Option<PlayerId>) -
 }
 
 fn offer_view<'a>(choice: &'a Choice, game: &Game) -> OfferView<'a> {
-    let plans = choice.plans.iter();
-    OfferView {
-        word: &choice.word,
-        ways: plans.clone().map(|p| p.taken(&game.board).map(|w| w.id).collect()).collect(),
-        letters: plans
-            .flat_map(|p| p.taken(&game.board))
-            .map(|w| (w.id, letters(&counts(&w.text)).collect()))
-            .collect(),
-    }
+    let ways: Vec<Vec<WordId>> =
+        choice.plans.iter().map(|plan| plan.taken(&game.board).map(|w| w.id).collect()).collect();
+    let on_offer = |w: &&BoardWord| ways.iter().any(|way| way.contains(&w.id));
+    let words = game.board.words.iter().filter(on_offer).map(offered_word).collect();
+    OfferView { word: &choice.word, words, ways }
+}
+
+fn offered_word(word: &BoardWord) -> OfferedWord {
+    OfferedWord { id: word.id, letters: letters(&counts(&word.text)).collect() }
 }
 
 #[cfg(test)]
@@ -1666,7 +1666,7 @@ mod tests {
         let hidden = g.fogged(cat);
         assert_eq!(hidden.len(), 1, "Ann's TIE, the oldest");
         t.claim("white");
-        assert_eq!(t.pause(cat)["offer"]["letters"][hidden[0].to_string()], "eit");
+        assert_eq!(t.pause(cat)["offer"]["words"][0], serde_json::json!({ "id": hidden[0], "letters": "eit" }));
         let game = serde_json::to_value(t.room.state(Some(cat)).game.unwrap()).unwrap();
         let word = game["words"].as_array().unwrap().iter().find(|w| w["id"] == hidden[0]).unwrap();
         assert!(word["tiles"].as_array().unwrap().iter().all(|t| t["letter"] == "?"), "but it stays hidden on the board");

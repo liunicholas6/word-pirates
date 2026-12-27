@@ -150,10 +150,16 @@ export interface Choice {
 
 export interface Offer {
   word: string;
-  /** The words that each way takes. Best first: that one is taken if time runs out. */
+  /** Every word that can be stolen for it. */
+  words: OfferedWord[];
+  /** Which of those each way takes. Best first: that one is taken if time runs out. */
   ways: number[][];
-  /** The letters in each of those words, in alphabetical order. Also for words lost in Fog. */
-  letters: Record<number, string>;
+}
+
+export interface OfferedWord {
+  id: number;
+  /** In alphabetical order. Also known if the word is lost in Fog. */
+  letters: string;
 }
 
 export interface Game {

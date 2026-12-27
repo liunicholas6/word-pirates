@@ -9,7 +9,6 @@ use crate::lesson::Lesson;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -263,11 +262,19 @@ pub enum PauseWhy<'a> {
 #[derive(Debug, Serialize)]
 pub struct OfferView<'a> {
     pub word: &'a str,
-    /// The words that each way takes. Best first: that one is taken if time runs out.
+    /// Every word that can be stolen for it.
+    pub words: Vec<OfferedWord>,
+    /// Which of those each way takes. Best first: that one is taken if time runs out.
     pub ways: Vec<Vec<WordId>>,
-    /// The letters in each of those words, in alphabetical order. Also for words lost in Fog, or it
-    /// would be too hard to tell what a steal is made of.
-    pub letters: BTreeMap<WordId, String>,
+}
+
+/// A word that can be stolen. Its letters are sent even if it's lost in Fog, or it would be too hard
+/// to tell what a steal is made of.
+#[derive(Debug, Serialize)]
+pub struct OfferedWord {
+    pub id: WordId,
+    /// In alphabetical order, which doesn't spell the word out.
+    pub letters: String,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -38,32 +38,32 @@ export function usePicking(offer: Offer | null, choose: (way: number) => void): 
   useEffect(() => (setClicked([]), setPointed(null)), [!offer]);
   if (!offer) return null;
 
-  const { word, ways, letters } = offer;
+  const { word, words, ways } = offer;
   const picked = withNeeded(ways, clicked);
   const exact = ways.findIndex((way) => way.length === picked.length && picked.every((id) => way.includes(id)));
   // A word that doesn't go with the others replaces them.
   const adding = (id: number) => (waysWith(ways, [...clicked, id]).length ? [...clicked, id] : [id]);
   const toggle = (id: number) => {
     if (picked.includes(id)) return setClicked(clicked.filter((other) => other !== id));
-    const words = adding(id);
-    const left = waysWith(ways, words);
+    const added = adding(id);
+    const left = waysWith(ways, added);
     // Nothing more to choose.
     if (left.length === 1) choose(ways.indexOf(left[0]));
-    else setClicked(words);
+    else setClicked(added);
   };
   const previewed = pointed === null ? picked : withNeeded(ways, adding(pointed));
   return {
     word,
-    offered: new Set(ways.flat()),
+    offered: new Set(words.map((w) => w.id)),
     picked: new Set(picked),
     toggle,
     point: setPointed,
-    covered: previewed.map((id) => letters[id]).join(""),
+    covered: words.filter((w) => previewed.includes(w.id)).map((w) => w.letters).join(""),
     take: exact < 0 ? null : () => choose(exact),
   };
 }
 
-/** The called word as empty outlines. The letters it gets from words fill them. */
+/** The called word as outlined letters. Those that come from stolen words are filled in. */
 function Outlines({ word, covered }: { word: string; covered: string }) {
   const letters = [...covered];
   const filled = [...word].map((letter) => {
