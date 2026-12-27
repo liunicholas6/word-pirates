@@ -7,7 +7,7 @@ import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
 import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, useFresh, useLearned } from "./party";
-import type { Bounty, Curse, LogEntry, Player, Tile, Tool, TreasureMap, Word } from "./protocol";
+import type { Bounty, Curse, FormRule, LogEntry, Player, Tile, Tool, TreasureMap, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, setMuted } from "./sound";
 import { TileFace, trailAt, TrailMark } from "./tiles";
@@ -238,7 +238,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
-        <Notice refusal={refusal} name={name} typing={!!draft} lesson={!!coach} />
+        <Notice refusal={refusal} rule={state.config.form_rule} name={name} typing={!!draft} lesson={!!coach} />
       </section>
 
       {side && (
@@ -488,7 +488,7 @@ function Feed({ log, you, name }: { log: LogEntry[]; you: number; name(id: numbe
   );
 }
 
-function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; name(id: number): string; typing: boolean; lesson: boolean }) {
+function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | null; rule: FormRule; name(id: number): string; typing: boolean; lesson: boolean }) {
   const [shown, setShown] = useState<Refusal | null>(null);
   useEffect(() => {
     if (!refusal || performance.now() - refusal.at > 500) return;
@@ -509,7 +509,10 @@ function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; na
     asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished up.`,
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, everyone's reading."),
-    same_root: () => `${w} is a form of ${(r as { word: string }).word.toUpperCase()}, so it can't steal it.`,
+    blocked_form: () => {
+      const old = (r as { word: string }).word.toUpperCase();
+      return `${w} is ${rule === "s_hook" ? `just ${old} with an S` : `a form of ${old}`}, so it can't steal it.`;
+    },
   }[r.why]();
   return <p key={shown.at} class={`notice shown ${typing ? "typing" : "shake"}`} role="status">{shown.queued && `${w} is off. `}{text}</p>;
 }

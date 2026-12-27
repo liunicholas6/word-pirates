@@ -140,8 +140,8 @@ pub enum Reject {
     TooLate { by: PlayerId },
     /// EAT -> TEA: takes one word and adds nothing.
     OnlyRearranged { word: String },
-    /// CARE -> CARES.
-    SameRoot { word: String },
+    /// CARE -> CARES, or whatever else `Config::form_rule` blocks.
+    BlockedForm { word: String },
     // Party mode:
     /// Rum: still sleeping it off, until this many more tiles are fished.
     Asleep { tiles: u16 },
@@ -222,7 +222,7 @@ impl<'a> Planner<'a> {
                 return None;
             }
         }
-        usable.retain(|(i, _)| !self.dict.is_form_of(word, &self.board.words[*i].text, self.rule));
+        usable.retain(|(i, _)| !self.dict.is_blocked(word, &self.board.words[*i].text, self.rule));
         self.search(&usable, *target).best.map(|(_, plan)| plan)
     }
 
@@ -240,14 +240,14 @@ impl<'a> Planner<'a> {
     /// Why there is no plan for `word`.
     fn why_not(&self, word: &str, target: Counts) -> Reject {
         let usable = self.usable(&target);
-        let banned = |i: usize| self.dict.is_form_of(word, &self.board.words[i].text, self.rule);
+        let banned = |i: usize| self.dict.is_blocked(word, &self.board.words[i].text, self.rule);
         let legal: Vec<_> = usable.iter().filter(|(i, _)| !banned(*i)).copied().collect();
         let rearranged = self.search(&legal, target).only_rearranged;
         // Look again with the banned words included.
         let search = self.search(&usable, target);
         if let Some((_, plan)) = &search.best {
             if let Some(&i) = plan.steals.iter().find(|&&i| banned(i)) {
-                return Reject::SameRoot { word: self.board.words[i].text.clone() };
+                return Reject::BlockedForm { word: self.board.words[i].text.clone() };
             }
         }
         match rearranged.or(search.only_rearranged) {

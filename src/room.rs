@@ -694,7 +694,7 @@ impl Room {
 
     fn refuse(&mut self, id: PlayerId, word: &str, mut reason: Reject, queued: bool) {
         // A refusal names the word it is about, which may be one this player can't see.
-        if let (Some(g), Reject::SameRoot { word } | Reject::OnlyRearranged { word }) = (&self.game, &mut reason) {
+        if let (Some(g), Reject::BlockedForm { word } | Reject::OnlyRearranged { word }) = (&self.game, &mut reason) {
             hide(word, g, &g.fogged(id));
         }
         let word: String = word.chars().take(20).collect();
@@ -1242,7 +1242,7 @@ mod tests {
         while to_bob.try_recv().is_ok() {}
         room.message(bob, ClientMsg::Claim { word: "dogs".into() });
         let refusal = to_bob.try_recv().unwrap();
-        assert!(refusal.contains("same_root") && refusal.contains("???") && !refusal.contains("\"dog\""), "{refusal}");
+        assert!(refusal.contains("blocked_form") && refusal.contains("???") && !refusal.contains("\"dog\""), "{refusal}");
     }
 
     /// A new tool stops the game until every person has read about it. Bots don't need to.
@@ -1407,7 +1407,7 @@ mod tests {
         // Only with a Spyglass, and only if the next tile will do.
         assert_eq!(t.room.claim(bob, "scare"), Err(Reject::MissingLetters));
         assert_eq!(t.room.claim(ann, "cream"), Err(Reject::MissingLetters));
-        assert_eq!(t.room.claim(ann, "cares"), Err(Reject::SameRoot { word: "care".into() }));
+        assert_eq!(t.room.claim(ann, "cares"), Err(Reject::BlockedForm { word: "care".into() }));
         assert_eq!(t.queued(), None);
         t.room.claim(ann, "scare").unwrap();
         assert_eq!((t.queued(), t.owner("scare")), (Some("scare"), None));

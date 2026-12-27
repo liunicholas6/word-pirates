@@ -142,7 +142,7 @@ fn other_forms_of_the_same_word_are_blocked() {
         own(&mut g, A, old);
         g.put_in_pot(tile);
         let got = claim(&mut g, B, new, 0, dict());
-        assert_eq!(got, Err(Reject::SameRoot { word: old.into() }), "{old} -> {new}");
+        assert_eq!(got, Err(Reject::BlockedForm { word: old.into() }), "{old} -> {new}");
     }
 }
 
@@ -180,7 +180,7 @@ fn the_form_rule_covers_every_word_in_a_merge() {
     let mut g = game(&[A, B]);
     own(&mut g, A, "over");
     own(&mut g, B, "flow");
-    assert_eq!(claim(&mut g, B, "overflow", 60_000, dict()), Err(Reject::SameRoot { word: "flow".into() }));
+    assert_eq!(claim(&mut g, B, "overflow", 60_000, dict()), Err(Reject::BlockedForm { word: "flow".into() }));
 }
 
 #[test]
@@ -201,6 +201,38 @@ fn looser_form_rule_allows_baker() {
     g.put_in_pot("rd");
     assert!(claim(&mut g, B, "baked", 0, dict()).is_err());
     assert!(claim(&mut g, B, "baker", 0, dict()).is_ok());
+}
+
+#[test]
+fn the_s_hook_rule_blocks_only_an_s_on_the_end() {
+    let config = Config { form_rule: FormRule::SHook, ..Config::default() };
+    for (old, tile, new, allowed) in [
+        ("bake", "s", "bakes", false),
+        ("princes", "s", "princess", false),
+        ("bake", "d", "baked", true),
+        ("bake", "r", "baker", true),
+        ("care", "s", "scare", true),
+        ("box", "es", "boxes", true),
+    ] {
+        let mut g = Game::new(config.clone(), &[A, B], 1, 0);
+        own(&mut g, A, old);
+        g.put_in_pot(tile);
+        let got = claim(&mut g, B, new, 0, dict());
+        match allowed {
+            true => assert!(got.is_ok(), "{old} -> {new}: {got:?}"),
+            false => assert_eq!(got, Err(Reject::BlockedForm { word: old.into() }), "{old} -> {new}"),
+        }
+    }
+}
+
+#[test]
+fn without_a_form_rule_a_steal_only_has_to_add_something() {
+    let config = Config { form_rule: FormRule::Unrestricted, ..Config::default() };
+    let mut g = Game::new(config, &[A, B], 1, 0);
+    own(&mut g, A, "bake");
+    g.put_in_pot("s");
+    assert_eq!(claim(&mut g, B, "bake", 60_000, dict()), Err(Reject::OnlyRearranged { word: "bake".into() }));
+    assert!(claim(&mut g, B, "bakes", 60_000, dict()).is_ok());
 }
 
 #[test]
@@ -394,7 +426,7 @@ fn tiles_are_conserved_through_random_games() {
                     merges += (c.took.len() > 1) as u32;
                     assert!(c.from_pot > 0 || c.took.len() > 1);
                     assert_eq!(c.from_pot + c.took.iter().map(|w| w.word.len()).sum::<usize>(), c.word.len());
-                    assert!(c.took.iter().all(|t| !dict().is_form_of(&c.word, &t.word, FormRule::Root)));
+                    assert!(c.took.iter().all(|t| !dict().is_blocked(&c.word, &t.word, FormRule::Root)));
                 }
             }
             let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
