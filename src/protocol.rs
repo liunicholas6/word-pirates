@@ -262,17 +262,8 @@ pub enum PauseWhy<'a> {
 #[derive(Debug, Serialize)]
 pub struct OfferView<'a> {
     pub word: &'a str,
-    /// Best first. The first one is taken if time runs out.
-    pub ways: Vec<WayView>,
-}
-
-/// One way to make a word.
-#[derive(Debug, Serialize)]
-pub struct WayView {
-    /// The words it takes.
-    pub words: Vec<WordId>,
-    /// The loose letters it uses. Question marks if they would give away a word lost in Fog.
-    pub loose: Vec<char>,
+    /// The words that each way takes. Best first: that one is taken if time runs out.
+    pub ways: Vec<Vec<WordId>>,
 }
 
 #[derive(Clone, Debug, Serialize)]

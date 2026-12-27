@@ -576,39 +576,23 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 /* ------------------------------------------------------------ choosing what to steal */
 
-/* Over the loose tiles, so that everyone's words stay in view. On a phone it needs more room than that. */
-.choosing { position: absolute; z-index: 8; inset: 0; display: grid; align-items: center; justify-items: center; }
-.wide .table { position: relative; }
-.narrow .choosing { align-items: end; padding: .4rem; }
-.deciding .deck .word:not(.offered), .deciding .pot { opacity: .4; }
-.offered { outline: 3px solid var(--yellow); outline-offset: 3px; border-radius: 4px; }
+/* Everything that can't be clicked steps back. */
+.deciding .pot, .deciding .deck .word:not(.offered) { opacity: .35; }
+.offered { appearance: none; padding: 0; border: 0; background: none; border-radius: 4px; outline: 2px dashed var(--yellow); outline-offset: 2px; cursor: pointer; touch-action: manipulation; }
+.offered:hover, .offered:focus-visible { outline-style: solid; }
+.picked { outline: 3px solid var(--yellow); }
+.picked .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; color: var(--ink); }
 
-.panel { width: min(100%, 36rem); max-height: 100%; overflow: auto; display: grid; gap: .8rem; padding: 1.2rem 1.4rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); }
-.wide .panel { max-height: none; }
-p.panel { display: block; width: auto; font-size: 1.25rem; font-weight: 650; color: var(--bone); }
-.panel h2 { font: 800 clamp(1.7rem, 6vw, 2.4rem)/1.05 var(--stencil); }
-.panel h2 b { color: var(--yellow); text-transform: uppercase; }
-.panel ol { display: grid; gap: .55rem; }
-.panel .aside { font-size: .92rem; opacity: .85; }
-.way { appearance: none; width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .4rem .9rem; padding: .7rem .9rem; border: 2px solid var(--shallow); border-radius: 10px; background: var(--shoal); text-align: left; cursor: pointer; touch-action: manipulation; }
-.way:hover, .way:focus-visible { border-color: var(--yellow); background: var(--shallow); }
-.way kbd { margin: 0; }
-.pieces { --tile: 2rem; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
-.pieces .loose .tile { background: none; color: var(--foam); box-shadow: inset 0 0 0 2px var(--foam); }
-.losses { display: grid; gap: .2rem; font-variant-numeric: tabular-nums; }
-.losses > span { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
-.losses b { color: var(--yellow); }
-@media (pointer: coarse) {
-  .way kbd { display: none; }
-  .way { grid-template-columns: 1fr auto; }
-}
-
-.small .panel { gap: .55rem; padding: .8rem; }
-.small .way { gap: .3rem .6rem; padding: .5rem .6rem; }
-.small .pieces { --tile: 1.6rem; }
-.keyboard .panel { gap: .35rem; padding: .5rem .6rem; border-width: 3px; }
-.keyboard .panel h2 { font-size: 1.4rem; }
-.keyboard .panel ol { gap: .3rem; }
-.keyboard .way { padding: .3rem .5rem; }
-.keyboard .pieces { --tile: 1.35rem; }
-.keyboard .panel .aside { font-size: .8rem; }
+/* Over the loose tiles, clear of everyone's words. */
+.table { position: relative; }
+.choosing { position: absolute; z-index: 8; inset: 0; display: grid; place-items: center; }
+.choosing > * { display: grid; justify-items: center; gap: .7rem; padding: 1rem 1.4rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); text-align: center; }
+.choosing > p { display: block; font-size: 1.25rem; font-weight: 650; color: var(--bone); }
+.choosing h2 { font: 800 clamp(1.4rem, 5vw, 2.4rem)/1.05 var(--stencil); }
+.choosing h2 b { color: var(--yellow); text-transform: uppercase; }
+.small .choosing > * { gap: .4rem; padding: .5rem .8rem; border-width: 3px; }
+.keyboard .choosing > * { grid-template-columns: auto auto; align-items: center; gap: .15rem .7rem; padding: .3rem .6rem; }
+.keyboard .choosing > p { display: block; }
+.keyboard .choosing h2 { grid-column: 1 / -1; font-size: 1.25rem; }
+.keyboard .choosing .button { padding: .2rem .7rem; }
+.keyboard .choosing section p { font-size: .85rem; }

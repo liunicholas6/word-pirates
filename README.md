@@ -58,9 +58,10 @@ and nothing on your router changes. The link and QR code in the room switch to i
   at least one loose tile. Joining two or more needs none: TEA + RING makes GRANITE.
 - You can extend and join your own words too.
 - A steal can't be another form of a word it takes. CARE can become SCARE, but not CARES or CAREFUL.
-- If a word can be made in several ways, whoever called it chooses, and the game stands still until they
-  have. After 10 seconds it takes the most letters it can from opponents. It doesn't ask if one way is at
-  least as good as the others against every player, unless there are curses about.
+- If a word can be made in several ways, whoever called it clicks the words to steal, and the game stands
+  still until they have. Words that every way needs are picked already. After 10 seconds it takes the
+  most letters it can from opponents. It doesn't ask if one way is at least as good as the others against
+  every player, unless there are curses about.
 - When the bag is empty, a 10-second last call starts. Every new word restarts it.
 - Most letters wins. Ties go to the longest word, then to whoever made theirs first.
 

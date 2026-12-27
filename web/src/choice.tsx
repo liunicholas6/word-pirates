@@ -1,82 +1,76 @@
-// A word that can be made in several ways. Whoever called it picks one while the game stands still.
+// A word that can be made in several ways. Whoever called it clicks the words to steal, while the
+// game stands still.
+import { useEffect, useState } from "preact/hooks";
 import { useSeconds } from "./clock";
-import { PlayerFlag } from "./flags";
-import type { Choice, Player, Way, Word } from "./protocol";
+import { touch } from "./layout";
+import type { Offer } from "./protocol";
 
-const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+/** A steal that is being put together. */
+export interface Picking {
+  /** What it's for. */
+  word: string;
+  /** Words that at least one way takes. */
+  offered: Set<number>;
+  picked: Set<number>;
+  /** Pick a word, or put it back. */
+  toggle(id: number): void;
+  /** Take just the picked words, if that will do. */
+  take: (() => void) | null;
+}
 
-/** The board stays in view around it, because whom to rob depends on what everyone has. */
-export function ChoicePanel({ choice, you, players, words, ends, choose }: {
-  choice: Choice;
-  you: number;
-  players: Player[];
-  words: Word[];
-  /** When the first way is taken. */
+/** The ways that take all of these words. */
+const waysWith = (ways: number[][], words: number[]) => ways.filter((way) => words.every((id) => way.includes(id)));
+
+/** These words, and any others that can't be left out along with them. */
+const withNeeded = (ways: number[][], words: number[]) => {
+  const [first, ...others] = waysWith(ways, words);
+  return first.filter((id) => others.every((way) => way.includes(id)));
+};
+
+/** What I've picked so far, if I'm the one to choose. */
+export function usePicking(offer: Offer | null, choose: (way: number) => void): Picking | null {
+  const [clicked, setClicked] = useState<number[]>([]);
+  useEffect(() => setClicked([]), [!offer]);
+  if (!offer) return null;
+
+  const { word, ways } = offer;
+  const picked = withNeeded(ways, clicked);
+  const exact = ways.findIndex((way) => way.length === picked.length && picked.every((id) => way.includes(id)));
+  const toggle = (id: number) => {
+    if (picked.includes(id)) return setClicked(clicked.filter((other) => other !== id));
+    // A word that doesn't go with the others replaces them.
+    const words = waysWith(ways, [...clicked, id]).length ? [...clicked, id] : [id];
+    const left = waysWith(ways, words);
+    // Nothing more to choose.
+    if (left.length === 1) choose(ways.indexOf(left[0]));
+    else setClicked(words);
+  };
+  return {
+    word,
+    offered: new Set(ways.flat()),
+    picked: new Set(picked),
+    toggle,
+    take: exact < 0 ? null : () => choose(exact),
+  };
+}
+
+/** What's going on, over the loose tiles. The choosing itself happens on the words. */
+export function ChoicePrompt({ by, picking, ends }: {
+  by: string;
+  picking: Picking | null;
+  /** When the best way is taken. */
   ends: number;
-  choose(way: number): void;
 }) {
-  const { player, offer } = choice;
-  const secs = useSeconds(ends, !!offer);
-  if (!offer) {
-    const who = players.find((p) => p.id === player)?.name ?? "Someone";
-    return (
-      <div class="choosing">
-        <p class="panel" role="status">{who} is choosing what to steal <span class="secs">{secs}</span></p>
-      </div>
-    );
-  }
+  const secs = <span class="secs">{useSeconds(ends, !!picking)}</span>;
+  if (!picking) return <div class="choosing"><p role="status">{by} is choosing what to steal {secs}</p></div>;
+  const { word, picked, take } = picking;
   return (
     <div class="choosing">
-      <section class="panel" role="dialog" aria-label={`How to make ${offer.word}`}>
-        <h2>{NUMBERS[offer.ways.length] ?? offer.ways.length} ways to make <b>{offer.word}</b></h2>
-        <ol>
-          {offer.ways.map((way, i) => (
-            <li key={i}>
-              <button class="way" onClick={() => choose(i)}>
-                <kbd>{i + 1}</kbd>
-                <Pieces way={way} words={words} />
-                <Losses way={way} words={words} you={you} players={players} />
-              </button>
-            </li>
-          ))}
-        </ol>
-        <p class="aside">The first one is taken in <span class="secs">{secs}</span></p>
+      <section aria-label={`Choose what to steal for ${word}`}>
+        <h2>{touch ? "Tap" : "Click"} what to steal for <b>{word}</b></h2>
+        {take && <button class="button main" onClick={take}>{picked.size ? "Steal only these" : "Use loose tiles only"}</button>}
+        <p>The game picks in {secs}</p>
       </section>
     </div>
-  );
-}
-
-const taken = (way: Way, words: Word[]) => words.filter((w) => way.words.includes(w.id));
-
-/** The words and loose tiles that go into it. */
-function Pieces({ way, words }: { way: Way; words: Word[] }) {
-  return (
-    <span class="pieces">
-      {taken(way, words).map((w) => (
-        <span key={w.id} class={`word ${w.hidden ? "fogged" : ""}`}>
-          {w.tiles.map((t) => <span key={t.id} class="tile">{t.letter}</span>)}
-        </span>
-      ))}
-      {way.loose.length > 0 && (
-        <span class="word loose">{way.loose.map((c, i) => <span key={i} class="tile">{c}</span>)}</span>
-      )}
-    </span>
-  );
-}
-
-/** What it does to everyone's score. */
-function Losses({ way, words, you, players }: { way: Way; words: Word[]; you: number; players: Player[] }) {
-  const lost = (p: Player) => taken(way, words).filter((w) => w.owner === p.id).reduce((n, w) => n + w.tiles.length, 0);
-  const robbed = players.filter((p) => lost(p) > 0);
-  if (!robbed.length) return <span class="losses">Loose tiles only</span>;
-  return (
-    <span class="losses">
-      {robbed.map((p) => (
-        <span key={p.id}>
-          <PlayerFlag flag={p.flag} size={18} />
-          {p.id === you ? "Uses your own" : <>{p.name} <b>{p.score} → {p.score - lost(p)}</b></>}
-        </span>
-      ))}
-    </span>
   );
 }

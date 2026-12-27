@@ -1,6 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ChoicePanel } from "./choice";
+import { ChoicePrompt, type Picking, usePicking } from "./choice";
 import { type Clock, useSeconds } from "./clock";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
@@ -52,9 +52,8 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   useEffect(() => void (pausedAt.current = performance.now()), [!pause]);
   const clock: Clock = { ends: deadline, total: game.ms_total, stopped: step || pause ? game.ms_left : null };
   const done = () => send({ t: "ready" });
-  /** The ways I can choose from to make my word. */
-  const ways = pause?.kind === "choice" ? (pause.offer?.ways ?? []) : [];
-  const choose = (way: number) => send({ t: "choose", way });
+  const choice = pause?.kind === "choice" ? pause : null;
+  const picking = usePicking(choice?.offer ?? null, (way) => send({ t: "choose", way }));
   useEffect(() => {
     // Called a moment after the game stopped. Keep it for when play goes on.
     if (refusal?.reason.why === "paused") setDraft((d) => d || refusal.word);
@@ -84,13 +83,8 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     const inBox = e.target instanceof HTMLInputElement;
     if (inBox && (/^[a-z]$/i.test(e.key) || e.key === "Backspace")) return;
     const onButton = e.target instanceof HTMLButtonElement;
-    if (ways.length) {
-      // Enter is left alone: it's what called the word, and might be pressed twice.
-      if (onButton) return;
-      const way = Number(e.key) - 1;
-      if (way in ways) choose(way);
-      return e.preventDefault();
-    }
+    // Typing does nothing, but the words and the button can be reached with Tab.
+    if (choice) return onButton ? undefined : e.preventDefault();
     if (pause?.kind === "award" && (e.key === "Enter" || e.key === " ")) {
       // Not at once: whoever was busy typing would miss it.
       if (performance.now() - pausedAt.current > 2500) done();
@@ -146,7 +140,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
     map: mark,
     bounties,
-    offered: ways.flatMap((w) => w.words),
+    picking,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -163,7 +157,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   return (
     <main
-      class={`game ${pause?.kind === "choice" ? "deciding" : ""} ${wide ? "wide" : "narrow"} ${small ? "small" : ""} ${keyboard ? "keyboard" : ""} ${side ? "sided" : ""} ${coach ? "learning" : ""}`}
+      class={`game ${choice ? "deciding" : ""} ${wide ? "wide" : "narrow"} ${small ? "small" : ""} ${keyboard ? "keyboard" : ""} ${side ? "sided" : ""} ${coach ? "learning" : ""}`}
       style={{ "--others": Math.min(others.length ** 0.7, 2.5) }}
       onMouseDown={keepKeyboard}
       {...taps}
@@ -209,7 +203,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           </div>
           {!slots.length && <p>No loose tiles</p>}
         </div>
-        {pause?.kind === "choice" && <ChoicePanel choice={pause} you={you} players={state.players} words={game.words} ends={received + pause.ms_left} choose={choose} />}
+        {choice && <ChoicePrompt by={name(choice.player)} picking={picking} ends={received + choice.ms_left} />}
         {wide ? (
           <div class="turnline">
             {turn}
@@ -398,7 +392,7 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, map, bounties, offered, marks, mine, el }: {
+function Deck({ player, words, turn, tools, map, bounties, picking, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
@@ -406,8 +400,8 @@ function Deck({ player, words, turn, tools, map, bounties, offered, marks, mine,
   map?: TreasureMap | null;
   /** What the Bounty License says about these words. */
   bounties?: Map<number, Bounty>;
-  /** Words I'm choosing between. */
-  offered: number[];
+  /** The steal I'm putting together. */
+  picking: Picking | null;
   marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
@@ -425,14 +419,23 @@ function Deck({ player, words, turn, tools, map, bounties, offered, marks, mine,
         {words.map((w) => {
           const bounty = bounties?.get(w.id);
           const treasure = map?.words.includes(w.id);
+          // Words I could steal right now can be clicked.
+          const offered = picking?.offered.has(w.id);
+          const picked = picking?.picked.has(w.id);
+          const Word = offered ? "button" : "span";
           return (
-            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered.includes(w.id) ? "offered" : ""}`}>
+            <Word
+              key={w.id}
+              aria-pressed={offered ? picked : undefined}
+              onClick={offered ? (e) => (e.detail && e.currentTarget.blur(), picking?.toggle(w.id)) : undefined}
+              class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
+            >
               {w.tiles.map((t) => {
                 const curse = marks?.get(t.id);
                 return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
               })}
               {bounty && <span class="need" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.ready ? ", ready" : ""}`}>+{bounty.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}</span>}
-            </span>
+            </Word>
           );
         })}
       </div>

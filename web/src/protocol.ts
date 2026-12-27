@@ -142,16 +142,8 @@ export interface Choice {
 
 export interface Offer {
   word: string;
-  /** Best first. The first one is taken if time runs out. */
-  ways: Way[];
-}
-
-/** One way to make a word. */
-export interface Way {
-  /** The words it takes. */
-  words: number[];
-  /** The loose letters it uses. Question marks if they would give away a word lost in Fog. */
-  loose: string[];
+  /** The words that each way takes. Best first: that one is taken if time runs out. */
+  ways: number[][];
 }
 
 export interface Game {

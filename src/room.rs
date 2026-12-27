@@ -1251,14 +1251,8 @@ fn pause_view<'a>(why: &'a PauseReason, game: &Game, viewer: Option<PlayerId>) -
 }
 
 fn offer_view<'a>(choice: &'a Choice, game: &Game) -> OfferView<'a> {
-    let fog = game.fogged(choice.player);
-    let way = |plan: &crate::game::Plan| {
-        let words: Vec<WordId> = plan.steals.iter().map(|&i| game.board.words[i].id).collect();
-        let hidden = words.iter().any(|id| fog.contains(id));
-        let loose = letters(&plan.from_pot).map(|c| if hidden { '?' } else { c }).collect();
-        WayView { words, loose }
-    };
-    OfferView { word: &choice.word, ways: choice.plans.iter().map(way).collect() }
+    let taken = |plan: &crate::game::Plan| plan.steals.iter().map(|&i| game.board.words[i].id).collect();
+    OfferView { word: &choice.word, ways: choice.plans.iter().map(taken).collect() }
 }
 
 #[cfg(test)]
@@ -1525,7 +1519,6 @@ mod tests {
         ann: PlayerId,
         bob: PlayerId,
         cat: Seat,
-        to_cat: mpsc::Receiver<Utf8Bytes>,
         _inboxes: Vec<mpsc::Receiver<Utf8Bytes>>,
         _ideas: mpsc::Receiver<Cmd>,
     }
@@ -1538,7 +1531,7 @@ mod tests {
                 let (out, inbox) = mpsc::channel(4096);
                 (room.join(name, None, out).unwrap(), inbox)
             };
-            let ((ann, a), (bob, b), (cat, to_cat)) = (join("Ann"), join("Bob"), join("Cat"));
+            let ((ann, a), (bob, b), (cat, c)) = (join("Ann"), join("Bob"), join("Cat"));
             room.add_player("Bess", Some(Level::Easy));
             room.config = config;
             room.start();
@@ -1554,7 +1547,7 @@ mod tests {
             g.call(bob.player, "tie", now, &room.dict).unwrap();
             g.call(bob.player, "dog", now, &room.dict).unwrap();
             g.put_in_pot("wh");
-            Self { room, ann: ann.player, bob: bob.player, cat, to_cat, _inboxes: vec![a, b], _ideas }
+            Self { room, ann: ann.player, bob: bob.player, cat, _inboxes: vec![a, b, c], _ideas }
         }
 
         fn pause(&self, viewer: PlayerId) -> serde_json::Value {
@@ -1581,8 +1574,7 @@ mod tests {
             let mut t = Dilemma::new(Config::default());
             t.claim("white");
             assert_eq!(t.scores(), [3, 6, 0], "nothing is taken yet");
-            assert_eq!(t.pause(t.cat.player)["offer"]["ways"].as_array().unwrap().len(), 2);
-            assert_eq!(t.pause(t.cat.player)["offer"]["ways"][0]["loose"], serde_json::json!(["h", "w"]));
+            assert_eq!(t.pause(t.cat.player)["offer"]["ways"], serde_json::json!([[2], [1]]), "Bob's TIE, then Ann's");
             assert_eq!((&t.pause(t.ann)["player"], &t.pause(t.ann)["offer"]), (&t.cat.player.into(), &serde_json::Value::Null));
 
             // It's nobody else's choice, and nobody can get in between.
@@ -1644,28 +1636,6 @@ mod tests {
         t.room.game.as_mut().unwrap().put_in_pot("dogs");
         t.claim("gods");
         assert_eq!(t.pause(t.cat.player)["kind"], "choice", "but his may be cursed");
-    }
-
-    #[tokio::test]
-    async fn a_choice_doesnt_give_away_words_in_the_fog() {
-        let mut t = Dilemma::new(Config { party: true, ..Config::default() });
-        let g = t.room.game.as_mut().unwrap();
-        g.put_in_pot("fox");
-        g.call(t.cat.player, "fox", 0, &t.room.dict).unwrap();
-        let tile = g.board.words.last().unwrap().tiles[0].id;
-        g.party.as_mut().unwrap().curses.tiles.insert(tile, Curse::Fog);
-        let hidden = g.fogged(t.cat.player);
-        assert_eq!(hidden.len(), 1, "Ann's TIE, the oldest");
-        while t.to_cat.try_recv().is_ok() {}
-        t.claim("white");
-        t.room.publish();
-        let state: serde_json::Value = serde_json::from_str(&t.to_cat.try_recv().unwrap()).unwrap();
-        let ways = state["game"]["pause"]["offer"]["ways"].as_array().unwrap();
-        assert_eq!(ways.len(), 2);
-        for way in ways {
-            let blank = way["words"][0] == hidden[0];
-            assert_eq!(way["loose"], if blank { serde_json::json!(["?", "?"]) } else { serde_json::json!(["h", "w"]) });
-        }
     }
 
     #[tokio::test(start_paused = true)]
