@@ -278,7 +278,7 @@ fn bots_only_see_what_their_curses_allow() {
         g
     };
     let mut g = board();
-    let list = |s: &Sight| -> Vec<String> { bot::plays(dict(), s, A, 35, 8).into_iter().map(|p| p.word).collect() };
+    let list = |s: &Sight| -> Vec<String> { bot::plays(dict(), s, Side::Alone(A), 35, 8).into_iter().map(|p| p.word).collect() };
     let (all, allowed) = (list(&Sight::plain(&g.board, &g.config)), list(&g.sight(A)));
     assert!(allowed.len() > 10 && allowed.len() < all.len(), "{} of {}", allowed.len(), all.len());
     for w in &all {
@@ -289,7 +289,7 @@ fn bots_only_see_what_their_curses_allow() {
             assert!(matches!(e, Err(Reject::Ballast { .. })), "{w}: {e:?}");
         }
     }
-    let tip = treasure(dict(), &g.sight(A), A, None).unwrap();
+    let tip = treasure(dict(), &g.sight(A), Side::Alone(A), None).unwrap();
     assert!(call(&mut g, A, &tip, 9000).is_ok(), "{tip}");
 }
 
@@ -384,13 +384,13 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     own(&mut g, B, "tea", None, 0);
     own(&mut g, B, "ring", None, 0);
     g.put_in_pot("dogs");
-    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), A, now).unwrap();
-    let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), A, 0, 15).iter().find(|p| p.word == w).unwrap().swing;
+    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), Side::Alone(A), now).unwrap();
+    let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), Side::Alone(A), 0, 15).iter().find(|p| p.word == w).unwrap().swing;
     let best = look(&g, None);
-    let most = bot::plays(dict(), &g.sight(A), A, 40, 9).iter().map(|p| p.swing).max().unwrap();
+    let most = bot::plays(dict(), &g.sight(A), Side::Alone(A), 40, 9).iter().map(|p| p.swing).max().unwrap();
     assert!(worth(&g, &best) == most && most > worth(&g, "dog") + 3, "{best}");
     assert_eq!(look(&g, Some("dog")), best, "worth moving for");
-    let near = bot::plays(dict(), &g.sight(A), A, 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
+    let near = bot::plays(dict(), &g.sight(A), Side::Alone(A), 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
     assert_eq!(look(&g, Some(&near.word)), near.word, "not worth moving for");
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
 }
@@ -422,7 +422,7 @@ fn a_bounty_license_is_about_the_three_best_words() {
         let mut g = party(&[A, B]);
         own(&mut g, if word == "stain" { A } else { B }, &word, None, 0);
         g.put_in_pot(&letters);
-        let found = bot::plays(dict(), &g.sight(A), A, 40, 6);
+        let found = bot::plays(dict(), &g.sight(A), Side::Alone(A), 40, 6);
         assert!(found.iter().any(|x| x.took == [&*word] && x.word.len() == word.len() + 1), "{word} + {letters}");
     }
     let mut g = party(&[A, B]);
@@ -598,7 +598,7 @@ fn party_games_hold_together() {
                 let p = *players.choose(&mut rng).unwrap();
                 // Now and then, something a bot would see: always legal once awake.
                 let seen_by_bot = (i == 0 && g.asleep(p).is_none())
-                    .then(|| bot::plays(dict(), &g.sight(p), p, 45, 6))
+                    .then(|| bot::plays(dict(), &g.sight(p), Side::Alone(p), 45, 6))
                     .and_then(|all| all.choose(&mut rng).map(|x| x.word.clone()));
                 let w = seen_by_bot.clone().unwrap_or_else(|| common.choose(&mut rng).unwrap().to_string());
                 match g.call(p, &w, now, dict()) {
@@ -620,7 +620,7 @@ fn party_games_hold_together() {
                 for bounty in bounties(dict(), &g.sight(p), &g.to_come(Side::Alone(p)), &[]) {
                     assert!(g.board.in_play.contains(&bounty.word));
                 }
-                if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
+                if let Some(w) = treasure(dict(), &g.sight(p), Side::Alone(p), None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());

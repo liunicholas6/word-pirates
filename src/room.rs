@@ -71,8 +71,6 @@ impl Finds {
 /// What a side's tools are given to work out new finds.
 struct Survey {
     side: Side,
-    /// Somebody on that side.
-    player: PlayerId,
     sight: Sight,
     to_come: Counts,
     /// What was found before stays up until the new finds are in.
@@ -83,9 +81,9 @@ struct Survey {
 
 impl Survey {
     fn look(self, dict: &Dictionary) -> Finds {
-        let Self { player, sight, side: _, to_come, was, has_map, has_license } = self;
+        let Self { side, sight, to_come, was, has_map, has_license } = self;
         let map = has_map.then(|| {
-            let treasure = advice::treasure(dict, &sight, player, was.map.treasure.as_deref());
+            let treasure = advice::treasure(dict, &sight, side, was.map.treasure.as_deref());
             was.map.moved_to(treasure)
         });
         let bounties = has_license.then(|| advice::bounties(dict, &sight, &to_come, &was.bounties));
@@ -922,9 +920,9 @@ impl Room {
         let survey = |side| {
             let has = |tool| game.tools_of(side).iter().any(|t| t.tool == tool);
             let (has_map, has_license) = (has(Tool::TreasureMap), has(Tool::BountyLicense));
-            let player = game.members(side).next().filter(|_| has_map || has_license)?;
             let was = self.finds.get(&side).cloned().unwrap_or_default();
-            Some(Survey { side, player, sight: game.shared_sight(side), to_come: game.to_come(side), was, has_map, has_license })
+            let survey = || Survey { side, sight: game.shared_sight(side), to_come: game.to_come(side), was, has_map, has_license };
+            (has_map || has_license).then(survey)
         };
         game.board.sides(people).into_iter().filter_map(survey).collect()
     }

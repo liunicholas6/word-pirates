@@ -450,7 +450,7 @@ fn rude_words_can_be_called_but_never_suggested() {
     assert!(d.contains("crap") && d.get("crap").unwrap().frequency < 28);
     let mut g = game(&[A]);
     g.put_in_pot("crap");
-    let found = word_pirates::bot::plays(d, &g.sight(A), A, 28, 15);
+    let found = word_pirates::bot::plays(d, &g.sight(A), Side::Alone(A), 28, 15);
     assert!(found.iter().any(|p| p.word == "carp") && found.iter().all(|p| p.word != "crap"));
     assert!(g.call(A, "crap", 0, d).is_ok());
 }

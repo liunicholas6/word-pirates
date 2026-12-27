@@ -30,7 +30,7 @@ impl Game {
             return false;
         }
         let Ok(word) = self.may_call(player, word, dict) else { return false };
-        let planner = self.board.planner(player, dict, self.config.form_rule);
+        let planner = self.board.planner(self.board.side(player), dict, self.config.form_rule);
         let mut plans = planner.plans(&word, &Counts::of(&word));
         plans.sort_by_key(|plan| Reverse(planner.rank(plan)));
 

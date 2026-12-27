@@ -32,17 +32,17 @@ impl Board {
     /// the one that takes the most letters from opponents, then the one that uses fewest of the
     /// player's own and their crewmates', then the one that hurts the leader most.
     pub fn plan(&self, word: &str, player: PlayerId, dict: &Dictionary, rule: FormRule) -> Result<Plan, Reject> {
-        self.planner(player, dict, rule).plan(word, &Counts::of(word))
+        self.planner(self.side(player), dict, rule).plan(word, &Counts::of(word))
     }
 
     /// For planning many words on the same board.
-    pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
+    pub fn planner<'a>(&'a self, side: Side, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
         let words = self.words_in_play().map(|(id, w)| (id, Counts::of(&w.text))).collect();
-        Planner { board: self, pot: self.pot_counts(), words, side: self.side(player), dict, rule }
+        Planner { board: self, pot: self.pot_counts(), words, side, dict, rule }
     }
 }
 
-/// Plans words on one board for one player. Counts the letters on the board only once.
+/// Plans words on one board for one side. Counts the letters on the board only once.
 pub struct Planner<'a> {
     board: &'a Board,
     pot: Counts,

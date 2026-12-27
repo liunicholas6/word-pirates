@@ -172,7 +172,7 @@ fn one_crewmates_curse_doesnt_spoil_the_crews_tools() {
     (0..3).for_each(|_| g.curse(dog, Curse::Ballast));
     g.put_in_pot("tea");
     assert_eq!((g.sight(ANN).min_len, g.shared_sight(KRAKEN).min_len), (6, 3));
-    let tip = |sight| treasure(dict(), &sight, ANN, None);
+    let tip = |sight| treasure(dict(), &sight, KRAKEN, None);
     assert_eq!(tip(g.sight(ANN)), None);
     assert!(tip(g.shared_sight(KRAKEN)).is_some(), "Bob can still call it");
 }
