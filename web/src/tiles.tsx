@@ -1,4 +1,4 @@
-import type { Tile, TreasureMap } from "./protocol";
+import type { Bounty, Tile, TreasureMap } from "./protocol";
 
 /** Moves tiles smoothly from where they were to where they are now. */
 const before = new Map<string, DOMRect>();
@@ -45,6 +45,20 @@ export const trailAt = (map: TreasureMap, tile: number): Trail => {
   return place < 0 ? "middle" : place === 0 ? "start" : place + 1;
 };
 
+/**
+ * Where the letters that a bounty has given away are: the place in the new word of each of the word's
+ * own `tiles`, and of each letter to add. If there are several of a letter, any will do.
+ */
+export function placesIn(tiles: Tile[], bounty: Bounty) {
+  const all = [...tiles.map((t) => t.letter), ...bounty.letters];
+  const places = all.map(() => 0);
+  [...bounty.opening].forEach((c, i) => {
+    const at = all.findIndex((l, j) => l === c && !places[j]);
+    if (at >= 0) places[at] = i + 1;
+  });
+  return { own: places.slice(0, tiles.length), added: places.slice(tiles.length) };
+}
+
 /** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. */
 export const TrailMark = ({ at }: { at: Trail }) => (<>
   <svg class="trail" viewBox="0 0 24 24" aria-hidden="true">
@@ -63,10 +77,18 @@ export const TrailMark = ({ at }: { at: Trail }) => (<>
   {typeof at === "number" && <b class="place" aria-label={`, letter ${at}`}>{at}</b>}
 </>);
 
-export const TileFace = ({ tile, state, title, trail }: { tile: Tile; state?: string; title?: string; trail?: Trail }) => (
+export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; state?: string; title?: string; trail?: Trail; /** In the word a bounty is for. */ place?: number }) => (
   <span class={`tile ${state ?? ""}`} data-tile={tile.id} title={title}>
     {tile.letter}
     {trail && <TrailMark at={trail} />}
+    {!!place && <sub aria-hidden="true">{place}</sub>}
+  </span>
+);
+
+/** The letters that would take a word with a bounty on it, as tiles that aren't there yet. */
+export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: number[] }) => (
+  <span class="ghosts" role="img" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.opening && `, for a word that starts with ${bounty.opening.toUpperCase()}`}${bounty.ready ? ", ready" : ""}`}>
+    {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{!!places[i] && <sub>{places[i]}</sub>}</span>)}
   </span>
 );
 

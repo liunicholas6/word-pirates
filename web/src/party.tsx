@@ -64,9 +64,9 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included, and call the steal before they're even there.",
     now: (t) =>
       t.bounties.length
-        ? "Know what to hunt for! Add these letters to the word they're pinned to and you can take it with a word you know. You can call that word right away: if letters are missing, you'll take it the moment they come up. If the letters were all there and a rival uses them up, you see one more letter of how the new word begins, up to half of it. If the word is yours, make it longer before somebody steals it."
+        ? "Know what to hunt for! Add the yellow letters to the word they're next to and you can take it with a word you know. You can call that word right away: if letters are missing, you'll take it the moment they come up. If the letters were all there and a rival uses them up, one more tile gets a number, which is its place in the new word, up to half of them. If the word is yours, make it longer before somebody steals it."
         : "Know what to hunt for! There's no bounty on any word right now.",
-    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. If a rival uses those up first, you see how it begins.",
+    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. If a rival uses those up first, numbers show how it begins.",
     theirs: "They can see which letters would steal the best words, and call the steal before those come up.",
   },
   treasure_map: {
