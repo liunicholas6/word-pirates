@@ -1,0 +1,21 @@
+# How Render (https://render.com) builds and runs the game. README.md says how to set it up.
+services:
+  - type: web
+    name: word-pirates
+    runtime: rust
+    # Sleeps after 15 quiet minutes. "0.5c-512mb" stays awake, for about $7 a month.
+    plan: free
+    # Can't be changed later, short of deleting the service and making a new one.
+    region: ohio
+    branch: main
+    buildCommand: cargo build --release --locked
+    startCommand: ./target/release/word-pirates --port $PORT
+    healthCheckPath: /api/info
+    # Rooms live in the server's memory, so every deploy ends the games being played.
+    autoDeployTrigger: commit
+    buildFilter:
+      ignoredPaths:
+        - "**/*.md"
+        - .claude/**
+        - tests/**
+        - tools/**

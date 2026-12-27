@@ -243,7 +243,7 @@ export type Reason =
   | { why: "ballast"; min: number }
   | { why: "paused" };
 
-export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "bad_message" | "removed" | "replaced";
+export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "too_many_rooms_from_address" | "bad_message" | "removed" | "replaced";
 
 export type ServerMsg =
   | { t: "welcome"; you: number; code: string; token: string }
