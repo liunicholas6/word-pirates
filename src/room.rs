@@ -159,7 +159,7 @@ struct Player {
     flag: u8,
     conn: Option<(u64, Outbox)>,
     bot: Option<Bot>,
-    /// Changes only in the lobby.
+    /// Settled once they have a place in a game, which keeps a copy of their crew in `Place`.
     role: Role,
     left: bool,
     wins: u32,
@@ -436,7 +436,7 @@ impl Room {
     }
 
     /// Somebody who is boarding picks their own crew, or one that still has players, and joins the game.
-    fn board(&mut self, player: PlayerId, crew: Crew) {
+    fn come_aboard(&mut self, player: PlayerId, crew: Crew) {
         let Some(game) = &self.game else { return };
         if crew.captain() != player && game.members(crew).next().is_none() {
             return;
@@ -552,7 +552,7 @@ impl Room {
             ClientMsg::Enlist { player, crew } if (is_host || player == id) && self.game.is_none() => {
                 self.enlist(player, crew);
             }
-            ClientMsg::Enlist { player, crew } if player == id && self.is_boarding(id) => self.board(id, crew),
+            ClientMsg::Enlist { player, crew } if player == id && self.is_boarding(id) => self.come_aboard(id, crew),
             ClientMsg::NameCrew { name } if self.game.is_none() => {
                 if let Some(Player { role: Role::Captain { crew_name }, .. }) = self.player(id) {
                     *crew_name = tidy_name(&name, 20);
