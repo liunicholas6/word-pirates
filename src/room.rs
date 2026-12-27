@@ -1260,8 +1260,15 @@ fn pause_view<'a>(why: &'a PauseReason, game: &Game, viewer: Option<PlayerId>) -
 }
 
 fn offer_view<'a>(choice: &'a Choice, game: &Game) -> OfferView<'a> {
-    let taken = |plan: &crate::game::Plan| plan.steals.iter().map(|&i| game.board.words[i].id).collect();
-    OfferView { word: &choice.word, ways: choice.plans.iter().map(taken).collect() }
+    let ways: Vec<Vec<WordId>> =
+        choice.plans.iter().map(|plan| plan.taken(&game.board).map(|w| w.id).collect()).collect();
+    let on_offer = |w: &&BoardWord| ways.iter().any(|way| way.contains(&w.id));
+    let words = game.board.words.iter().filter(on_offer).map(offered_word).collect();
+    OfferView { word: &choice.word, words, ways }
+}
+
+fn offered_word(word: &BoardWord) -> OfferedWord {
+    OfferedWord { id: word.id, letters: letters(&counts(&word.text)).collect() }
 }
 
 #[cfg(test)]
@@ -1645,6 +1652,25 @@ mod tests {
         t.room.game.as_mut().unwrap().put_in_pot("dogs");
         t.claim("gods");
         assert_eq!(t.pause(t.cat.player)["kind"], "choice", "but his may be cursed");
+    }
+
+    #[tokio::test]
+    async fn a_choice_tells_the_letters_of_words_in_the_fog() {
+        let mut t = Dilemma::new(Config { party: true, ..Config::default() });
+        let cat = t.cat.player;
+        let g = t.room.game.as_mut().unwrap();
+        g.put_in_pot("fox");
+        g.call(cat, "fox", 0, &t.room.dict).unwrap();
+        let tile = g.board.words.last().unwrap().tiles[0].id;
+        g.party.as_mut().unwrap().curses.tiles.insert(tile, Curse::Fog);
+        let hidden = g.fogged(cat);
+        assert_eq!(hidden.len(), 1, "Ann's TIE, the oldest");
+        t.claim("white");
+        assert_eq!(t.pause(cat)["offer"]["words"][0], serde_json::json!({ "id": hidden[0], "letters": "eit" }));
+        let game = serde_json::to_value(t.room.state(Some(cat)).game.unwrap()).unwrap();
+        let word = game["words"].as_array().unwrap().iter().find(|w| w["id"] == hidden[0]).unwrap();
+        assert!(word["tiles"].as_array().unwrap().iter().all(|t| t["letter"] == "?"), "but it stays hidden on the board");
+        assert!(t.pause(t.ann)["offer"].is_null());
     }
 
     #[tokio::test(start_paused = true)]
