@@ -398,6 +398,28 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
   .bubble { opacity: .6; }
 }
 
+/* ------------------------------------------------------------ crews */
+
+.kraken { --crew: #c3a6ff; }
+.siren { --crew: #ffa3cf; }
+.tempest { --crew: #8fcbff; }
+.marlin { --crew: #a9e37b; }
+.crewtag { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .5rem; border-radius: 6px; background: var(--crew); color: var(--ink); font-size: .9rem; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.crewtag b { font-size: 1.1rem; font-weight: 800; }
+/* The tag has the score that counts, so a crewmate's own share is smaller. */
+.deck .crewtag { margin-left: auto; }
+.deck .crewtag + .score { margin-left: .1rem; font-size: 1.05rem; }
+.crew select.crewtag { width: auto; padding: .3rem .5rem; font-size: .95rem; background: var(--crew, var(--bone)); }
+.standings .crewrow { padding: .2rem .7rem; border: 0; border-radius: 8px; background: var(--crew); }
+.standings .crewrow > span { color: var(--ink); }
+.standings .crewrow ~ .hand { margin: 0 0 1rem .7rem; }
+.standings .crewrow ~ .hand .score { font-size: 1.3rem; }
+.small .crewtag { padding: 0 .35rem; font-size: .85rem; gap: .25rem; }
+.small .deck .crewtag { margin-left: 0; }
+.small .deck .crewtag b { font-size: 1rem; }
+/* The colour will have to do. */
+.narrow .deck .crewtag span { display: none; }
+
 /* ------------------------------------------------------------ party mode */
 
 :root { --curse: #ff6b5e; --tool: #ffd75e; }

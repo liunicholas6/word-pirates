@@ -1,9 +1,10 @@
 import { useState } from "preact/hooks";
+import { CREWS, sideName, together } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
 import { CURSES } from "./party";
-import type { Claim, Curse, Steal } from "./protocol";
+import type { Claim, Curse, Player, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
 export function Results({ you, state, steals, send, leave }: Table) {
@@ -16,28 +17,61 @@ export function Results({ you, state, steals, send, leave }: Table) {
   const host = state.host === you;
   const marks = new Map(game.marks);
 
-  const stolen = (c: Claim) => c.took.filter((t) => t.owner !== c.player).reduce((n, t) => n + t.word.length, 0);
+  const stolen = (c: Claim) => c.took.filter((t) => !together(state.players, t.owner, c.player)).reduce((n, t) => n + t.word.length, 0);
   const heist = game.claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
   const thefts = (id: number) => game.claims.filter((c) => c.player === id && stolen(c) > 0).length;
-  const thief = [...standings].sort((a, b) => thefts(b.player) - thefts(a.player))[0];
+  const [thief] = standings.flatMap((s) => s.players).sort((a, b) => thefts(b) - thefts(a));
 
   const ask = (id: number) => {
     setAsked(asked === id ? null : id);
     if (!steals[id]) send({ t: "steals", word: id });
   };
 
+  /** What a player ended up with. */
+  const hand = (p: Player) => {
+    const words = game.words.filter((w) => w.owner === p.id);
+    const held = [...new Set(words.flatMap((w) => w.tiles.map((t) => marks.get(t.id)).filter(Boolean) as Curse[]))];
+    const open = words.find((w) => w.id === asked);
+    return (
+      <div class="hand" key={p.id}>
+        <div class="row">
+          <PlayerFlag flag={p.flag} size={30} />
+          <span class="name">{p.name}{p.id === you && " (you)"}</span>
+          <span class="score">{p.score}</span>
+        </div>
+        {held.length > 0 && (
+          <p class="held">
+            {held.map((h) => <span key={h} class="curse" title={CURSES[h].about}>{CURSES[h].name}</span>)}
+          </p>
+        )}
+        <div class="words">
+          {words.map((w) => (
+            <button class={`word ${asked === w.id ? "asked" : ""}`} key={w.id} aria-expanded={asked === w.id} onClick={() => ask(w.id)}>
+              {w.tiles.map((t) => {
+                const curse = marks.get(t.id);
+                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />;
+              })}
+            </button>
+          ))}
+        </div>
+        {open && <HowToSteal word={open.tiles.map((t) => t.letter).join("")} steals={steals[open.id]} />}
+      </div>
+    );
+  };
+
+  // You win, your crew wins, the Krakens win, Bess wins.
+  const [winner] = winners;
+  const verb = winner && winner.players.includes(you) === "crew" in winner.side ? "wins" : "win";
   const title = !winners.length
     ? "Nobody called a word"
     : winners.length > 1
       ? "It's a tie"
-      : winners[0].player === you
-        ? "You win"
-        : `${name(winners[0].player)} wins`;
+      : `${sideName(winner.side, you, state.players)} ${verb}`;
 
   return (
     <main class="results">
       <header>
-        <div class="flags">{winners.map((w) => <PlayerFlag key={w.player} flag={who(w.player)?.flag ?? 0} size={72} />)}</div>
+        <div class="flags">{winners.flatMap((w) => w.players).map((id) => <PlayerFlag key={id} flag={who(id)?.flag ?? 0} size={72} />)}</div>
         <h1>{title}</h1>
         <div class="actions">
           {state.coach ? (
@@ -60,36 +94,17 @@ export function Results({ you, state, steals, send, leave }: Table) {
       <section>
         {game.words.length > 0 && <p class="tip">{matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a word to see how it could have been stolen.</p>}
         <ol class="standings">
-          {standings.map((s) => {
-            const words = game.words.filter((w) => w.owner === s.player);
-            const held = [...new Set(words.flatMap((w) => w.tiles.map((t) => marks.get(t.id)).filter(Boolean) as Curse[]))];
-            const open = words.find((w) => w.id === asked);
-            return (
-              <li key={s.player}>
-                <div class="row">
-                  <PlayerFlag flag={who(s.player)?.flag ?? 0} size={30} />
-                  <span class="name">{who(s.player)?.name}{s.player === you && " (you)"}</span>
+          {standings.map((s) => (
+            <li key={JSON.stringify(s.side)}>
+              {"crew" in s.side && (
+                <div class={`row crewrow ${s.side.crew}`}>
+                  <span class="name">{CREWS[s.side.crew]}</span>
                   <span class="score">{s.score}</span>
                 </div>
-                {held.length > 0 && (
-                  <p class="held">
-                    {held.map((h) => <span key={h} class="curse" title={CURSES[h].about}>{CURSES[h].name}</span>)}
-                  </p>
-                )}
-                <div class="words">
-                  {words.map((w) => (
-                    <button class={`word ${asked === w.id ? "asked" : ""}`} key={w.id} aria-expanded={asked === w.id} onClick={() => ask(w.id)}>
-                      {w.tiles.map((t) => {
-                        const curse = marks.get(t.id);
-                        return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />;
-                      })}
-                    </button>
-                  ))}
-                </div>
-                {open && <HowToSteal word={open.tiles.map((t) => t.letter).join("")} steals={steals[open.id]} />}
-              </li>
-            );
-          })}
+              )}
+              {s.players.map((id) => hand(who(id)!))}
+            </li>
+          ))}
         </ol>
       </section>
 
@@ -105,10 +120,10 @@ export function Results({ you, state, steals, send, leave }: Table) {
             <Letters text={heist.word} />
           </div>
         )}
-        {thief && thefts(thief.player) > 0 && (
+        {thief !== undefined && thefts(thief) > 0 && (
           <div>
             <h2>Most steals</h2>
-            <p>{name(thief.player)}, with {thefts(thief.player)}.</p>
+            <p>{name(thief)}, with {thefts(thief)}.</p>
           </div>
         )}
         {game.missed.length > 0 && (

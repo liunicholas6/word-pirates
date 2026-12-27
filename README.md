@@ -86,6 +86,21 @@ long each was possible.
 If you lose your connection, reopen the page to get your seat back. Your words can be stolen while
 you're away. People can also join a game that has already started.
 
+## Pirate crews
+
+In the room, before a game, players can join one of four crews. You pick your own, and the host can pick for
+anyone, bots too. Crews can be of any size, and whoever doesn't join one sails alone. It's a way for somebody
+who would never win by themselves to be a sidekick to somebody who might.
+
+- A crew wins or loses on its combined score.
+- Everyone keeps their own words. You can build on a crewmate's word as you can on your own, with the same
+  word-form rule. That's worth only the letters you add, so nobody takes a crewmate's word if there's another way.
+- Curses stay with whoever holds the cursed word. Crewmates see each other's cursed tiles, and can take a
+  curse off somebody by building on that word. Fog doesn't hide a crewmate's words.
+- Pirate tools go to the crew or lone player with the lowest score, and everyone in the crew can use them. The
+  Bounty License and Treasure Map go by what the crew sees and may call between them, and the map's three
+  treasures are for the whole crew.
+
 ## Party mode
 
 Turn it on in the room's settings to shake things up. Some tiles are cursed, and whoever is last gets
@@ -166,6 +181,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | --- | --- |
 | `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
 | `src/dict.rs` | Word list and word forms |
+| `src/crew.rs` | Pirate crews: who wins or loses with whom |
 | `src/party.rs` | Party mode: what a player gets to see |
 | `src/curses.rs` | The curses |
 | `src/tools.rs` | The pirate tools, and who gets them |

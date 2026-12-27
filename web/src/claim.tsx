@@ -1,5 +1,6 @@
 // Shows how a word was taken: its tiles lift off the board, spell the new word, and land in its owner's hand.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { together } from "./crew";
 import { PlayerFlag } from "./flags";
 import type { Claim, Player, State } from "./protocol";
 import { reducedMotion, tileWas } from "./tiles";
@@ -46,12 +47,16 @@ function headline({ player, took }: Claim, you: number, players: Player[]) {
   const name = (id: number) => (id === you ? "you" : (players.find((p) => p.id === id)?.name ?? "someone"));
   const me = player === you;
   const who = me ? "You" : name(player);
-  const victims = [...new Set(took.map((t) => t.owner))].filter((id) => id !== player).map(name);
+  const owners = [...new Set(took.map((t) => t.owner))];
+  const victims = owners.filter((id) => !together(players, id, player)).map(name);
   if (victims.length) {
     const last = victims.pop();
     return `${who} ${me ? "steal" : "steals"} from ${victims.length ? `${victims.join(", ")} and ` : ""}${last}`;
   }
-  if (took.length) return me ? "You build on your own words" : `${who} builds on their own words`;
+  if (owners.length) {
+    const whose = owners.map((id) => (id === player ? (me ? "your own" : "their own") : id === you ? "your" : `${name(id)}'s`));
+    return `${who} ${me ? "build" : "builds"} on ${whose.join(" and ")} words`;
+  }
   return `${who} ${me ? "make" : "makes"} a new word`;
 }
 
