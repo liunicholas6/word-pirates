@@ -263,7 +263,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
 
 /// The best words nobody called, for the end of the game.
 pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
-    const NOBODY: PlayerId = PlayerId::MAX;
+    const NOBODY: PlayerId = PlayerId(u32::MAX);
     let mut found = plays(dict, &Sight::plain(board, config), NOBODY, 28, 15);
     let common = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
     found.sort_by_key(|p| std::cmp::Reverse((p.word.len(), common(p))));

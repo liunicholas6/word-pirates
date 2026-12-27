@@ -4,7 +4,7 @@
 //! know. The more tiles of one curse a player holds, the stronger it gets. The curse moves with the
 //! tile when the word is taken, and that's the only way to be rid of it. A crewmate can take it too.
 
-use crate::board::{BoardWord, PlayerId, Tile, WordId};
+use crate::board::{BoardWord, PlayerId, Tile, TileId, WordId};
 use crate::config::Config;
 use crate::game::{Game, Phase};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
@@ -77,15 +77,15 @@ impl Amount {
 #[derive(Default)]
 pub struct Curses {
     /// The curse on each cursed tile, by tile id.
-    pub tiles: HashMap<u16, Curse>,
+    pub tiles: HashMap<TileId, Curse>,
     /// When each player last took a word, for Rum.
     naps: HashMap<PlayerId, Nap>,
 }
 
 /// What has happened since a player took a word.
 struct Nap {
-    /// How many tiles had been drawn when they took it.
-    since: u16,
+    /// The first tile fished since then.
+    since: TileId,
     /// How many stacks of Rum have worn off.
     worn_off: u16,
     /// Tiles that others have fished since the last one did.
@@ -122,7 +122,7 @@ impl Curses {
                     deck = config.curses.clone();
                     deck.shuffle(rng);
                 }
-                tiles.insert(rng.gen_range(i * total / n..(i + 1) * total / n) as u16, deck.pop().unwrap());
+                tiles.insert(TileId(rng.gen_range(i * total / n..(i + 1) * total / n) as u16), deck.pop().unwrap());
             }
         }
         Self { tiles, naps: HashMap::new() }
@@ -180,11 +180,11 @@ impl Game {
     }
 
     /// Loose tiles that were fished while `player` was asleep. They can't see those until they wake.
-    pub fn face_down(&self, player: PlayerId) -> Vec<u16> {
+    pub fn face_down(&self, player: PlayerId) -> Vec<TileId> {
         if self.asleep(player).is_none() {
             return vec![];
         }
-        let from = self.party.as_ref().map_or(0, |p| p.curses.naps[&player].since);
+        let from = self.party.as_ref().map_or(TileId(0), |p| p.curses.naps[&player].since);
         self.board.pot.iter().map(|t| t.id).filter(|id| *id >= from).collect()
     }
 
@@ -193,7 +193,7 @@ impl Game {
         if let Some(party) = &mut self.party {
             let naps = &mut party.curses.naps;
             naps.iter_mut().filter(|(p, _)| **p != player).for_each(|(_, nap)| nap.wear_off());
-            naps.insert(player, Nap { since: self.drawn, worn_off: 0, tiles: 0 });
+            naps.insert(player, Nap { since: TileId(self.drawn), worn_off: 0, tiles: 0 });
         }
     }
 

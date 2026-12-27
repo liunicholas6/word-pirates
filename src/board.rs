@@ -2,14 +2,22 @@
 
 use crate::crew::{Crew, Side};
 use crate::letters::{Counts, Letter};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-pub type PlayerId = u32;
-pub type WordId = u32;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlayerId(pub u32);
+
+/// Later words have higher ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct WordId(pub u32);
+
+/// Tiles are numbered in the order they come into the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+pub struct TileId(pub u16);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tile {
-    pub id: u16,
+    pub id: TileId,
     pub letter: Letter,
 }
 
@@ -18,7 +26,7 @@ pub struct PastWord {
     pub word: String,
     pub owner: PlayerId,
     /// The ids of its tiles, letter by letter.
-    pub tiles: Vec<u16>,
+    pub tiles: Vec<TileId>,
 }
 
 #[derive(Clone, Debug)]

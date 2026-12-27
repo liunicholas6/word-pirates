@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{mpsc, oneshot};
-use word_pirates::board::PlayerId;
+use word_pirates::board::{PlayerId, WordId};
 use word_pirates::bot::Level;
 use word_pirates::config::Config;
 use word_pirates::crew::Crew;
@@ -43,8 +43,9 @@ impl Client {
         Self::try_join(room, name, None).await.unwrap()
     }
 
-    fn id(&self) -> PlayerId {
-        self.seat.player
+    /// As the browser gets it.
+    fn id(&self) -> u32 {
+        self.seat.player.0
     }
 
     async fn say(&self, msg: ClientMsg) {
@@ -82,7 +83,7 @@ impl Client {
         self.player(self.id())
     }
 
-    fn player(&self, id: PlayerId) -> &Value {
+    fn player(&self, id: u32) -> &Value {
         self.state["players"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()
     }
 }
@@ -102,7 +103,7 @@ async fn lobby_settings_and_host_powers() {
     assert_eq!(s["config"]["fish_secs"], 2);
     assert_eq!(s["stage"], "lobby", "only the host can start");
 
-    ann.say(ClientMsg::Remove { player: bob.id() }).await;
+    ann.say(ClientMsg::Remove { player: PlayerId(bob.id()) }).await;
     loop {
         let v = bob.next().await;
         if v["t"] == "error" {
@@ -193,7 +194,7 @@ async fn crews_are_made_in_the_lobby() {
     let room = harbor().open().unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
-    let enlist = |player, crew| ClientMsg::Enlist { player, crew };
+    let enlist = |player, crew| ClientMsg::Enlist { player: PlayerId(player), crew };
     let crews = |s: &Value| -> Vec<Value> { s["players"].as_array().unwrap().iter().map(|p| p["crew"].clone()).collect() };
     // Only the host can sign up someone else, such as a bot.
     bob.say(enlist(ann.id(), Some(Crew::Marlin))).await;
@@ -252,7 +253,7 @@ impl Nap {
 /// What the two players must and must not know, worked out from where the tiles went. Fed every
 /// state that one of them received during a game, in order.
 struct Secrets {
-    me: PlayerId,
+    me: u32,
     /// The curse on every tile, as revealed at the end.
     curses: HashMap<u64, String>,
     /// The letters of every word, whoever holds it.
@@ -547,7 +548,7 @@ async fn party_secrets_stay_with_their_holder() {
 
     // The results screen can ask about any word.
     let word = ann.state["game"]["words"][0]["id"].as_u64().unwrap() as u32;
-    ann.say(ClientMsg::Steals { word }).await;
+    ann.say(ClientMsg::Steals { word: WordId(word) }).await;
     loop {
         let v = ann.next().await;
         if v["t"] == "steals" {

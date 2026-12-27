@@ -2,7 +2,7 @@
 
 use axum::extract::ws::Utf8Bytes;
 use crate::advice::{self, Bounty, Map};
-use crate::board::{BoardWord, Place, PlayerId, Tile, WordId};
+use crate::board::{BoardWord, Place, PlayerId, Tile, TileId, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
 use crate::config::Config;
@@ -229,7 +229,7 @@ impl Room {
             rng: StdRng::from_entropy(),
             config: Config::default(),
             players: vec![],
-            host: 0,
+            host: PlayerId(0), // Nobody yet.
             host_away_since: None,
             empty_since: Some(0),
             game: None,
@@ -297,7 +297,7 @@ impl Room {
             .find(|f| !flags(true).any(|u| u == *f))
             .or_else(|| (0..MAX_PLAYERS as u8).find(|f| !flags(false).any(|u| u == *f)))?;
         let name = self.unique_name(name);
-        let id = self.fresh_id() as PlayerId;
+        let id = PlayerId(self.fresh_id() as u32);
         let token = new_token();
         let bot = bot.map(|level| Bot { level, idea: None, fish_at: NEVER });
         self.players.push(Player { id, name, token, flag, conn: None, bot, crew: None, left: false, wins: 0 });
@@ -346,7 +346,7 @@ impl Room {
         let p = self.player(id).unwrap();
         send(&out, &ServerMsg::Welcome { you: id, code: &code, token: &p.token });
         p.conn = Some((conn, out));
-        if self.host == 0 || self.player(self.host).is_none() {
+        if self.player(self.host).is_none() {
             self.host = id;
         }
         if self.host == id {
@@ -1284,7 +1284,7 @@ fn bounties(g: &Game, side: Side, found: &[Bounty]) -> Vec<BountyView> {
 
 /// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
 /// A tile fished while the viewer is asleep stays face down.
-fn event_view(e: &Event, down: &[u16]) -> EventView {
+fn event_view(e: &Event, down: &[TileId]) -> EventView {
     match e {
         &Event::Fish { player, tile, timed_out } => {
             EventView::Fish { player, tile: TileView::new(&tile, down.contains(&tile.id)), timed_out }
@@ -1385,7 +1385,7 @@ mod tests {
         assert_eq!(tool(&seen, "spyglass")["next"], next.to_string());
         assert_eq!(tool(&seen, "spyglass")["tiles"], 36);
         let bounty = &tool(&seen, "bounty_license")["bounties"][0];
-        assert_eq!((&bounty["word"], &bounty["letters"], &bounty["ready"]), (&care.into(), &serde_json::json!(["s"]), &true.into()));
+        assert_eq!((&bounty["word"], &bounty["letters"], &bounty["ready"]), (&care.0.into(), &serde_json::json!(["s"]), &true.into()));
         let map = &tool(&seen, "treasure_map")["map"];
         assert_eq!((&map["length"], &map["words"]), (&5.into(), &serde_json::json!([care])), "{map}");
         let s = seen["pot"].as_array().unwrap().iter().find(|t| t["letter"] == "s").unwrap()["id"].clone();
@@ -1671,7 +1671,7 @@ mod tests {
             t.claim("white");
             assert_eq!(t.scores(), [3, 6, 0], "nothing is taken yet");
             assert_eq!(t.pause(t.cat.player)["offer"]["ways"], serde_json::json!([[2], [1]]), "Bob's TIE, then Ann's");
-            assert_eq!((&t.pause(t.ann)["player"], &t.pause(t.ann)["offer"]), (&t.cat.player.into(), &serde_json::Value::Null));
+            assert_eq!((&t.pause(t.ann)["player"], &t.pause(t.ann)["offer"]), (&t.cat.player.0.into(), &serde_json::Value::Null));
 
             // It's nobody else's choice, and nobody can get in between.
             t.choose(t.ann, way);
@@ -1748,7 +1748,7 @@ mod tests {
         t.claim("white");
         assert_eq!(t.pause(cat)["offer"]["words"][0], serde_json::json!({ "id": hidden[0], "letters": "eit" }));
         let game = serde_json::to_value(t.room.state(Some(cat)).game.unwrap()).unwrap();
-        let word = game["words"].as_array().unwrap().iter().find(|w| w["id"] == hidden[0]).unwrap();
+        let word = game["words"].as_array().unwrap().iter().find(|w| w["id"] == hidden[0].0).unwrap();
         assert!(word["tiles"].as_array().unwrap().iter().all(|t| t["letter"] == "?"), "but it stays hidden on the board");
         assert!(t.pause(t.ann)["offer"].is_null());
     }

@@ -7,14 +7,15 @@ mod common;
 
 use common::on_all_cores;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use word_pirates::board::PlayerId;
 use word_pirates::bot::{self, Bait, Level};
 use word_pirates::config::Config;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::{Event, Game, Phase};
 use word_pirates::lesson::{Lesson, Step};
 
-const YOU: u32 = 0;
-const BOT: u32 = 1;
+const YOU: PlayerId = PlayerId(0);
+const BOT: PlayerId = PlayerId(1);
 
 /// How a lesson went, from the first tile after the script.
 #[derive(Clone, Copy, Debug, Default)]
@@ -69,7 +70,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             for (id, level) in [(YOU, learner), (BOT, Level::Tutor)] {
                 // Someone new to the game is slower than the bots.
                 let slow = if id == YOU { 1.6 } else { 1.0 };
-                ideas[id as usize] = bot::look(dict, bait, &g.sight(id), id, level, &mut rng)
+                ideas[id.0 as usize] = bot::look(dict, bait, &g.sight(id), id, level, &mut rng)
                     .map(|i| (i.word, now + (i.called_in as f64 * slow) as u64));
             }
             let few = g.board.words.iter().filter(|w| w.owner == BOT).count() <= 2;
@@ -82,7 +83,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             Some((at, i)) if at < fish => {
                 now = at.max(now);
                 let (word, _) = ideas[i].take().unwrap();
-                g.call(i as u32, &word, now, dict).unwrap_or_default()
+                g.call(PlayerId(i as u32), &word, now, dict).unwrap_or_default()
             }
             _ => {
                 now = fish;

@@ -4,7 +4,7 @@
 //! whichever side is last, and everybody is told. In a crew, everyone can use it. It lends a skill that
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
-use crate::board::{PlayerId, Tile, WordId};
+use crate::board::{PlayerId, Tile, TileId, WordId};
 use crate::config::Config;
 use crate::crew::Side;
 use crate::dict::Dictionary;
@@ -265,7 +265,7 @@ impl Game {
         self.long_enough(player, word)?;
         let letter = self.next_tile().ok_or(Reject::MissingLetters)?;
         let mut board = self.board.clone();
-        board.pot.push(Tile { id: self.drawn, letter });
+        board.pot.push(Tile { id: TileId(self.drawn), letter });
         board.plan(word, player, dict, self.config.form_rule).map(|_| ())
     }
 

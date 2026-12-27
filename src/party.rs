@@ -2,7 +2,7 @@
 //! (`tools.rs`). The two have nothing to do with each other, except that both change what a player
 //! gets to see.
 
-use crate::board::{Board, PlayerId};
+use crate::board::{Board, PlayerId, TileId};
 use crate::config::Config;
 use crate::crew::Side;
 use crate::curses::Curses;
@@ -80,7 +80,7 @@ impl Game {
     }
 
     /// Loose tiles that none of these players can see yet.
-    fn face_down_for(&self, players: &[PlayerId]) -> Vec<u16> {
+    fn face_down_for(&self, players: &[PlayerId]) -> Vec<TileId> {
         let Some((&first, rest)) = players.split_first() else { return vec![] };
         let mut down = self.face_down(first);
         for &p in rest {

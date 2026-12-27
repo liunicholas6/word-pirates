@@ -11,9 +11,10 @@ use word_pirates::game::*;
 use word_pirates::tools::Tool;
 
 /// Ann and Bob are in a crew. Cat sails alone.
-const ANN: PlayerId = 1;
-const BOB: PlayerId = 2;
-const CAT: PlayerId = 3;
+const ANN: PlayerId = PlayerId(1);
+const BOB: PlayerId = PlayerId(2);
+const CAT: PlayerId = PlayerId(3);
+const DAN: PlayerId = PlayerId(4);
 const KRAKEN: Side = Side::Crew(Crew::Kraken);
 
 fn dict() -> &'static Dictionary {
@@ -96,9 +97,9 @@ fn the_leader_is_whoever_has_the_best_side() {
     own(&mut g, CAT, "dog");
     own(&mut g, ANN, "tie");
     own(&mut g, BOB, "zebra");
-    g.add_player(4);
+    g.add_player(DAN);
     g.put_in_pot("wh");
-    assert_eq!(call(&mut g, 4, "white").took[0].owner, ANN);
+    assert_eq!(call(&mut g, DAN, "white").took[0].owner, ANN);
 }
 
 #[test]

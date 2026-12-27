@@ -7,10 +7,10 @@ use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
 use word_pirates::letters::Letter;
 
-const A: PlayerId = 1;
-const B: PlayerId = 2;
-const C: PlayerId = 3;
-const D: PlayerId = 4;
+const A: PlayerId = PlayerId(1);
+const B: PlayerId = PlayerId(2);
+const C: PlayerId = PlayerId(3);
+const D: PlayerId = PlayerId(4);
 
 fn dict() -> &'static Dictionary {
     static D: OnceLock<Dictionary> = OnceLock::new();
@@ -72,7 +72,7 @@ fn rejections_say_why() {
     assert_eq!(claim(&mut g, A, "aet", 0, dict()), Err(Reject::NotAWord));
     assert_eq!(claim(&mut g, A, "ate!", 0, dict()), Err(Reject::NotAWord));
     assert_eq!(claim(&mut g, A, "teas", 0, dict()), Err(Reject::MissingLetters));
-    assert_eq!(claim(&mut g, 9, "tea", 0, dict()), Err(Reject::NotPlaying));
+    assert_eq!(claim(&mut g, PlayerId(9), "tea", 0, dict()), Err(Reject::NotPlaying));
     assert_eq!(pot(&g), "aeqt", "a rejected call changes nothing");
 }
 
@@ -420,9 +420,9 @@ fn tiles_are_conserved_through_random_games() {
                 let (p, w) = (*players.choose(&mut rng).unwrap(), common.choose(&mut rng).unwrap());
                 if let Ok(c) = claim(&mut g, p, w, now, dict()) {
                     // The browser shows which tile went where.
-                    let letters: HashMap<u16, Letter> =
+                    let letters: HashMap<TileId, Letter> =
                         g.board.words.iter().flat_map(|w| &w.tiles).map(|t| (t.id, t.letter)).collect();
-                    let spelled = |ids: &[u16]| ids.iter().map(|id| letters[id]).collect::<String>();
+                    let spelled = |ids: &[TileId]| ids.iter().map(|id| letters[id]).collect::<String>();
                     assert_eq!(spelled(&c.tiles), c.word);
                     assert!(c.took.iter().all(|t| spelled(&t.tiles) == t.word && t.tiles.iter().all(|id| c.tiles.contains(id))));
                     claims += 1;
@@ -433,13 +433,13 @@ fn tiles_are_conserved_through_random_games() {
                     assert!(c.took.iter().all(|t| !dict().is_blocked(&c.word, &t.word, FormRule::Root)));
                 }
             }
-            let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
+            let mut ids: Vec<TileId> = g.board.pot.iter().map(|t| t.id).collect();
             for w in &g.board.words {
                 assert_eq!(w.tiles.iter().map(|t| t.letter).collect::<String>(), w.text);
                 ids.extend(w.tiles.iter().map(|t| t.id));
             }
             ids.sort_unstable();
-            assert_eq!(ids, (0..g.drawn).collect::<Vec<_>>());
+            assert_eq!(ids, (0..g.drawn).map(TileId).collect::<Vec<_>>());
             now = g.deadline;
             g.tick(now);
         }

@@ -15,9 +15,9 @@ use word_pirates::letters::Counts;
 use word_pirates::party::*;
 use word_pirates::tools::*;
 
-const A: PlayerId = 1;
-const B: PlayerId = 2;
-const C: PlayerId = 3;
+const A: PlayerId = PlayerId(1);
+const B: PlayerId = PlayerId(2);
+const C: PlayerId = PlayerId(3);
 
 fn dict() -> &'static Dictionary {
     static D: OnceLock<Dictionary> = OnceLock::new();
@@ -50,7 +50,7 @@ fn own(g: &mut Game, player: PlayerId, word: &str, curse: Option<Curse>, now: u6
     id
 }
 
-fn tiles(g: &Game, id: WordId) -> Vec<u16> {
+fn tiles(g: &Game, id: WordId) -> Vec<TileId> {
     g.board.words.iter().find(|w| w.id == id).unwrap().tiles.iter().map(|t| t.id).collect()
 }
 
@@ -62,8 +62,8 @@ fn tiles_are_cursed_evenly_and_only_in_party_mode() {
         let g = Game::new(Config { party: true, party_amount: amount, ..Config::default() }, &[A, B], 1, 0);
         let t = &g.party.unwrap().curses.tiles;
         assert_eq!(t.len(), n);
-        assert!(t.keys().all(|id| *id < 144));
-        assert!(t.keys().filter(|id| **id < 72).count().abs_diff(n / 2) <= 1, "spread over the game");
+        assert!(t.keys().all(|id| id.0 < 144));
+        assert!(t.keys().filter(|id| id.0 < 72).count().abs_diff(n / 2) <= 1, "spread over the game");
         for c in Curse::ALL {
             assert!([n / 3, n.div_ceil(3)].contains(&t.values().filter(|x| **x == c).count()), "{c:?}");
         }
@@ -184,14 +184,14 @@ fn tiles_fished_while_asleep_stay_face_down() {
     let mut fish = |g: &mut Game| {
         now += 1000;
         g.fish(g.current().unwrap(), now).unwrap();
-        g.drawn - 1
+        TileId(g.drawn - 1)
     };
     let old = [fish(&mut g), fish(&mut g)];
     let cat = own(&mut g, A, "cat", None, 0);
     for t in &tiles(&g, cat)[..2] {
         g.party.as_mut().unwrap().curses.tiles.insert(*t, Curse::Rum);
     }
-    g.board.pot.retain(|t| t.id < 1000);
+    g.board.pot.retain(|t| t.id.0 < 1000);
     assert!(g.face_down(A).is_empty(), "what was there before can still be seen");
     let new = [fish(&mut g), fish(&mut g)];
     assert_eq!((g.face_down(A), g.face_down(B)), (new.to_vec(), vec![]), "A's own tile too");
@@ -232,7 +232,7 @@ fn fog_hides_a_share_of_everyone_elses_words() {
     // The same twelve words, split between one, two or four other players.
     const WORDS: [&str; 12] =
         ["cat", "dog", "pig", "emu", "fox", "jar", "wok", "hub", "vet", "lid", "sun", "yak"];
-    for others in [vec![2], vec![2, 3], vec![2, 3, 4, 5]] {
+    for others in [vec![B], vec![B, C], [2, 3, 4, 5].map(PlayerId).to_vec()] {
         let mut g = party(&[&[A][..], &others].concat());
         let ids: Vec<WordId> =
             WORDS.iter().zip(others.iter().cycle()).map(|(w, p)| own(&mut g, *p, w, None, 0)).collect();
@@ -625,13 +625,13 @@ fn party_games_hold_together() {
                 }
                 advice = advice.max(t.elapsed());
             }
-            let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
+            let mut ids: Vec<TileId> = g.board.pot.iter().map(|t| t.id).collect();
             for w in &g.board.words {
                 assert_eq!(w.tiles.iter().map(|t| t.letter).collect::<String>(), w.text);
                 ids.extend(w.tiles.iter().map(|t| t.id));
             }
             ids.sort_unstable();
-            assert_eq!(ids, (0..g.drawn).collect::<Vec<_>>());
+            assert_eq!(ids, (0..g.drawn).map(TileId).collect::<Vec<_>>());
             now = g.deadline;
             seen.extend(g.tick(now).iter().map(std::mem::discriminant));
         }

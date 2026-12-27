@@ -1,7 +1,7 @@
 //! Messages between browser and server, as JSON over a WebSocket.
 //! `web/src/protocol.ts` mirrors this file.
 
-use crate::board::{PlayerId, Tile, WordId};
+use crate::board::{PlayerId, Tile, TileId, WordId};
 use crate::bot::{Level, Play};
 use crate::config::Config;
 use crate::crew::{Crew, Side};
@@ -123,7 +123,7 @@ pub struct GameView<'a> {
     pub claims: &'a [Claim],
     /// Cursed tiles this player knows about: their own and their crewmates', or all of them once the
     /// game is over.
-    pub marks: Vec<(u16, Curse)>,
+    pub marks: Vec<(TileId, Curse)>,
     /// The curses this player has. Nobody else is told.
     pub curses: Vec<CurseView>,
     /// The tools this player and their crew have, and what those show. No other side is told what they
@@ -149,7 +149,7 @@ pub struct WordView {
 /// A tile as far as a player can see it.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct TileView {
-    pub id: u16,
+    pub id: TileId,
     /// Nothing if it's face down. That's sent as a question mark.
     #[serde(serialize_with = "letter_or_question_mark")]
     pub letter: Option<Letter>,
@@ -254,7 +254,7 @@ pub struct MapView {
     /// How common the word is, from 0 (rare) to 100 (everyday).
     pub known: u8,
     /// Loose tiles it needs, and whole words it takes.
-    pub tiles: Vec<u16>,
+    pub tiles: Vec<TileId>,
     pub words: Vec<WordId>,
     /// The tiles for its first letters, as many as have been given away, and for its last. They are
     /// loose or in one of those words.

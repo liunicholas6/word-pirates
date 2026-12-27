@@ -78,18 +78,18 @@ fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use crate::board::{BoardWord, Place};
+    use crate::board::{BoardWord, Place, WordId};
     use crate::crew::Crew;
     use super::*;
 
-    const ME: PlayerId = 1;
-    const BESS: PlayerId = 2;
-    const GUS: PlayerId = 3;
+    const ME: PlayerId = PlayerId(1);
+    const BESS: PlayerId = PlayerId(2);
+    const GUS: PlayerId = PlayerId(3);
 
     fn board(words: &[(PlayerId, &str)]) -> Board {
         let words = words.iter().enumerate();
         let words = words.map(|(i, &(owner, text))| BoardWord {
-            id: i as u32,
+            id: WordId(i as u32),
             owner,
             text: text.into(),
             tiles: vec![],

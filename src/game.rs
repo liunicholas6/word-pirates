@@ -1,7 +1,7 @@
 //! The rules of the game. No clocks, sockets or global state: callers pass in the time
 //! (milliseconds), so every rule can be tested exactly.
 
-use crate::board::{Board, BoardWord, PastWord, Place, PlayerId, Tile, WordId};
+use crate::board::{Board, BoardWord, PastWord, Place, PlayerId, Tile, TileId, WordId};
 use crate::config::Config;
 use crate::crew::Side;
 use crate::curses::Sleep;
@@ -71,7 +71,7 @@ pub struct Claim {
     pub word_id: WordId,
     pub word: String,
     /// The ids of its tiles, letter by letter. The ones that aren't in `took` were loose.
-    pub tiles: Vec<u16>,
+    pub tiles: Vec<TileId>,
     /// The words this one took, with their owners at the time.
     pub took: Vec<PastWord>,
     pub from_pot: usize,
@@ -158,7 +158,7 @@ impl Game {
             next: None,
             turn,
             last_fish: None,
-            next_word: 1,
+            next_word: WordId(1),
             before: None,
             rng,
             config,
@@ -299,7 +299,7 @@ impl Game {
 
     fn draw(&mut self, now: u64, timed_out: bool) -> Vec<Event> {
         let letter = self.next.take().expect("the tile limit is never above the bag size");
-        let tile = Tile { id: self.drawn, letter };
+        let tile = Tile { id: TileId(self.drawn), letter };
         self.drawn += 1;
         self.board.pot.push(tile);
         self.last_fish = Some((self.board.places[self.turn].player, now));
@@ -439,7 +439,7 @@ impl Game {
         let mut past: Vec<PastWord> = taken.into_iter().flat_map(|w| w.past).collect();
         past.extend(took.iter().cloned());
         let id = self.next_word;
-        self.next_word += 1;
+        self.next_word.0 += 1;
         let tile_ids = tiles.iter().map(|t| t.id).collect();
         self.board.words.push(BoardWord { id, owner: player, text: word.clone(), tiles, past });
         Claim { player, word_id: id, word, tiles: tile_ids, took, from_pot }
@@ -447,7 +447,7 @@ impl Game {
 
     /// Most letters first. Ties go to the longest word, then to whoever made theirs first.
     pub fn standings(&self) -> Vec<Standing> {
-        let mut rows: Vec<(Standing, WordId)> = self
+        let mut rows: Vec<(Standing, Option<WordId>)> = self
             .board
             .sides(self.turn_order())
             .into_iter()
@@ -460,10 +460,10 @@ impl Game {
                     words: self.board.words_of_side(side).count(),
                     rank: 0,
                 };
-                (row, longest.map_or(WordId::MAX, |w| w.id))
+                (row, longest.map(|w| w.id))
             })
             .collect();
-        let key = |r: &(Standing, WordId)| (Reverse((r.0.score, r.0.longest.len())), r.1);
+        let key = |r: &(Standing, Option<WordId>)| (Reverse((r.0.score, r.0.longest.len())), r.1);
         rows.sort_by_key(key);
         let keys: Vec<_> = rows.iter().map(key).collect();
         for (i, row) in rows.iter_mut().enumerate() {
@@ -475,7 +475,7 @@ impl Game {
     #[doc(hidden)]
     pub fn put_in_pot(&mut self, letters: &str) {
         for letter in Letter::each_in(letters) {
-            let id = 1000 + self.board.pot.len() as u16 + 100 * self.next_word as u16;
+            let id = TileId(1000 + self.board.pot.len() as u16 + 100 * self.next_word.0 as u16);
             self.board.pot.push(Tile { id, letter });
         }
     }
