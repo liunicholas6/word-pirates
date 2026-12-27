@@ -473,13 +473,13 @@ fn the_game_stops_to_announce_a_tool() {
         assert_eq!(g.paused_for(g.deadline), 0);
         g.tick(g.deadline);
     }
-    let now = g.deadline - 20_000;
-    assert_eq!(g.paused_for(now), 10_000, "and then the usual 10 seconds to fish");
+    let now = g.deadline - 40_000;
+    assert_eq!(g.paused_for(now), 30_000, "and then the usual 10 seconds to fish");
     g.put_in_pot("dog");
     let turn = g.current().unwrap();
-    assert_eq!(call(&mut g, B, "dog", now + 9_999), Err(Reject::Paused));
-    assert!(g.fish(turn, now + 9_999).is_none() && g.tick(now + 9_999).is_empty());
-    assert!(call(&mut g, B, "dog", now + 10_000).is_ok());
+    assert_eq!(call(&mut g, B, "dog", now + 29_999), Err(Reject::Paused));
+    assert!(g.fish(turn, now + 29_999).is_none() && g.tick(now + 29_999).is_empty());
+    assert!(call(&mut g, B, "dog", now + 30_000).is_ok());
 
     // Everyone is ready after 3 seconds.
     let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
@@ -487,8 +487,8 @@ fn the_game_stops_to_announce_a_tool() {
     while g.drawn < 36 {
         g.tick(g.deadline);
     }
-    let now = g.deadline - 17_000;
-    assert_eq!((g.resume(now), g.paused_for(now), g.deadline), (7_000, 0, now + 10_000));
+    let now = g.deadline - 37_000;
+    assert_eq!((g.resume(now), g.paused_for(now), g.deadline), (27_000, 0, now + 10_000));
     assert_eq!(g.resume(now), 0);
     let turn = g.current().unwrap();
     assert!(g.fish(turn, now).is_some());

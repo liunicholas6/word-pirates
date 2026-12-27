@@ -122,12 +122,26 @@ export interface Standing {
   rank: number;
 }
 
+/** Nobody can fish or call until this is over. */
+export type Pause = {
+  /** Until play goes on by itself. */
+  ms_left: number;
+} & Award;
+
+/** Everyone is told that `player` got a tool, and `ready` lists who is done reading. */
+export interface Award {
+  kind: "award";
+  player: number;
+  tool: Tool;
+  ready: number[];
+}
+
 export interface Game {
   phase: "fishing" | "last_call" | "over";
   current: number | null;
+  /** How long the turn lasts, counted from when play goes on if it's standing still. */
   ms_left: number;
   ms_total: number;
-  paused: boolean;
   tiles_left: number;
   /** Tiles fished while I was asleep have a question mark for a letter. */
   pot: Tile[];
@@ -142,8 +156,8 @@ export interface Game {
   tools: HeldTool[];
   /** Who has which tools. */
   holders: { player: number; tool: Tool; tiles: number }[];
-  /** The game has stopped to announce this. */
-  award: { player: number; tool: Tool; ms_left: number; ready: number[] } | null;
+  /** What the game is standing still for. */
+  pause: Pause | null;
   standings: Standing[] | null;
   missed: { word: string; swing: number; took: string[] }[];
 }

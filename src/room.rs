@@ -8,6 +8,7 @@ use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, PlayerId, Reject
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::party::how_known;
+use crate::pause::PauseReason;
 use crate::protocol::*;
 use crate::tools::{HeldTool, Tool};
 use axum::extract::ws::Utf8Bytes;
@@ -164,8 +165,6 @@ struct Room {
     /// Answers to "how could this have been stolen?", worked out once each.
     steals: HashMap<WordId, Vec<Steal>>,
     finds: HashMap<PlayerId, Finds>,
-    /// Who is done reading about the latest tool.
-    ready: Vec<PlayerId>,
     /// This room is a lesson.
     coach: Option<Coach>,
     next_id: u64,
@@ -193,7 +192,6 @@ impl Room {
             missed: vec![],
             steals: HashMap::new(),
             finds: HashMap::new(),
-            ready: vec![],
             coach: None,
             next_id: 1,
             version: 0,
@@ -337,6 +335,7 @@ impl Room {
         self.dirty = true;
         self.schedule_bot_fish();
         self.check_presence();
+        self.resume_if_all_ready();
         if self.host == id {
             self.pass_host();
         }
@@ -382,6 +381,7 @@ impl Room {
                     self.player(seat.player).unwrap().conn = None;
                     self.dirty = true;
                     self.check_presence();
+                    self.resume_if_all_ready();
                 }
             }
             Cmd::Msg { seat, msg } if self.is_live(seat) => self.message(seat.player, msg),
@@ -661,17 +661,34 @@ impl Room {
         }
     }
 
-    /// Go on with the game as soon as everyone has read about the tool.
+    /// `id` has read about the tool.
     fn ready(&mut self, id: PlayerId) {
-        let now = self.now();
-        let Some(game) = self.game.as_mut().filter(|g| g.paused_for(now) > 0) else { return };
-        if !self.ready.contains(&id) {
-            self.ready.push(id);
+        let pause = self.game.as_mut().and_then(|g| g.pause.as_mut());
+        let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &mut p.why) else { return };
+        if !ready.contains(&id) {
+            ready.push(id);
+            self.dirty = true;
         }
-        self.dirty = true;
-        if self.players.iter().filter(|p| p.conn.is_some()).all(|p| self.ready.contains(&p.id)) {
+        self.resume_if_all_ready();
+    }
+
+    /// Go on with the game as soon as everyone who is here has read about the tool.
+    fn resume_if_all_ready(&mut self) {
+        let pause = self.game.as_ref().and_then(|g| g.pause.as_ref());
+        let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &p.why) else { return };
+        let mut here = self.players.iter().filter(|p| p.conn.is_some()).peekable();
+        if here.peek().is_some() && here.all(|p| ready.contains(&p.id)) {
+            self.resume();
+        }
+    }
+
+    /// Cut a pause short.
+    fn resume(&mut self) {
+        let now = self.now();
+        if let Some(game) = &mut self.game {
             let rest = game.resume(now);
             self.shift_bots(-(rest as i64));
+            self.dirty = true;
         }
     }
 
@@ -702,7 +719,6 @@ impl Room {
         let over = events.contains(&Event::Over);
         let pause = self.game.as_ref().map_or(0, |g| g.paused_for(self.now()));
         if pause > 0 && events.iter().any(|e| matches!(e, Event::Equipped { .. })) {
-            self.ready.clear();
             self.shift_bots(pause as i64);
         }
         let fished = events.iter().any(|e| matches!(e, Event::Fish { .. }));
@@ -832,7 +848,7 @@ impl Room {
             return wake.min(self.coach.as_ref().and_then(|c| c.act_at).unwrap_or(NEVER));
         }
         if let Some(g) = self.game.as_ref().filter(|g| g.phase != Phase::Over) {
-            wake = wake.min(self.turn_deadline(g));
+            wake = wake.min(self.turn_deadline(g)).min(g.pause.as_ref().map_or(NEVER, |p| p.until));
             for b in self.players.iter().filter(|p| !p.left).filter_map(|p| p.bot.as_ref()) {
                 wake = wake.min(b.fish_at).min(b.idea.as_ref().map_or(NEVER, |i| i.call_at));
             }
@@ -863,6 +879,9 @@ impl Room {
         if self.holding() {
             self.follow_script();
             return true;
+        }
+        if self.game.as_mut().and_then(|g| g.finished_pause(now)).is_some() {
+            self.dirty = true;
         }
         // Bots first, so one that beats the clock by a hair isn't robbed by the tick.
         let due: Vec<(PlayerId, Option<String>, bool)> = self
@@ -950,10 +969,9 @@ impl Room {
                 ms_left: match over {
                     true => 0,
                     false if self.holding() => secs as u64 * 1000,
-                    false => g.deadline.saturating_sub(now),
+                    false => g.deadline.saturating_sub(now + g.paused_for(now)),
                 },
                 ms_total: secs as u64 * 1000,
-                paused: self.empty_since.is_some(),
                 tiles_left: g.tiles_left(),
                 pot: if down.is_empty() {
                     Cow::Borrowed(&g.board.pot[..])
@@ -982,12 +1000,7 @@ impl Room {
                     .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
                     .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn })
                     .collect(),
-                award: g.log.iter().rev().find_map(|e| match e {
-                    Event::Equipped { player, tool } if g.paused_for(now) > 0 => {
-                        Some(AwardView { player: *player, tool: *tool, ms_left: g.paused_for(now), ready: &self.ready })
-                    }
-                    _ => None,
-                }),
+                pause: g.pause.as_ref().map(|p| PauseView { ms_left: g.paused_for(now), why: &p.why }),
                 standings: over.then(|| g.standings()),
                 missed: &self.missed,
             }
@@ -1253,22 +1266,83 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(500)).await;
             room.tick();
         }
-        let award = |room: &Room| serde_json::to_value(room.state(Some(bob)).game.unwrap().award).unwrap();
-        assert_eq!(award(&room)["ms_left"], 10_000);
+        let pause = |room: &Room| serde_json::to_value(room.state(Some(bob)).game.unwrap().pause).unwrap();
+        let turn_left = |room: &Room| room.state(None).game.unwrap().ms_left;
+        assert_eq!((&pause(&room)["kind"], &pause(&room)["ms_left"]), (&"award".into(), &30_000.into()));
         let fish_at = room.players[2].bot.as_ref().unwrap().fish_at;
-        assert!(fish_at == NEVER || fish_at > room.now() + 10_000, "bots wait too");
+        assert!(fish_at == NEVER || fish_at > room.now() + 30_000, "bots wait too");
         tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(turn_left(&room), 10_000, "the clock stands still");
         room.ready(ann);
         room.ready(ann);
-        assert_eq!((&award(&room)["ms_left"], &award(&room)["ready"]), (&6000.into(), &serde_json::json!([ann])));
+        assert_eq!((&pause(&room)["ms_left"], &pause(&room)["ready"]), (&26_000.into(), &serde_json::json!([ann])));
         room.ready(bob);
-        assert!(award(&room).is_null());
+        assert!(pause(&room).is_null());
         let g = room.game.as_ref().unwrap();
         assert_eq!(g.deadline, room.now() + 10_000);
         let after = room.players[2].bot.as_ref().unwrap().fish_at;
-        assert!(after == fish_at || after == fish_at - 6000);
+        assert!(after == fish_at || after == fish_at - 26_000);
         room.ready(bob);
         assert_eq!(room.game.as_ref().unwrap().deadline, room.now() + 10_000, "only once");
+    }
+
+    /// Ann got a tool, and Bob is slow to read about it.
+    struct Announcement {
+        room: Room,
+        bob: Seat,
+        to_ann: mpsc::Receiver<Utf8Bytes>,
+        _to_bob: mpsc::Receiver<Utf8Bytes>,
+        _ideas: mpsc::Receiver<Cmd>,
+    }
+
+    impl Announcement {
+        fn new() -> Self {
+            let (tx, _ideas) = mpsc::channel(4096);
+            let mut room = test_room(tx);
+            let mut join = |name| {
+                let (out, inbox) = mpsc::channel(4096);
+                (room.join(name, None, out).unwrap(), inbox)
+            };
+            let ((ann, to_ann), (bob, _to_bob)) = (join("Ann"), join("Bob"));
+            room.config = Config { party: true, curses: vec![], ..Config::default() };
+            room.start();
+            let now = room.now();
+            let why = PauseReason::Award { player: ann.player, tool: Tool::Spyglass, ready: vec![] };
+            room.game.as_mut().unwrap().pause(why, 30_000, now);
+            room.ready(ann.player);
+            Self { room, bob, to_ann, _to_bob, _ideas }
+        }
+
+        fn paused(&self) -> bool {
+            self.room.state(None).game.unwrap().pause.is_some()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_for_a_reader_who_is_gone() {
+        for leaves in [false, true] {
+            let mut t = Announcement::new();
+            assert!(t.paused());
+            match leaves {
+                true => t.room.message(t.bob.player, ClientMsg::Leave),
+                false => t.room.handle(Cmd::Gone { seat: t.bob }),
+            }
+            assert!(!t.paused());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn everyone_is_told_when_a_pause_runs_out() {
+        let mut t = Announcement::new();
+        t.room.publish();
+        while t.to_ann.try_recv().is_ok() {}
+        assert_eq!(t.room.next_wake(), t.room.now() + 30_000);
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        t.room.tick();
+        t.room.publish();
+        let state: serde_json::Value = serde_json::from_str(&t.to_ann.try_recv().unwrap()).unwrap();
+        assert!(state["game"]["pause"].is_null());
+        assert_eq!((&state["game"]["ms_left"], &state["game"]["tiles_left"]), (&10_000.into(), &144.into()));
     }
 
     /// Ann has a Spyglass until the fifth tile, when the next tool is due. Bob fishes first.
@@ -1394,7 +1468,7 @@ mod tests {
         assert!(t.game().paused_for(now) > 0 && !t.game().has_tool(ann, Tool::Spyglass));
         assert_eq!((t.owner("dog"), t.queued()), (Some(ann), None));
         let deadline = t.game().deadline;
-        assert!(deadline > now + 15_000, "a full turn after the pause");
+        assert!(deadline > now + 35_000, "a full turn after the pause");
     }
 
     #[tokio::test]
