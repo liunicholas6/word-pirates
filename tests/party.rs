@@ -42,9 +42,8 @@ fn own(g: &mut Game, player: PlayerId, word: &str, curse: Option<Curse>, now: u6
     g.lift_curses();
     let e = call(g, player, word, now).unwrap();
     g.board.tiles = cursed;
-    let Event::Claim(c) = &e[0] else { panic!("{e:?}") };
-    let w = g.board.words.iter().find(|w| w.id == c.word_id).unwrap();
-    let (id, tile) = (w.id, w.tiles[0]);
+    let Event::Claim(id) = e[0] else { panic!("{e:?}") };
+    let tile = g.board.words[id].tiles[0];
     if let Some(c) = curse {
         g.board.tiles[tile].curse = Some(c);
     }
@@ -52,7 +51,7 @@ fn own(g: &mut Game, player: PlayerId, word: &str, curse: Option<Curse>, now: u6
 }
 
 fn tiles(g: &Game, id: WordId) -> Vec<TileId> {
-    g.board.words.iter().find(|w| w.id == id).unwrap().tiles.clone()
+    g.board.words[id].tiles.clone()
 }
 
 #[test]
@@ -239,7 +238,7 @@ fn fog_hides_a_share_of_everyone_elses_words() {
             WORDS.iter().zip(others.iter().cycle()).map(|(w, p)| own(&mut g, *p, w, None, 0)).collect();
         for (stacks, cursed) in ["zebra", "quilt", "ninth", "bingo"].iter().enumerate() {
             assert_eq!(g.fogged(A), ids[..3 * stacks], "{} players", others.len() + 1);
-            assert_eq!(g.sight(A).board.words.len(), g.board.words.len() - 3 * stacks);
+            assert_eq!(g.sight(A).board.in_play.len(), g.board.in_play.len() - 3 * stacks);
             own(&mut g, A, cursed, Some(Curse::Fog), 0);
         }
         assert_eq!(g.fogged(A), ids, "in the thick of it");
@@ -402,7 +401,7 @@ fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
 }
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
-    let w = g.board.words.iter().find(|w| w.id == b.word).unwrap();
+    let w = &g.board.words[b.word];
     (w.text.clone(), b.letters(&g.board).unwrap().letters().collect())
 }
 
@@ -543,7 +542,7 @@ fn hindsight_finds_steals_from_any_moment_in_the_game() {
     let own = |g: &mut Game, p, w: &str, t| {
         g.put_in_pot(w);
         g.call(p, w, t, dict()).unwrap();
-        g.board.words.last().unwrap().id
+        *g.board.in_play.last().unwrap()
     };
     let tea = own(&mut g, A, "tea", 0);
     // An M lies loose from 1 s to 6 s, then goes into another word.
@@ -571,7 +570,7 @@ fn hindsight_follows_the_form_rule_but_lists_each_root_once() {
     let mut g = Game::new(config, &[A, B], 1, 0);
     g.put_in_pot("bakesrd");
     call(&mut g, A, "bake", 0).unwrap();
-    let bake = g.board.words[0].id;
+    let bake = g.board.in_play[0];
     g.finish(20_000);
     let forms = steals(&g, dict(), bake, 50).into_iter().filter(|s| dict().same_root(&s.word, "bake")).count();
     assert_eq!(forms, 1);
@@ -619,7 +618,7 @@ fn party_games_hold_together() {
                 }
                 let t = std::time::Instant::now();
                 for bounty in bounties(dict(), &g.sight(p), &g.to_come(Side::Alone(p)), &[]) {
-                    assert!(g.board.words.iter().any(|w| w.id == bounty.word));
+                    assert!(g.board.in_play.contains(&bounty.word));
                 }
                 if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
@@ -627,7 +626,7 @@ fn party_games_hold_together() {
                 advice = advice.max(t.elapsed());
             }
             let mut ids: Vec<TileId> = g.board.pot.clone();
-            for w in &g.board.words {
+            for (_, w) in g.board.words_in_play() {
                 assert_eq!(g.board.tiles.spell(&w.tiles).collect::<String>(), w.text);
                 ids.extend(&w.tiles);
             }
@@ -636,9 +635,9 @@ fn party_games_hold_together() {
             now = g.deadline;
             seen.extend(g.tick(now).iter().map(std::mem::discriminant));
         }
-        for w in g.board.words.clone() {
+        for (id, w) in g.board.words_in_play() {
             let t = std::time::Instant::now();
-            for s in steals(&g, dict(), w.id, 3) {
+            for s in steals(&g, dict(), id, 3) {
                 assert!(Counts::of(&w.text).fits_in(&Counts::of(&s.word)) && s.secs > 0);
                 let extra = s.letters.len() + s.with.iter().map(String::len).sum::<usize>();
                 assert_eq!(w.text.len() + extra, s.word.len());

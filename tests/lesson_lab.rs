@@ -13,6 +13,7 @@ use word_pirates::config::Config;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::{Event, Game, Phase};
 use word_pirates::lesson::{Lesson, Step};
+use word_pirates::protocol::ClaimView;
 
 const YOU: PlayerId = PlayerId(0);
 const BOT: PlayerId = PlayerId(1);
@@ -73,7 +74,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
                 ideas[id.0 as usize] = bot::look(dict, bait, &g.sight(id), id, level, &mut rng)
                     .map(|i| (i.word, now + (i.called_in as f64 * slow) as u64));
             }
-            let few = g.board.words.iter().filter(|w| w.owner == BOT).count() <= 2;
+            let few = g.board.words_of(BOT).count() <= 2;
             waits.extend(ideas[1].as_ref().filter(|_| few).map(|i| (i.1 - now) as f64 / 1000.0));
             fish_at = now + if g.current() == Some(YOU) { rng.gen_range(3000..9000) } else { Level::Tutor.fish_delay(&mut rng) };
         }
@@ -102,7 +103,8 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             }
         };
         changed = !events.is_empty();
-        if let Some(Event::Claim(c)) = events.first() {
+        if let Some(&Event::Claim(word)) = events.first() {
+            let c = ClaimView::new(word, &g.board);
             if c.took.iter().any(|t| t.owner == YOU) && c.player == BOT {
                 l.robbed += 1.0;
             }

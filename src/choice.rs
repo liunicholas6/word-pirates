@@ -65,7 +65,7 @@ pub fn worth_asking(plans: &[Plan], board: &Board, player: PlayerId, curses: boo
 /// Whether `plan` takes at least as much from every other side as `other` does, and no more from
 /// `player`'s.
 fn as_good(plan: &Plan, other: &Plan, board: &Board, player: PlayerId) -> bool {
-    board.words.iter().map(|w| board.side(w.owner)).all(|side| {
+    board.words_in_play().map(|(_, w)| board.side(w.owner)).all(|side| {
         let (this, that) = (letters_from(plan, board, side), letters_from(other, board, side));
         if side == board.side(player) { this <= that } else { this >= that }
     })
@@ -78,7 +78,7 @@ fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use crate::board::{BoardWord, Place, WordId};
+    use crate::board::{Place, Word, WordId};
     use crate::crew::Crew;
     use super::*;
 
@@ -87,19 +87,16 @@ mod tests {
     const GUS: PlayerId = PlayerId(3);
 
     fn board(words: &[(PlayerId, &str)]) -> Board {
-        let words = words.iter().enumerate();
-        let words = words.map(|(i, &(owner, text))| BoardWord {
-            id: WordId(i as u32),
-            owner,
-            text: text.into(),
-            tiles: vec![],
-            past: vec![],
-        });
-        Board { words: words.collect(), ..Board::default() }
+        let mut board = Board::default();
+        for &(owner, text) in words {
+            board.add_word(Word { owner, text: text.into(), tiles: vec![], took: vec![] });
+        }
+        board
     }
 
-    fn taking(steals: &[usize]) -> Plan {
-        Plan { steals: steals.to_vec(), from_pot: Counts::NONE, letters_from_opponents: 0, letters_from_own_side: 0 }
+    fn taking(steals: &[u32]) -> Plan {
+        let steals = steals.iter().copied().map(WordId).collect();
+        Plan { steals, from_pot: Counts::NONE, letters_from_opponents: 0, letters_from_own_side: 0 }
     }
 
     #[test]

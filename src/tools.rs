@@ -188,8 +188,8 @@ impl Game {
     /// Whether `player` can take `target` with `word` now, or might be able to later.
     fn may_still_take(&self, player: PlayerId, word: &str, target: WordId, dict: &Dictionary) -> Result<(), Reject> {
         self.long_enough(player, word)?;
-        let old = &self.board.words.iter().find(|w| w.id == target).ok_or(Reject::MissingLetters)?.text;
         let letters = self.board.letters_added(word, target).ok_or(Reject::MissingLetters)?;
+        let old = &self.board.words[target].text;
         if dict.is_blocked(word, old, self.config.form_rule) {
             return Err(Reject::BlockedForm { word: old.clone() });
         }

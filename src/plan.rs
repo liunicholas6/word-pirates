@@ -1,6 +1,6 @@
 //! How a word can be made from what's on the board.
 
-use crate::board::{Board, BoardWord, PlayerId};
+use crate::board::{Board, PlayerId, Word, WordId};
 use crate::crew::Side;
 use crate::dict::{Dictionary, FormRule};
 use crate::game::Reject;
@@ -10,8 +10,7 @@ use std::cmp::Reverse;
 /// How a word would be made: which words it takes and which loose letters it uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// Positions in `Board::words`.
-    pub steals: Vec<usize>,
+    pub steals: Vec<WordId>,
     pub from_pot: Counts,
     pub letters_from_opponents: usize,
     /// From the player's own words and those of their crewmates.
@@ -20,8 +19,8 @@ pub struct Plan {
 
 impl Plan {
     /// The words it takes from this board.
-    pub fn taken<'a>(&'a self, board: &'a Board) -> impl Iterator<Item = &'a BoardWord> {
-        self.steals.iter().map(|&i| &board.words[i])
+    pub fn taken<'a>(&'a self, board: &'a Board) -> impl Iterator<Item = &'a Word> {
+        self.steals.iter().map(|&id| &board.words[id])
     }
 }
 
@@ -38,7 +37,7 @@ impl Board {
 
     /// For planning many words on the same board.
     pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
-        let words = self.words.iter().map(|w| Counts::of(&w.text)).collect();
+        let words = self.words_in_play().map(|(id, w)| (id, Counts::of(&w.text))).collect();
         Planner { board: self, pot: self.pot_counts(), words, side: self.side(player), dict, rule }
     }
 }
@@ -47,8 +46,8 @@ impl Board {
 pub struct Planner<'a> {
     board: &'a Board,
     pot: Counts,
-    /// The letters of each of `Board::words`.
-    words: Vec<Counts>,
+    /// The words in play, and their letters.
+    words: Vec<(WordId, Counts)>,
     /// Who it's for.
     side: Side,
     dict: &'a Dictionary,
@@ -64,20 +63,20 @@ impl<'a> Planner<'a> {
             return Err(Reject::MissingLetters);
         }
         let usable = self.usable(target);
-        let (banned, allowed): (Vec<_>, Vec<_>) = usable.iter().partition(|(i, _)| self.bans(*i, word));
+        let (banned, allowed): (Vec<_>, Vec<_>) = usable.iter().partition(|(id, _)| self.bans(*id, word));
         if let Some(plan) = self.best(self.ways(&allowed, *target)) {
             return Ok(plan);
         }
 
         // What if there were no form rule?
         if let Some(plan) = self.best(self.ways(&usable, *target)) {
-            if let Some(&i) = plan.steals.iter().find(|&&i| self.bans(i, word)) {
-                return Err(Reject::BlockedForm { word: self.board.words[i].text.clone() });
+            if let Some(&id) = plan.steals.iter().find(|&&id| self.bans(id, word)) {
+                return Err(Reject::BlockedForm { word: self.board.words[id].text.clone() });
             }
         }
-        let same_letters = |words: &[(usize, Counts)]| words.iter().rfind(|(_, c)| c == target).map(|(i, _)| *i);
+        let same_letters = |words: &[(WordId, Counts)]| words.iter().rfind(|(_, c)| c == target).map(|(id, _)| *id);
         match same_letters(&allowed).or(same_letters(&banned)) {
-            Some(i) => Err(Reject::OnlyRearranged { word: self.board.words[i].text.clone() }),
+            Some(id) => Err(Reject::OnlyRearranged { word: self.board.words[id].text.clone() }),
             None => Err(Reject::MissingLetters),
         }
     }
@@ -85,13 +84,13 @@ impl<'a> Planner<'a> {
     /// Every way to make `word`, in no particular order.
     pub fn plans(&self, word: &str, target: &Counts) -> Vec<Plan> {
         let mut allowed = self.usable(target);
-        allowed.retain(|(i, _)| !self.bans(*i, word));
+        allowed.retain(|(id, _)| !self.bans(*id, word));
         self.ways(&allowed, *target).collect()
     }
 
     /// How good a plan is. Highest wins.
     pub fn rank(&self, plan: &Plan) -> Rank {
-        let victims = plan.steals.iter().map(|&i| self.owned_by(i)).filter(|&side| side != self.side);
+        let victims = plan.steals.iter().map(|&id| self.owned_by(id)).filter(|&side| side != self.side);
         Rank {
             from_opponents: plan.letters_from_opponents,
             from_own_side: Reverse(plan.letters_from_own_side),
@@ -105,34 +104,33 @@ impl<'a> Planner<'a> {
         plans.min_by_key(|plan| Reverse(self.rank(plan)))
     }
 
-    /// Whose word is at this position.
-    fn owned_by(&self, i: usize) -> Side {
-        self.board.side(self.board.words[i].owner)
+    fn owned_by(&self, id: WordId) -> Side {
+        self.board.side(self.board.words[id].owner)
     }
 
     /// The letters are all on the board, though perhaps not in words that can be taken whole.
     fn in_reach(&self, target: &Counts) -> bool {
-        let words = self.words.iter().filter(|c| c.fits_in(target));
+        let words = self.words.iter().map(|(_, c)| c).filter(|c| c.fits_in(target));
         target.fits_in(&words.fold(self.pot, |reach, c| reach + *c))
     }
 
-    /// The words that fit inside these letters, with their positions.
-    fn usable(&self, target: &Counts) -> Vec<(usize, Counts)> {
-        self.words.iter().enumerate().filter(|(_, c)| c.fits_in(target)).map(|(i, c)| (i, *c)).collect()
+    /// The words that fit inside these letters.
+    fn usable(&self, target: &Counts) -> Vec<(WordId, Counts)> {
+        self.words.iter().filter(|(_, c)| c.fits_in(target)).copied().collect()
     }
 
-    /// The form rule keeps `word` from taking the word at this position.
-    fn bans(&self, i: usize, word: &str) -> bool {
-        self.dict.is_blocked(word, &self.board.words[i].text, self.rule)
+    /// The form rule keeps `word` from taking this one.
+    fn bans(&self, id: WordId, word: &str) -> bool {
+        self.dict.is_blocked(word, &self.board.words[id].text, self.rule)
     }
 
     /// Every way to make `target` out of some of these words and the pot.
-    fn ways<'s>(&'s self, usable: &'s [(usize, Counts)], target: Counts) -> impl Iterator<Item = Plan> + 's {
+    fn ways<'s>(&'s self, usable: &'s [(WordId, Counts)], target: Counts) -> impl Iterator<Item = Plan> + 's {
         let start = Partial { steals: vec![], left: target, next: 0 };
         Ways { usable, pot: &self.pot, todo: vec![start] }.map(|way| {
             let (mut theirs, mut ours) = (0, 0);
-            for &i in &way.steals {
-                *(if self.owned_by(i) == self.side { &mut ours } else { &mut theirs }) += self.board.words[i].text.len();
+            for &id in &way.steals {
+                *(if self.owned_by(id) == self.side { &mut ours } else { &mut theirs }) += self.board.words[id].text.len();
             }
             Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_own_side: ours }
         })
@@ -151,7 +149,7 @@ pub struct Rank {
 
 /// Some words taken, and the letters they leave to be found.
 struct Partial {
-    steals: Vec<usize>,
+    steals: Vec<WordId>,
     left: Counts,
     /// Which of the usable words to try next.
     next: usize,
@@ -159,7 +157,7 @@ struct Partial {
 
 /// Goes through every set of words that can be taken whole, where the pot covers what is left.
 struct Ways<'a> {
-    usable: &'a [(usize, Counts)],
+    usable: &'a [(WordId, Counts)],
     pot: &'a Counts,
     todo: Vec<Partial>,
 }
@@ -169,9 +167,9 @@ impl Iterator for Ways<'_> {
 
     fn next(&mut self) -> Option<Partial> {
         while let Some(way) = self.todo.pop() {
-            for (n, (i, c)) in self.usable.iter().enumerate().skip(way.next).rev() {
+            for (n, (id, c)) in self.usable.iter().enumerate().skip(way.next).rev() {
                 if c.fits_in(&way.left) {
-                    let steals = way.steals.iter().copied().chain([*i]).collect();
+                    let steals = way.steals.iter().copied().chain([*id]).collect();
                     self.todo.push(Partial { steals, left: way.left - *c, next: n + 1 });
                 }
             }

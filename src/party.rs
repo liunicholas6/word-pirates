@@ -42,8 +42,8 @@ pub fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<
     Ok(names.into_iter().filter_map(|n| serde_json::from_value(n).ok()).collect())
 }
 
-/// The words and loose tiles that a player can see, and what they may do with them. `Board::tiles` still
-/// has all tiles and their curses, which are not for them to know.
+/// The words and loose tiles that a player can see, and what they may do with them. Look only
+/// at `pot` and `in_play`: the board still has every other tile and word, and which tiles are cursed.
 #[derive(Clone, Debug)]
 pub struct Sight {
     pub board: Board,
@@ -72,11 +72,11 @@ impl Game {
     fn sight_of(&self, players: &[PlayerId]) -> Sight {
         let fog: Vec<_> = players.iter().map(|&p| self.fogged(p)).collect();
         let down = self.face_down_for(players);
-        let words = self.board.words.iter().filter(|w| !fog.iter().all(|f| f.contains(&w.id))).cloned().collect();
+        let in_play = self.board.in_play.iter().filter(|id| !fog.iter().all(|f| f.contains(id))).copied().collect();
         let pot = self.board.pot.iter().filter(|t| !down.contains(t)).copied().collect();
         let min_len = players.iter().map(|&p| self.ballast(p).unwrap_or(self.config.min_len)).min();
         Sight {
-            board: Board { pot, words, ..self.board.clone() },
+            board: Board { pot, in_play, ..self.board.clone() },
             forms: self.config.form_rule,
             min_len: min_len.unwrap_or(self.config.min_len),
         }

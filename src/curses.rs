@@ -4,7 +4,7 @@
 //! know. The more tiles of one curse a player holds, the stronger it gets. The curse moves with the
 //! tile when the word is taken, and that's the only way to be rid of it. A crewmate can take it too.
 
-use crate::board::{BoardWord, PlayerId, Tile, TileId, WordId};
+use crate::board::{PlayerId, Tile, TileId, WordId};
 use crate::game::{Game, Phase};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
 use serde::{Deserialize, Serialize};
@@ -120,13 +120,9 @@ pub(crate) fn curse_some(tiles: &mut [Tile], kinds: &[Curse], amount: Amount, rn
 }
 
 impl Game {
-    fn words_of(&self, player: PlayerId) -> impl Iterator<Item = &BoardWord> {
-        self.board.words.iter().filter(move |w| w.owner == player)
-    }
-
     /// Every cursed tile in `player`'s words.
     pub fn curses(&self, player: PlayerId) -> impl Iterator<Item = (TileId, Curse)> + '_ {
-        self.words_of(player).flat_map(|w| &w.tiles).filter_map(|&t| Some((t, self.board.tiles[t].curse?)))
+        self.board.words_of(player).flat_map(|w| &w.tiles).filter_map(|&t| Some((t, self.board.tiles[t].curse?)))
     }
 
     /// How many tiles of a curse `player` holds.
@@ -137,8 +133,7 @@ impl Game {
     /// Curse a tile in this word.
     pub fn curse(&mut self, word: WordId, curse: Curse) {
         let tiles = &mut self.board.tiles;
-        let word = self.board.words.iter().find(|w| w.id == word);
-        if let Some(&t) = word.and_then(|w| w.tiles.iter().find(|&&t| tiles[t].curse.is_none())) {
+        if let Some(&t) = self.board.words[word].tiles.iter().find(|&&t| tiles[t].curse.is_none()) {
             tiles[t].curse = Some(curse);
         }
     }
@@ -156,9 +151,8 @@ impl Game {
     /// Words hidden from `player` by Fog: the oldest of the opponents', whoever holds them.
     pub fn fogged(&self, player: PlayerId) -> Vec<WordId> {
         let side = self.board.side(player);
-        let theirs = self.board.words.iter().filter(|w| self.board.side(w.owner) != side);
-        let mut others: Vec<WordId> = theirs.map(|w| w.id).collect();
-        others.sort_unstable();
+        let theirs = self.board.words_in_play().filter(|(_, w)| self.board.side(w.owner) != side);
+        let mut others: Vec<WordId> = theirs.map(|(id, _)| id).collect();
         others.truncate(fog_hides(self.stacks(player, Curse::Fog), others.len()));
         others
     }

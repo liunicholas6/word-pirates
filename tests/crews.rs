@@ -8,6 +8,7 @@ use word_pirates::crew::{Crew, Side};
 use word_pirates::curses::Curse;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::*;
+use word_pirates::protocol::ClaimView;
 use word_pirates::tools::Tool;
 
 /// Ann and Bob are in a crew. Cat sails alone.
@@ -33,9 +34,9 @@ fn party() -> Game {
     game(Config { party: true, ..Config::default() })
 }
 
-fn call(g: &mut Game, player: PlayerId, word: &str) -> Claim {
+fn call(g: &mut Game, player: PlayerId, word: &str) -> ClaimView {
     match g.call(player, word, 0, dict()).unwrap().swap_remove(0) {
-        Event::Claim(c) => c,
+        Event::Claim(word) => ClaimView::new(word, &g.board),
         other => panic!("not a claim: {other:?}"),
     }
 }
@@ -119,8 +120,8 @@ fn fog_never_hides_a_crewmates_words() {
     let cats = own(&mut g, CAT, "ring");
     g.curse(cursed, Curse::Fog);
     assert_eq!((g.fogged(ANN), g.fogged(BOB)), (vec![cats], vec![]));
-    assert!(g.sight(ANN).board.words.iter().any(|w| w.id == bobs));
-    assert_eq!(g.shared_sight(KRAKEN).board.words.len(), 3, "between them they see everything");
+    assert!(g.sight(ANN).board.in_play.contains(&bobs));
+    assert_eq!(g.shared_sight(KRAKEN).board.in_play.len(), 3, "between them they see everything");
 }
 
 #[test]

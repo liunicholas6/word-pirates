@@ -13,6 +13,7 @@ use word_pirates::crew::Crew;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::*;
 use word_pirates::letters::Counts;
+use word_pirates::protocol::ClaimView;
 
 struct Tally {
     wins: Vec<u32>,
@@ -142,7 +143,8 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
                 let Idea { word: w, caller, .. } = ideas[i].take().unwrap();
                 // A crewmate may be asleep, or not allowed to call a word this short.
                 let events = g.call(caller, &w, now, dict).or_else(|_| g.call(PlayerId(i as u32), &w, now, dict)).unwrap_or_default();
-                if let Some(Event::Claim(c)) = events.first() {
+                if let Some(&Event::Claim(word)) = events.first() {
+                    let c = ClaimView::new(word, &g.board);
                     g.found_treasure(c.player);
                     t.handed_over += (c.player != PlayerId(i as u32)) as u32;
                     *t.lengths.entry(w.len()).or_default() += 1;

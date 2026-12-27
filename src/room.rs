@@ -2,14 +2,14 @@
 
 use axum::extract::ws::Utf8Bytes;
 use crate::advice::{self, Bounty, Map};
-use crate::board::{BoardWord, Place, PlayerId, TileId, WordId};
+use crate::board::{Place, PlayerId, TileId, Word, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
 use crate::config::Config;
 use crate::crew::{Crew, Side};
 use crate::curses::Curse;
 use crate::dict::Dictionary;
-use crate::game::{Claim, Event, Game, Phase, Reject};
+use crate::game::{Event, Game, Phase, Reject};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::letters::{Counts, Letter};
@@ -640,11 +640,11 @@ impl Room {
         let me = coach.player;
         for e in events {
             match e {
-                Event::Claim(c) if c.player == me => {
+                &Event::Claim(word) if game.board.words[word].owner == me => {
                     if let Some(&(from, curse)) = coach.lesson.curses().get(coach.cursed) {
                         if game.drawn() >= from {
                             coach.cursed += 1;
-                            game.curse(c.word_id, curse);
+                            game.curse(word, curse);
                             coach.explain_new(Note::Cursed(curse));
                         }
                     }
@@ -652,7 +652,7 @@ impl Room {
                         coach.advance();
                     }
                 }
-                Event::Claim(c) if c.took.iter().any(|w| w.owner == me) => {
+                &Event::Claim(word) if game.board.words[word].took.iter().any(|&w| game.board.words[w].owner == me) => {
                     coach.explain(if game.curses(me).count() < coach.held { "curse_taken" } else { "robbed" });
                 }
                 Event::Equipped { tool, .. } => coach.explain_new(Note::Equipped(*tool)),
@@ -851,7 +851,7 @@ impl Room {
         }
         let fished = events.iter().any(|e| matches!(e, Event::Fish { .. }));
         let claim = events.iter().find_map(|e| match e {
-            Event::Claim(c) => Some(c.clone()),
+            Event::Claim(word) => Some(*word),
             _ => None,
         });
         self.teach(&events);
@@ -862,16 +862,17 @@ impl Room {
             let winners: Vec<Side> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.side).collect();
             self.players.iter_mut().filter(|p| winners.contains(&game.board.side(p.id))).for_each(|p| p.wins += 1);
         }
-        if let (Some(claim), Some(game)) = (&claim, &self.game) {
+        let caller = claim.zip(self.game.as_ref()).map(|(word, g)| g.board.words[word].owner);
+        if let (Some(word), Some(player), Some(game)) = (claim, caller, &self.game) {
             self.finds.values_mut().for_each(|f| f.map.reveal());
-            let used = claim.loose_letters();
-            let by = game.board.side(claim.player);
+            let used = game.board.loose_letters(word);
+            let by = game.board.side(player);
             for (&side, finds) in self.finds.iter_mut().filter(|(&side, _)| side != by) {
                 let board = game.shared_sight(side).board;
                 finds.bounties.iter_mut().filter(|b| b.missed(&used, &board)).for_each(Bounty::reveal);
             }
         }
-        self.check_queue(fished, claim.map(|c| c.player));
+        self.check_queue(fished, caller);
         self.board_changed();
     }
 
@@ -1099,8 +1100,8 @@ impl Room {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.fish_secs };
             let mark = |&t: &TileId| Some((t, g.board.tiles[t].curse?));
-            let ours = |w: &&BoardWord| viewer.is_some_and(|v| g.board.side(w.owner) == g.board.side(v));
-            let known = g.board.words.iter().filter(|w| over || ours(w)).flat_map(|w| &w.tiles);
+            let ours = |w: &&Word| viewer.is_some_and(|v| g.board.side(w.owner) == g.board.side(v));
+            let known = g.board.words_in_play().map(|(_, w)| w).filter(|w| over || ours(w)).flat_map(|w| &w.tiles);
             let loose = g.board.pot.iter().filter(|_| over);
             GameView {
                 phase: g.phase,
@@ -1115,16 +1116,15 @@ impl Room {
                 pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board, down.contains(&t))).collect(),
                 words: g
                     .board
-                    .words
-                    .iter()
-                    .map(|w| {
-                        let hidden = fog.contains(&w.id);
+                    .words_in_play()
+                    .map(|(id, w)| {
+                        let hidden = fog.contains(&id);
                         let tiles = w.tiles.iter().map(|&t| TileView::new(t, &g.board, hidden)).collect();
-                        WordView { id: w.id, owner: w.owner, tiles, hidden }
+                        WordView { id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
                 log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| logged(e, g, &fog)).collect(),
-                claims: if over { &g.claims } else { &[] },
+                claims: g.board.words.ids().filter(|_| over).map(|id| ClaimView::new(id, &g.board)).collect(),
                 marks: known.chain(loose).filter_map(mark).collect(),
                 curses: viewer.map_or(vec![], |v| curses(g, v)),
                 tools: viewer.map_or(vec![], |v| self.tools(g, v)),
@@ -1239,9 +1239,8 @@ impl Room {
         let mut need = plan.from_pot;
         let tiles = &sight.board.tiles;
         let loose: Vec<TileId> = sight.board.pot.iter().filter(|&&t| need.take(tiles[t].letter)).copied().collect();
-        let taken: Vec<&BoardWord> = plan.steals.iter().map(|&i| &sight.board.words[i]).collect();
         // One tile for each letter that is given away. The last one always is.
-        let mut unmarked: Vec<TileId> = loose.iter().chain(taken.iter().flat_map(|w| &w.tiles)).copied().collect();
+        let mut unmarked: Vec<TileId> = loose.iter().chain(plan.taken(&sight.board).flat_map(|w| &w.tiles)).copied().collect();
         let mut mark = |letter: Letter| {
             let i = unmarked.iter().position(|&t| tiles[t].letter == letter)?;
             Some(TileView::new(unmarked.swap_remove(i), &sight.board, false))
@@ -1252,7 +1251,7 @@ impl Room {
             length: word.len(),
             known: how_known(self.dict.get(word)?.frequency),
             tiles: loose,
-            words: taken.iter().map(|w| w.id).collect(),
+            words: plan.steals,
             opening,
             end,
         })
@@ -1292,7 +1291,7 @@ fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
         &Event::Fish { player, tile, timed_out } => {
             EventView::Fish { player, tile: TileView::new(tile, &g.board, down.contains(&tile)), timed_out }
         }
-        Event::Claim(claim) => EventView::Claim(claim.clone()),
+        &Event::Claim(word) => EventView::Claim(ClaimView::new(word, &g.board)),
         &Event::Equipped { side, tool } => EventView::Equipped { side, tool },
         Event::LastCall => EventView::LastCall,
         Event::Over => EventView::Over,
@@ -1302,7 +1301,7 @@ fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
 /// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
 fn logged(e: &Event, g: &Game, fog: &[WordId]) -> EventView {
     let mut e = event_view(e, g, &[]);
-    if let EventView::Claim(Claim { word, .. }) = &mut e {
+    if let EventView::Claim(ClaimView { word, .. }) = &mut e {
         hide(word, g, fog);
     }
     e
@@ -1310,7 +1309,7 @@ fn logged(e: &Event, g: &Game, fog: &[WordId]) -> EventView {
 
 /// Blank out a word if it is one of those in the fog.
 fn hide(word: &mut String, g: &Game, fog: &[WordId]) {
-    if g.board.words.iter().any(|w| fog.contains(&w.id) && w.text == *word) {
+    if fog.iter().any(|&id| g.board.words[id].text == *word) {
         *word = "?".repeat(word.len());
     }
 }
@@ -1335,15 +1334,11 @@ fn pause_view<'a>(why: &'a PauseReason, game: &Game, viewer: Option<PlayerId>) -
 }
 
 fn offer_view<'a>(choice: &'a Choice, game: &Game) -> OfferView<'a> {
-    let ways: Vec<Vec<WordId>> =
-        choice.plans.iter().map(|plan| plan.taken(&game.board).map(|w| w.id).collect()).collect();
-    let on_offer = |w: &&BoardWord| ways.iter().any(|way| way.contains(&w.id));
-    let words = game.board.words.iter().filter(on_offer).map(offered_word).collect();
+    let ways: Vec<Vec<WordId>> = choice.plans.iter().map(|plan| plan.steals.clone()).collect();
+    let on_offer = |(id, _): &(WordId, &Word)| ways.iter().any(|way| way.contains(id));
+    let offered = |(id, w): (WordId, &Word)| OfferedWord { id, letters: Counts::of(&w.text).letters().collect() };
+    let words = game.board.words_in_play().filter(on_offer).map(offered).collect();
     OfferView { word: &choice.word, words, ways }
-}
-
-fn offered_word(word: &BoardWord) -> OfferedWord {
-    OfferedWord { id: word.id, letters: Counts::of(&word.text).letters().collect() }
 }
 
 #[cfg(test)]
@@ -1384,7 +1379,7 @@ mod tests {
             v["tools"].as_array().unwrap().iter().find(|t| t["tool"] == name).cloned().unwrap()
         };
         let seen = view(&room, ann);
-        let care = room.game.as_ref().unwrap().board.words[0].id;
+        let care = room.game.as_ref().unwrap().board.in_play[0];
         assert_eq!(tool(&seen, "spyglass")["next"], next.to_string());
         assert_eq!(tool(&seen, "spyglass")["tiles"], 36);
         let bounty = &tool(&seen, "bounty_license")["bounties"][0];
@@ -1411,7 +1406,7 @@ mod tests {
         g.call(ann, "dog", 0, &room.dict).unwrap();
         g.put_in_pot("foxs");
         g.call(bob, "fox", 0, &room.dict).unwrap();
-        let fog = g.board.words[0].tiles[0];
+        let fog = g.board.words_in_play().next().unwrap().1.tiles[0];
         g.board.tiles[fog].curse = Some(Curse::Fog);
         while to_bob.try_recv().is_ok() {}
         room.message(bob, ClientMsg::Claim { word: "dogs".into() });
@@ -1568,7 +1563,7 @@ mod tests {
         }
 
         fn owner(&self, word: &str) -> Option<PlayerId> {
-            self.room.game.as_ref().unwrap().board.words.iter().find(|w| w.text == word).map(|w| w.owner)
+            self.room.game.as_ref().unwrap().board.words_in_play().find(|(_, w)| w.text == word).map(|(_, w)| w.owner)
         }
 
         /// The refusals that Ann and Bob have been sent since last time.
@@ -1671,7 +1666,7 @@ mod tests {
             let mut t = Dilemma::new(Config::default());
             t.claim("white");
             assert_eq!(t.scores(), [3, 6, 0], "nothing is taken yet");
-            assert_eq!(t.pause(t.cat.player)["offer"]["ways"], serde_json::json!([[2], [1]]), "Bob's TIE, then Ann's");
+            assert_eq!(t.pause(t.cat.player)["offer"]["ways"], serde_json::json!([[1], [0]]), "Bob's TIE, then Ann's");
             assert_eq!((&t.pause(t.ann)["player"], &t.pause(t.ann)["offer"]), (&t.cat.player.0.into(), &serde_json::Value::Null));
 
             // It's nobody else's choice, and nobody can get in between.
@@ -1742,7 +1737,7 @@ mod tests {
         let g = t.room.game.as_mut().unwrap();
         g.put_in_pot("fox");
         g.call(cat, "fox", 0, &t.room.dict).unwrap();
-        let tile = g.board.words.last().unwrap().tiles[0];
+        let tile = g.board.words_in_play().last().unwrap().1.tiles[0];
         g.board.tiles[tile].curse = Some(Curse::Fog);
         let hidden = g.fogged(cat);
         assert_eq!(hidden.len(), 1, "Ann's TIE, the oldest");
@@ -1831,7 +1826,7 @@ mod tests {
         t.game().party.as_mut().unwrap().tools = Tools::for_lesson(ann, 0);
         t.game().give_tool(ann, Tool::BountyLicense, 5);
         t.room.claim(bob, "care").unwrap();
-        let word = t.game().board.words[0].id;
+        let word = t.game().board.in_play[0];
         let bounty = Bounty::new(word, "scare");
         t.room.finds.insert(Side::Alone(ann), Finds { bounties: vec![bounty], ..Finds::default() });
         t
@@ -1963,7 +1958,7 @@ mod tests {
         g.lift_curses();
         g.put_in_pot("dogstare");
         g.call(ann, "dog", 0, &room.dict).unwrap();
-        let dog = g.board.words[0].id;
+        let dog = g.board.in_play[0];
         g.curse(dog, Curse::Ballast);
         g.give_tool(ann, Tool::TreasureMap, 36);
         room.board_changed();
@@ -2042,9 +2037,9 @@ mod tests {
         }
 
         fn call(&mut self, word: &str) {
-            let before = self.game().claims.len();
+            let before = self.game().board.words.len();
             self.say(ClientMsg::Claim { word: word.into() });
-            assert_eq!(self.game().claims.len(), before + 1, "{word}");
+            assert_eq!(self.game().board.words.len(), before + 1, "{word}");
         }
 
         /// The seconds go by, and whatever is due happens.
@@ -2103,7 +2098,7 @@ mod tests {
         }
         // The bot fished in between, and then took TEN.
         assert_eq!((c.step(), c.game().drawn()), (Some((Call, "steal")), 7));
-        assert!(c.game().board.words.iter().any(|w| w.text == "ten" && w.owner != c.me));
+        assert!(c.game().board.words_in_play().any(|(_, w)| w.text == "ten" && w.owner != c.me));
         c.call("newt");
         c.read("rules");
         c.say(ClientMsg::Fish);
@@ -2114,11 +2109,11 @@ mod tests {
             c.say(ClientMsg::Fish);
             c.wait(2).await;
         }
-        assert_eq!((c.game().drawn(), c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 4));
+        assert_eq!((c.game().drawn(), c.game().board.pot.len(), c.game().board.in_play.len()), (15, 0, 4));
         c.call("pirates");
         c.read("go");
         assert_eq!(c.step(), None);
-        assert_eq!((c.game().drawn(), c.game().board.pot.len(), c.game().board.words.len()), (15, 0, 3));
+        assert_eq!((c.game().drawn(), c.game().board.pot.len(), c.game().board.in_play.len()), (15, 0, 3));
 
         // From here on the clock runs.
         c.wait(14).await;

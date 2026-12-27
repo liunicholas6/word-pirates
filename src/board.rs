@@ -70,28 +70,50 @@ impl IndexMut<TileId> for Tiles {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct PastWord {
-    pub word: String,
-    pub owner: PlayerId,
-    /// The ids of its tiles, letter by letter.
-    pub tiles: Vec<TileId>,
-}
-
-#[derive(Clone, Debug)]
-pub struct BoardWord {
-    pub id: WordId,
+/// A word somebody made. It never changes: taking it makes another word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Word {
     pub owner: PlayerId,
     pub text: String,
     /// Letter by letter.
     pub tiles: Vec<TileId>,
-    /// Every word that was swallowed on the way to this one, oldest first.
-    pub past: Vec<PastWord>,
+    /// The words that were taken to make it.
+    pub took: Vec<WordId>,
 }
 
-impl BoardWord {
-    pub(crate) fn to_past(&self) -> PastWord {
-        PastWord { word: self.text.clone(), owner: self.owner, tiles: self.tiles.clone() }
+/// Every word that was made, in order, even if it has been taken since.
+#[derive(Clone, Debug, Default)]
+pub struct Words(Vec<Word>);
+
+impl Words {
+    fn add(&mut self, word: Word) -> WordId {
+        self.0.push(word);
+        WordId(self.0.len() as u32 - 1)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = WordId> {
+        (0..self.0.len() as u32).map(WordId)
+    }
+
+    /// For ids that players send, which may be of no word at all.
+    pub fn get(&self, id: WordId) -> Option<&Word> {
+        self.0.get(id.0 as usize)
+    }
+}
+
+impl Index<WordId> for Words {
+    type Output = Word;
+
+    fn index(&self, id: WordId) -> &Word {
+        &self.0[id.0 as usize]
     }
 }
 
@@ -116,7 +138,9 @@ pub struct Board {
     pub tiles: Tiles,
     /// The loose tiles, in the middle of the table.
     pub pot: Vec<TileId>,
-    pub words: Vec<BoardWord>,
+    pub words: Words,
+    /// The words that are there to be taken, oldest first.
+    pub in_play: Vec<WordId>,
     pub places: Vec<Place>,
 }
 
@@ -127,19 +151,41 @@ impl Board {
         id
     }
 
+    pub(crate) fn add_word(&mut self, word: Word) -> WordId {
+        self.in_play.retain(|id| !word.took.contains(id));
+        let id = self.words.add(word);
+        self.in_play.push(id);
+        id
+    }
+
+    pub fn words_in_play(&self) -> impl Iterator<Item = (WordId, &Word)> {
+        self.in_play.iter().map(|&id| (id, &self.words[id]))
+    }
+
+    pub fn words_of(&self, player: PlayerId) -> impl Iterator<Item = &Word> {
+        self.words_in_play().map(|(_, w)| w).filter(move |w| w.owner == player)
+    }
+
+    /// The letters that were lying loose when this word was made of them.
+    pub fn loose_letters(&self, word: WordId) -> Counts {
+        let word = &self.words[word];
+        word.took.iter().fold(Counts::of(&word.text), |left, &id| left - Counts::of(&self.words[id].text))
+    }
+
     pub fn pot_counts(&self) -> Counts {
         self.tiles.spell(&self.pot).collect()
     }
 
     /// The letters that `word` adds to `target`, or nothing if `target` is gone or doesn't fit in it.
     pub fn letters_added(&self, word: &str, target: WordId) -> Option<Counts> {
-        let old = Counts::of(&self.words.iter().find(|w| w.id == target)?.text);
+        let target = self.in_play.contains(&target).then(|| &self.words[target])?;
+        let old = Counts::of(&target.text);
         let new = Counts::of(word);
         old.fits_in(&new).then(|| new - old)
     }
 
     pub fn score(&self, player: PlayerId) -> usize {
-        self.words.iter().filter(|w| w.owner == player).map(|w| w.text.len()).sum()
+        self.words_of(player).map(|w| w.text.len()).sum()
     }
 
     pub fn side(&self, player: PlayerId) -> Side {
@@ -160,10 +206,10 @@ impl Board {
 
     /// What `side` has between them. This is what wins.
     pub fn side_score(&self, side: Side) -> usize {
-        self.words_of_side(side).map(|w| w.text.len()).sum()
+        self.words_of_side(side).map(|(_, w)| w.text.len()).sum()
     }
 
-    pub(crate) fn words_of_side(&self, side: Side) -> impl Iterator<Item = &BoardWord> {
-        self.words.iter().filter(move |w| self.side(w.owner) == side)
+    pub(crate) fn words_of_side(&self, side: Side) -> impl Iterator<Item = (WordId, &Word)> {
+        self.words_in_play().filter(move |(_, w)| self.side(w.owner) == side)
     }
 }

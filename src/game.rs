@@ -2,7 +2,7 @@
 //! (milliseconds), so every rule can be tested exactly.
 
 use crate::bag::Bag;
-use crate::board::{Board, BoardWord, PastWord, Place, PlayerId, Tile, TileId, WordId};
+use crate::board::{Board, Place, PlayerId, Tile, TileId, Word, WordId};
 use crate::config::Config;
 use crate::crew::Side;
 use crate::curses::Sleep;
@@ -17,7 +17,6 @@ use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::Serialize;
 use std::cmp::Reverse;
-use std::collections::HashMap;
 
 /// Nobody can fish twice in a row faster than this, so a double tap doesn't fish two tiles.
 pub const MIN_FISH_GAP_MS: u64 = 700;
@@ -59,30 +58,11 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Fish { player: PlayerId, tile: TileId, timed_out: bool },
-    Claim(Claim),
+    Claim(WordId),
     /// Party mode: whichever side is last got some help.
     Equipped { side: Side, tool: Tool },
     LastCall,
     Over,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Claim {
-    pub player: PlayerId,
-    pub word_id: WordId,
-    pub word: String,
-    /// The ids of its tiles, letter by letter. The ones that aren't in `took` were loose.
-    pub tiles: Vec<TileId>,
-    /// The words this one took, with their owners at the time.
-    pub took: Vec<PastWord>,
-    pub from_pot: usize,
-}
-
-impl Claim {
-    /// The loose letters it used.
-    pub fn loose_letters(&self) -> Counts {
-        self.took.iter().fold(Counts::of(&self.word), |left, w| left - Counts::of(&w.word))
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -102,19 +82,15 @@ pub struct Game {
     pub deadline: u64,
     /// What everything is standing still for.
     pub(crate) pause: Option<Pause>,
-    pub claims: Vec<Claim>,
     /// Claims and party events, in order.
     pub log: Vec<Event>,
     pub party: Option<Party>,
     pub history: Vec<Moment>,
-    /// Every word anyone has owned this game.
-    pub every_word: HashMap<WordId, (String, Counts)>,
     pub over_at: u64,
     pub bag: Bag,
     /// Whose turn it is: a position in `Board::places`.
     turn: usize,
     last_fish: Option<(PlayerId, u64)>,
-    next_word: WordId,
     /// The board before the latest claim, to tell "too late" from "never there".
     before: Option<(Board, PlayerId, u64)>,
     pub(crate) rng: StdRng,
@@ -144,16 +120,13 @@ impl Game {
             pause: None,
             board: Board { places: places.to_vec(), ..Board::default() },
             phase: Phase::Fishing,
-            claims: vec![],
             log: vec![],
             party,
             history: vec![],
-            every_word: HashMap::new(),
             over_at: now,
             bag,
             turn,
             last_fish: None,
-            next_word: WordId(1),
             before: None,
             rng,
             config,
@@ -220,11 +193,7 @@ impl Game {
 
     /// Remember the board for the questions people ask afterwards.
     pub(crate) fn record(&mut self, now: u64) {
-        for w in &self.board.words {
-            self.every_word.entry(w.id).or_insert_with(|| (w.text.clone(), Counts::of(&w.text)));
-        }
-        let words = self.board.words.iter().map(|w| w.id).collect();
-        self.history.push(Moment { at: now, pot: self.board.pot_counts(), words });
+        self.history.push(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
     }
 
     /// Sit a newcomer at the end of the turn order, or bring back someone who left.
@@ -345,20 +314,18 @@ impl Game {
     /// `player` makes `word` like this, and fishes the next tile.
     pub(crate) fn make(&mut self, player: PlayerId, word: String, plan: Plan, now: u64) -> Vec<Event> {
         self.before = Some((self.board.clone(), player, now));
-        let claim = self.apply(player, word, plan);
-        if self.queued(player).is_some_and(|q| q.word == claim.word) {
+        if self.queued(player).is_some_and(|q| q.word == word) {
             self.unqueue(player);
         }
-        self.claims.push(claim.clone());
+        let id = self.apply(player, word, plan);
         if let Some(place) = self.board.places.iter().position(|s| s.player == player) {
             self.turn = place;
         }
         self.restart_clock(now);
         self.took_word(player);
         self.record(now);
-        let events = vec![Event::Claim(claim)];
-        self.log.extend(events.iter().cloned());
-        events
+        self.log.push(Event::Claim(id));
+        vec![Event::Claim(id)]
     }
 
     /// Everything that can be wrong with a call, except where its letters come from. Returns the
@@ -396,35 +363,23 @@ impl Game {
         })
     }
 
-    fn apply(&mut self, player: PlayerId, word: String, plan: Plan) -> Claim {
-        let mut steals = plan.steals;
-        steals.sort_unstable();
-        let mut taken: Vec<BoardWord> = steals.iter().rev().map(|&i| self.board.words.remove(i)).collect();
-        taken.reverse();
-
-        let mut loose: Vec<TileId> = taken.iter().flat_map(|w| w.tiles.iter().copied()).collect();
+    fn apply(&mut self, player: PlayerId, text: String, plan: Plan) -> WordId {
+        let mut took = plan.steals;
+        took.sort_unstable();
+        let Board { tiles: all, pot, words, .. } = &mut self.board;
+        let mut from: Vec<TileId> = took.iter().flat_map(|&id| words[id].tiles.iter().copied()).collect();
         let mut need = plan.from_pot;
-        let from_pot = need.total();
-        let all = &self.board.tiles;
-        self.board.pot.retain(|&t| {
+        pot.retain(|&t| {
             let take = need.take(all[t].letter);
             if take {
-                loose.push(t);
+                from.push(t);
             }
             !take
         });
-        let mut place = |l| loose.swap_remove(loose.iter().position(|&t| all[t].letter == l).expect("the plan covers every letter"));
-        let tiles: Vec<TileId> = Letter::each_in(&word).map(&mut place).collect();
-        debug_assert!(loose.is_empty());
-
-        let took: Vec<PastWord> = taken.iter().map(BoardWord::to_past).collect();
-        let mut past: Vec<PastWord> = taken.into_iter().flat_map(|w| w.past).collect();
-        past.extend(took.iter().cloned());
-        let id = self.next_word;
-        self.next_word.0 += 1;
-        let tile_ids = tiles.clone();
-        self.board.words.push(BoardWord { id, owner: player, text: word.clone(), tiles, past });
-        Claim { player, word_id: id, word, tiles: tile_ids, took, from_pot }
+        let mut place = |l| from.swap_remove(from.iter().position(|&t| all[t].letter == l).expect("the plan covers every letter"));
+        let tiles = Letter::each_in(&text).map(&mut place).collect();
+        debug_assert!(from.is_empty());
+        self.board.add_word(Word { owner: player, text, tiles, took })
     }
 
     /// Most letters first. Ties go to the longest word, then to whoever made theirs first.
@@ -434,15 +389,15 @@ impl Game {
             .sides(self.turn_order())
             .into_iter()
             .map(|side| {
-                let longest = self.board.words_of_side(side).max_by_key(|w| (w.text.len(), Reverse(w.id)));
+                let longest = self.board.words_of_side(side).max_by_key(|(id, w)| (w.text.len(), Reverse(*id)));
                 let row = Standing {
                     side,
                     score: self.board.side_score(side),
-                    longest: longest.map(|w| w.text.clone()).unwrap_or_default(),
+                    longest: longest.map(|(_, w)| w.text.clone()).unwrap_or_default(),
                     words: self.board.words_of_side(side).count(),
                     rank: 0,
                 };
-                (row, longest.map(|w| w.id))
+                (row, longest.map(|(id, _)| id))
             })
             .collect();
         let key = |r: &(Standing, Option<WordId>)| (Reverse((r.0.score, r.0.longest.len())), r.1);

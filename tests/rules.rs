@@ -4,6 +4,7 @@ use word_pirates::config::*;
 use word_pirates::crew::Side;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
+use word_pirates::protocol::{ClaimView, TakenWord};
 
 const A: PlayerId = PlayerId(1);
 const B: PlayerId = PlayerId(2);
@@ -25,15 +26,15 @@ fn own(g: &mut Game, player: PlayerId, word: &str) {
     claim(g, player, word, 0, dict()).unwrap();
 }
 
-fn claim(g: &mut Game, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Claim, Reject> {
-    g.call(player, word, now, dict).map(|e| match &e[0] {
-        Event::Claim(c) => c.clone(),
-        other => panic!("not a claim: {other:?}"),
+fn claim(g: &mut Game, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<ClaimView, Reject> {
+    g.call(player, word, now, dict).map(|e| match e[0] {
+        Event::Claim(word) => ClaimView::new(word, &g.board),
+        ref other => panic!("not a claim: {other:?}"),
     })
 }
 
 fn words(g: &Game, player: PlayerId) -> Vec<&str> {
-    g.board.words.iter().filter(|w| w.owner == player).map(|w| w.text.as_str()).collect()
+    g.board.words_of(player).map(|w| w.text.as_str()).collect()
 }
 
 fn pot(g: &Game) -> String {
@@ -80,7 +81,7 @@ fn stealing_takes_the_whole_word_plus_a_tile() {
     own(&mut g, A, "care");
     g.put_in_pot("s");
     let c = claim(&mut g, B, "scare", 0, dict()).unwrap();
-    let [PastWord { word, owner: A, .. }] = &c.took[..] else { panic!("{c:?}") };
+    let [TakenWord { word, owner: A, .. }] = &c.took[..] else { panic!("{c:?}") };
     assert_eq!(word, "care");
     assert_eq!((g.board.score(A), g.board.score(B)), (0, 5));
     assert!(g.board.pot.is_empty());
@@ -244,7 +245,7 @@ fn picks_the_way_that_takes_most_from_opponents() {
     g.put_in_pot("steamr");
     // STREAM could come from the pot, from TEA, or from RATE. RATE costs an opponent most.
     let c = claim(&mut g, C, "stream", 0, dict()).unwrap();
-    let [PastWord { word, owner: B, .. }] = &c.took[..] else { panic!("{c:?}") };
+    let [TakenWord { word, owner: B, .. }] = &c.took[..] else { panic!("{c:?}") };
     assert_eq!(word, "rate");
 }
 
@@ -430,7 +431,7 @@ fn tiles_are_conserved_through_random_games() {
                 }
             }
             let mut ids: Vec<TileId> = g.board.pot.clone();
-            for w in &g.board.words {
+            for (_, w) in g.board.words_in_play() {
                 assert_eq!(g.board.tiles.spell(&w.tiles).collect::<String>(), w.text);
                 ids.extend(&w.tiles);
             }

@@ -1,12 +1,12 @@
 //! Messages between browser and server, as JSON over a WebSocket.
 //! `web/src/protocol.ts` mirrors this file.
 
-use crate::board::{Board, PlayerId, TileId, WordId};
+use crate::board::{Board, PlayerId, TileId, Word, WordId};
 use crate::bot::{Level, Play};
 use crate::config::Config;
 use crate::crew::{Crew, Side};
 use crate::curses::{Curse, Sleep};
-use crate::game::{Claim, Phase, Reject, Standing};
+use crate::game::{Phase, Reject, Standing};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
 use crate::letters::Letter;
@@ -120,7 +120,7 @@ pub struct GameView<'a> {
     /// What happened lately.
     pub log: Vec<EventView>,
     /// Every play, once the game is over.
-    pub claims: &'a [Claim],
+    pub claims: Vec<ClaimView>,
     /// Cursed tiles this player knows about: their own and their crewmates', or all of them once the
     /// game is over.
     pub marks: Vec<(TileId, Curse)>,
@@ -316,12 +316,49 @@ pub struct OfferedWord {
     pub letters: String,
 }
 
+/// A word that was made, and what of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ClaimView {
+    pub player: PlayerId,
+    pub word_id: WordId,
+    pub word: String,
+    /// The ids of its tiles, letter by letter. The ones that aren't in `took` were loose.
+    pub tiles: Vec<TileId>,
+    /// The words this one took.
+    pub took: Vec<TakenWord>,
+    /// How many of its letters were loose.
+    pub from_pot: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TakenWord {
+    pub word: String,
+    pub owner: PlayerId,
+    /// The ids of its tiles, letter by letter.
+    pub tiles: Vec<TileId>,
+}
+
+impl ClaimView {
+    pub fn new(id: WordId, board: &Board) -> Self {
+        let word = &board.words[id];
+        let taken = |w: &Word| TakenWord { word: w.text.clone(), owner: w.owner, tiles: w.tiles.clone() };
+        Self {
+            player: word.owner,
+            word_id: id,
+            word: word.text.clone(),
+            tiles: word.tiles.clone(),
+            took: word.took.iter().map(|&id| taken(&board.words[id])).collect(),
+            from_pot: board.loose_letters(id).total(),
+        }
+    }
+}
+
 /// Something that happened in the game, as far as a player may know.
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EventView {
     Fish { player: PlayerId, tile: TileView, timed_out: bool },
-    Claim(Claim),
+    Claim(ClaimView),
     Equipped { side: Side, tool: Tool },
     LastCall,
     Over,

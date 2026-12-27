@@ -1,10 +1,11 @@
 //! After the game: how could that word have been stolen?
 
-use crate::board::WordId;
+use crate::board::{Word, WordId};
 use crate::dict::Dictionary;
 use crate::game::Game;
 use crate::letters::Counts;
 use serde::Serialize;
+use std::collections::HashMap;
 
 /// The board between two changes.
 pub struct Moment {
@@ -27,8 +28,10 @@ pub struct Steal {
 /// The best known words that could have taken `id` at some point in the game, up to `most`.
 /// Uses loose tiles, plus at most one other word.
 pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<Steal> {
-    let Some((old, have)) = game.every_word.get(&id) else { return vec![] };
-    let have = *have;
+    let words = &game.board.words;
+    let Some(Word { text: old, .. }) = words.get(id) else { return vec![] };
+    let letters: HashMap<WordId, Counts> = words.ids().map(|id| (id, Counts::of(&words[id].text))).collect();
+    let have = letters[&id];
     let rule = game.config.form_rule;
     let ends = game.history.iter().skip(1).map(|m| m.at).chain([game.over_at]);
     let moments: Vec<(&Moment, u64)> = game
@@ -42,7 +45,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
     // Everything that was ever in reach, to rule most words out at once.
     let mut reach = have;
     for (m, _) in &moments {
-        let now = m.words.iter().filter(|w| **w != id).fold(have + m.pot, |now, w| now + game.every_word[w].1);
+        let now = m.words.iter().filter(|w| **w != id).fold(have + m.pot, |now, w| now + letters[w]);
         reach = reach.most(&now);
     }
 
@@ -59,7 +62,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
                 Some((need, vec![]))
             } else {
                 m.words.iter().filter(|w| **w != id).find_map(|w| {
-                    let (text, c) = &game.every_word[w];
+                    let (text, c) = (&words[*w].text, &letters[w]);
                     let loose = c.fits_in(&need).then(|| need - *c)?;
                     let ok = loose.fits_in(&m.pot) && !dict.is_blocked(&e.text, text, rule);
                     ok.then(|| (loose, vec![text.clone()]))

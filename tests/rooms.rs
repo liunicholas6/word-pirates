@@ -262,7 +262,7 @@ struct Secrets {
     letters: HashMap<u64, String>,
     took_at: u64,
     nap: Nap,
-    last_word: u64,
+    last_word: Option<u64>,
     seen: HashMap<&'static str, usize>,
 }
 
@@ -307,7 +307,7 @@ impl Secrets {
 
         // The list of curses says what those tiles add up to, and nothing else.
         let drawn = 90 - num(&g["tiles_left"]);
-        let newest = mine.iter().map(|w| num(&w["id"])).max().unwrap_or(0);
+        let newest = mine.iter().map(|w| num(&w["id"])).max();
         if newest > self.last_word {
             (self.last_word, self.took_at) = (newest, drawn);
         }
@@ -532,7 +532,7 @@ async fn party_secrets_stay_with_their_holder() {
                 letters: letters.clone(),
                 took_at: 0,
                 nap: Nap::default(),
-                last_word: 0,
+                last_word: None,
                 seen: HashMap::new(),
             };
             history.iter().for_each(|s| secrets.check(s));

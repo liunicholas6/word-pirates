@@ -1,6 +1,6 @@
 //! Pointing things out: the Treasure Map and the Bounty License.
 
-use crate::board::{Board, BoardWord, PlayerId, WordId};
+use crate::board::{Board, PlayerId, Word, WordId};
 use crate::bot::{plays, Play};
 use crate::dict::{Dictionary, Entry};
 use crate::letters::{Counts, Letter};
@@ -141,7 +141,7 @@ struct Worth {
 }
 
 /// Every well-known word that can take `target` with 1 or 2 loose letters, now or later.
-fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &BoardWord) -> Vec<Taker<'a>> {
+fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &Word) -> Vec<Taker<'a>> {
     let (have, pot) = (Counts::of(&target.text), sight.board.pot_counts());
     let reach = have + pot + *to_come;
     let len = (target.text.len() + 1).max(sight.min_len as usize)..=target.text.len() + 2;
@@ -168,16 +168,15 @@ pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty
     };
     let mut found: Vec<(Worth, Bounty)> = sight
         .board
-        .words
-        .iter()
-        .filter_map(|w| {
+        .words_in_play()
+        .filter_map(|(id, w)| {
             let takers = takers(dict, sight, to_come, w);
             let best = takers.iter().max_by_key(|t| appeal(t))?;
             let as_good = |b: &&Bounty| takers.iter().any(|t| *t.entry.text == *b.answer && t.needs == best.needs);
-            let same = up.iter().filter(|b| b.word == w.id).find(as_good).cloned();
+            let same = up.iter().filter(|b| b.word == id).find(as_good).cloned();
             let easy = takers.iter().any(|t| t.needs.one_letter);
-            let worth = Worth { easy, length: w.text.len(), word: w.id };
-            Some((worth, same.unwrap_or_else(|| Bounty::new(w.id, &best.entry.text))))
+            let worth = Worth { easy, length: w.text.len(), word: id };
+            Some((worth, same.unwrap_or_else(|| Bounty::new(id, &best.entry.text))))
         })
         .collect();
     found.sort_by_key(|(worth, _)| Reverse(*worth));

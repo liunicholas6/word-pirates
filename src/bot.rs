@@ -154,7 +154,7 @@ pub struct Play {
 /// Every word `player` could make right now, limited to words at least this common.
 pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8, longest: usize) -> Vec<Play> {
     let board = &sight.board;
-    let all = board.words.iter().fold(board.pot_counts(), |all, w| all + Counts::of(&w.text));
+    let all = board.words_in_play().fold(board.pot_counts(), |all, (_, w)| all + Counts::of(&w.text));
     let min = sight.min_len as usize;
     let planner = board.planner(player, dict, sight.forms);
     dict.between(&Counts::NONE, &all, min..=longest, vocabulary)
@@ -163,7 +163,7 @@ pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8,
             Some(Play {
                 word: e.text.to_string(),
                 swing: e.text.len() - plan.letters_from_own_side + plan.letters_from_opponents,
-                took: plan.steals.iter().map(|&i| board.words[i].text.clone()).collect(),
+                took: plan.taken(board).map(|w| w.text.clone()).collect(),
             })
         })
         .collect()
@@ -244,7 +244,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
     options.retain(|p| dict.get(&p.word).is_some_and(|e| e.frequency as usize >= hard(p)));
     if h.generous {
         // Its own words stay small, so they stay easy to steal.
-        let mine = |w: &String| sight.board.words.iter().any(|x| x.owner == player && x.text == *w);
+        let mine = |w: &String| sight.board.words_of(player).any(|x| x.text == *w);
         options.retain(|p| !p.took.iter().any(mine));
     }
     let weights: Vec<f64> = options.iter().map(weigh).collect();
@@ -252,7 +252,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
     let word = WeightedIndex::new(&weights).ok().map(|w| options[w.sample(rng)].word.clone())?;
     // With a few words out for the taking already, there's no hurry to add more.
     let plenty = match h.generous {
-        true => sight.board.words.iter().filter(|w| w.owner == player).count().saturating_sub(PLENTY),
+        true => sight.board.words_of(player).count().saturating_sub(PLENTY),
         false => 0,
     };
     let mean = h.pace_ms * (1 + plenty).pow(2) as f64 * (total + h.sparse) / total;
