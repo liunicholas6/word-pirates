@@ -6,6 +6,7 @@ use crate::curses::Curse;
 use crate::game::{Claim, Config, Event, Phase, PlayerId, Reject, Standing, Tile, WordId};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
+use crate::pause::PauseReason;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -100,9 +101,9 @@ pub struct PlayerView<'a> {
 pub struct GameView<'a> {
     pub phase: Phase,
     pub current: Option<PlayerId>,
+    /// How long the turn lasts, counted from when play goes on if it's standing still.
     pub ms_left: u64,
     pub ms_total: u64,
-    pub paused: bool,
     pub tiles_left: u16,
     /// Tiles fished while this player was asleep have a question mark for a letter.
     pub pot: Cow<'a, [Tile]>,
@@ -120,8 +121,8 @@ pub struct GameView<'a> {
     pub tools: Vec<ToolView>,
     /// Who has which tools.
     pub holders: Vec<HolderView>,
-    /// The game has stopped to announce this.
-    pub award: Option<AwardView<'a>>,
+    /// What the game is standing still for.
+    pub pause: Option<PauseView<'a>>,
     pub standings: Option<Vec<Standing>>,
     pub missed: &'a [Play],
 }
@@ -242,12 +243,11 @@ pub struct HolderView {
 }
 
 #[derive(Debug, Serialize)]
-pub struct AwardView<'a> {
-    pub player: PlayerId,
-    pub tool: Tool,
-    /// Until play goes on, if somebody isn't ready by then.
+pub struct PauseView<'a> {
+    /// Until play goes on by itself.
     pub ms_left: u64,
-    pub ready: &'a [PlayerId],
+    #[serde(flatten)]
+    pub why: &'a PauseReason,
 }
 
 #[derive(Clone, Debug, Serialize)]
