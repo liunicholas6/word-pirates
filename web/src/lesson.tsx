@@ -1,8 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { CurseIcon, ToolIcon } from "./icons";
+import { CurseIcon } from "./icons";
 import { touch } from "./layout";
-import { CURSES, TOOLS } from "./party";
+import { CURSES, TOOLS, ToolScreen } from "./party";
 import type { Coach, Game, Lesson, Player } from "./protocol";
 import { Letters } from "./tiles";
 
@@ -146,16 +146,17 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
   const step = coach.step;
   if (step?.kind !== "card") return null;
   const { curse, tool } = step;
-  let title: string, text: ComponentChildren, button = "Got it";
   if (tool) {
-    title = TOOLS[tool].name;
-    text = (
-      <>
+    return (
+      <ToolScreen tool={tool} who="You">
         <p>{TOOLS[tool].mine}</p>
         <p class="aside">Pirate tools last for a quarter of the game. Normally they go to whoever is last. In this lesson they're all yours.</p>
-      </>
+        <button class="button main" onClick={next}>Got it</button>
+      </ToolScreen>
     );
-  } else if (curse) {
+  }
+  let title: string, text: ComponentChildren, button = "Got it";
+  if (curse) {
     const held = place.game.curses.find((c) => c.curse === curse);
     title = CURSES[curse].name;
     text = <><p>{held ? CURSES[curse].now(held) : CURSES[curse].about}</p><p class="aside">{KEEP_QUIET}</p></>;
@@ -166,11 +167,11 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
     button = card.button ?? button;
   }
   return (
-    <div class="award coach" role="alertdialog" aria-label={title}>
-      <div class={`scroll ${curse ? "of-curse" : tool ? "of-tool" : ""}`}>
-        {(curse || tool) && <span class="prize">{curse ? <CurseIcon curse={curse} /> : <ToolIcon tool={tool!} />}</span>}
+    <div class="overlay coach" role="alertdialog" aria-label={title}>
+      <div class={`scroll ${curse ? "of-curse" : ""}`}>
+        {curse && <span class="prize"><CurseIcon curse={curse} /></span>}
         <div>
-          {(curse || tool) && <p class="who">{curse ? "You are cursed!" : "You got a pirate tool!"}</p>}
+          {curse && <p class="who">You are cursed!</p>}
           <h2>{title}</h2>
           {text}
           <button class="button main" onClick={next}>{button}</button>

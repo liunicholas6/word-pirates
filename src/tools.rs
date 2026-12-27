@@ -5,7 +5,7 @@
 //! quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
 use crate::dict::Dictionary;
-use crate::game::{Config, Event, Game, Phase, PlayerId, Reject, Tile};
+use crate::game::{Config, Game, Phase, PlayerId, Reject, Tile};
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -15,8 +15,9 @@ use std::ops::Range;
 const PARTS: u16 = 4;
 /// It goes to whoever is last, once they are at least this many letters behind the leader.
 const AWARD_GAP: usize = 5;
-/// The game stops for this long to announce a tool, unless everybody is ready sooner.
-pub const AWARD_MS: u64 = 10_000;
+/// The game stops to announce a tool until everybody has read about it. This is only so that someone
+/// who walked away doesn't hold it up forever.
+pub const AWARD_MS: u64 = 30_000;
 /// How many treasures a map leads to.
 const TREASURES: u8 = 3;
 
@@ -120,7 +121,7 @@ impl Game {
     /// `player` calls a word that needs the tile in their Spyglass. If that will do, the word waits
     /// for the tile, in place of any other they had waiting.
     pub fn queue(&mut self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
-        let (_, word) = self.may_call(player, word, dict)?;
+        let word = self.may_call(player, word, dict)?;
         if !self.has_tool(player, Tool::Spyglass) {
             return Err(Reject::MissingLetters);
         }
@@ -172,8 +173,8 @@ impl Game {
         board.plan(word, player, dict, self.config.form_rule).map(|_| ())
     }
 
-    /// A tile was drawn: a tool may be used up, and it may be time for a new one.
-    pub(crate) fn tile_drawn(&mut self) -> Option<Event> {
+    /// A tile was drawn: a tool may be used up, and it may be time for a new one. Returns who got it.
+    pub(crate) fn tile_drawn(&mut self) -> Option<(PlayerId, Tool)> {
         let drawn = self.drawn;
         // The last one stays through last call.
         let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Fishing)?.tools;
@@ -191,6 +192,6 @@ impl Game {
         };
         let (tool, when) = self.party.as_mut()?.tools.awards.remove(due);
         self.give_tool(player, tool, when.end);
-        Some(Event::Equipped { player, tool })
+        Some((player, tool))
     }
 }

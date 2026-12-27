@@ -2,12 +2,14 @@
 
 use crate::advice::{self, Bounty};
 use crate::bot::{self, Bait, Idea, Level, Play};
+use crate::choice::{Choice, CHOICE_MS};
 use crate::curses::Curse;
 use crate::dict::{counts, letters, Dictionary};
 use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::party::how_known;
+use crate::pause::PauseReason;
 use crate::protocol::*;
 use crate::tools::{HeldTool, Tool};
 use axum::extract::ws::Utf8Bytes;
@@ -164,8 +166,6 @@ struct Room {
     /// Answers to "how could this have been stolen?", worked out once each.
     steals: HashMap<WordId, Vec<Steal>>,
     finds: HashMap<PlayerId, Finds>,
-    /// Who is done reading about the latest tool.
-    ready: Vec<PlayerId>,
     /// This room is a lesson.
     coach: Option<Coach>,
     next_id: u64,
@@ -193,7 +193,6 @@ impl Room {
             missed: vec![],
             steals: HashMap::new(),
             finds: HashMap::new(),
-            ready: vec![],
             coach: None,
             next_id: 1,
             version: 0,
@@ -337,6 +336,10 @@ impl Room {
         self.dirty = true;
         self.schedule_bot_fish();
         self.check_presence();
+        self.resume_if_all_ready();
+        if self.pending_choice().is_some_and(|c| c.player == id) {
+            self.resume();
+        }
         if self.host == id {
             self.pass_host();
         }
@@ -369,6 +372,7 @@ impl Room {
     // ------------------------------------------------------------------ messages
 
     fn handle(&mut self, cmd: Cmd) {
+        self.end_finished_pause();
         match cmd {
             Cmd::Join { name, token, lesson, out, reply } => {
                 let seat = self.join(&name, token, out);
@@ -382,6 +386,7 @@ impl Room {
                     self.player(seat.player).unwrap().conn = None;
                     self.dirty = true;
                     self.check_presence();
+                    self.resume_if_all_ready();
                 }
             }
             Cmd::Msg { seat, msg } if self.is_live(seat) => self.message(seat.player, msg),
@@ -431,6 +436,7 @@ impl Room {
                     self.dirty = true;
                 }
             }
+            ClientMsg::Choose { way } => self.choose(id, way),
             ClientMsg::Ready => self.ready(id),
             ClientMsg::Leave => self.vacate(id),
             ClientMsg::Steals { word } => self.explain(id, word),
@@ -607,6 +613,9 @@ impl Room {
     fn claim(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
         let now = self.now();
         let bot = self.player(id).is_some_and(|p| p.bot.is_some());
+        if !bot && self.ask(id, word) {
+            return Ok(());
+        }
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
         let events = match game.call(id, word, now, &self.dict) {
             // Not yet, but with the next tile it will be. Bots don't plan ahead.
@@ -623,6 +632,43 @@ impl Room {
         };
         self.took(id, word, events);
         Ok(())
+    }
+
+    /// Let `id` choose how to make `word`, if it matters. Returns whether they have to.
+    fn ask(&mut self, id: PlayerId, word: &str) -> bool {
+        let now = self.now();
+        // A lesson that is waiting for a word has its own idea of how to make it.
+        let asked = !self.holding() && self.game.as_mut().is_some_and(|g| g.ask(id, word, now, &self.dict));
+        if asked {
+            self.shift_bots(CHOICE_MS as i64);
+            self.dirty = true;
+        }
+        asked
+    }
+
+    /// The word that somebody is choosing how to make.
+    fn pending_choice(&self) -> Option<&Choice> {
+        match &self.game.as_ref()?.pause.as_ref()?.why {
+            PauseReason::Choice(choice) => Some(choice),
+            PauseReason::Award { .. } => None,
+        }
+    }
+
+    /// `id` picked one of the ways to make their word.
+    fn choose(&mut self, id: PlayerId, way: usize) {
+        let choice = self.pending_choice().filter(|c| c.player == id && way < c.plans.len()).cloned();
+        if let Some(choice) = choice {
+            self.resume();
+            self.settle(choice, way);
+        }
+    }
+
+    fn settle(&mut self, choice: Choice, way: usize) {
+        let now = self.now();
+        let Some(game) = &mut self.game else { return };
+        let (id, word) = (choice.player, choice.word.clone());
+        let events = game.settle(choice, way, now);
+        self.took(id, &word, events);
     }
 
     /// `id` made `word`, which led to these events.
@@ -648,7 +694,12 @@ impl Room {
             off = game.recheck_queue(by, &self.dict);
         }
         if fished {
-            for (id, word) in game.queue_due() {
+            let mut due = game.queue_due().into_iter().peekable();
+            while let Some((id, word)) = due.next() {
+                // Whoever is choosing must have the board to themselves.
+                if due.peek().is_none() && self.ask(id, &word) {
+                    break;
+                }
                 let Some(game) = &mut self.game else { return };
                 match game.take(id, &word, now, &self.dict) {
                     Ok(events) => self.took(id, &word, events),
@@ -661,23 +712,55 @@ impl Room {
         }
     }
 
-    /// Go on with the game as soon as everyone has read about the tool.
+    /// `id` has read about the tool.
     fn ready(&mut self, id: PlayerId) {
-        let now = self.now();
-        let Some(game) = self.game.as_mut().filter(|g| g.paused_for(now) > 0) else { return };
-        if !self.ready.contains(&id) {
-            self.ready.push(id);
+        let pause = self.game.as_mut().and_then(|g| g.pause.as_mut());
+        let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &mut p.why) else { return };
+        if !ready.contains(&id) {
+            ready.push(id);
+            self.dirty = true;
         }
+        self.resume_if_all_ready();
+    }
+
+    /// Go on with the game as soon as everyone who is here has read about the tool.
+    fn resume_if_all_ready(&mut self) {
+        let pause = self.game.as_ref().and_then(|g| g.pause.as_ref());
+        let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &p.why) else { return };
+        let mut here = self.players.iter().filter(|p| p.conn.is_some()).peekable();
+        if here.peek().is_some() && here.all(|p| ready.contains(&p.id)) {
+            self.resume();
+        }
+    }
+
+    /// A pause has run out. Whoever was still choosing gets the best way to make their word.
+    fn end_finished_pause(&mut self) {
+        // Pauses don't run out while nobody is here.
+        if self.empty_since.is_some() {
+            return;
+        }
+        let now = self.now();
+        let Some(why) = self.game.as_mut().and_then(|g| g.finished_pause(now)) else { return };
         self.dirty = true;
-        if self.players.iter().filter(|p| p.conn.is_some()).all(|p| self.ready.contains(&p.id)) {
+        match why {
+            PauseReason::Choice(choice) => self.settle(choice, 0),
+            PauseReason::Award { .. } => {}
+        }
+    }
+
+    /// Cut a pause short.
+    fn resume(&mut self) {
+        let now = self.now();
+        if let Some(game) = &mut self.game {
             let rest = game.resume(now);
             self.shift_bots(-(rest as i64));
+            self.dirty = true;
         }
     }
 
     fn refuse(&mut self, id: PlayerId, word: &str, mut reason: Reject, queued: bool) {
         // A refusal names the word it is about, which may be one this player can't see.
-        if let (Some(g), Reject::SameRoot { word } | Reject::OnlyRearranged { word }) = (&self.game, &mut reason) {
+        if let (Some(g), Reject::BlockedForm { word } | Reject::OnlyRearranged { word }) = (&self.game, &mut reason) {
             hide(word, g, &g.fogged(id));
         }
         let word: String = word.chars().take(20).collect();
@@ -702,7 +785,6 @@ impl Room {
         let over = events.contains(&Event::Over);
         let pause = self.game.as_ref().map_or(0, |g| g.paused_for(self.now()));
         if pause > 0 && events.iter().any(|e| matches!(e, Event::Equipped { .. })) {
-            self.ready.clear();
             self.shift_bots(pause as i64);
         }
         let fished = events.iter().any(|e| matches!(e, Event::Fish { .. }));
@@ -832,7 +914,7 @@ impl Room {
             return wake.min(self.coach.as_ref().and_then(|c| c.act_at).unwrap_or(NEVER));
         }
         if let Some(g) = self.game.as_ref().filter(|g| g.phase != Phase::Over) {
-            wake = wake.min(self.turn_deadline(g));
+            wake = wake.min(self.turn_deadline(g)).min(g.pause.as_ref().map_or(NEVER, |p| p.until));
             for b in self.players.iter().filter(|p| !p.left).filter_map(|p| p.bot.as_ref()) {
                 wake = wake.min(b.fish_at).min(b.idea.as_ref().map_or(NEVER, |i| i.call_at));
             }
@@ -864,6 +946,7 @@ impl Room {
             self.follow_script();
             return true;
         }
+        self.end_finished_pause();
         // Bots first, so one that beats the clock by a hair isn't robbed by the tick.
         let due: Vec<(PlayerId, Option<String>, bool)> = self
             .players
@@ -912,6 +995,8 @@ impl Room {
         let pack = |state| Utf8Bytes::from(serde_json::to_string(&ServerMsg::State(Box::new(state))).unwrap());
         // In party mode everyone gets their own view, so secrets never leave the server.
         let secrets = self.game.as_ref().is_some_and(|g| g.party.is_some() && g.phase != Phase::Over);
+        // So does whoever is choosing how to make a word.
+        let secrets = secrets || self.pending_choice().is_some();
         let shared = (!secrets).then(|| pack(self.state(None)));
         let views: HashMap<PlayerId, Utf8Bytes> = self
             .players
@@ -950,10 +1035,9 @@ impl Room {
                 ms_left: match over {
                     true => 0,
                     false if self.holding() => secs as u64 * 1000,
-                    false => g.deadline.saturating_sub(now),
+                    false => g.deadline.saturating_sub(now + g.paused_for(now)),
                 },
                 ms_total: secs as u64 * 1000,
-                paused: self.empty_since.is_some(),
                 tiles_left: g.tiles_left(),
                 pot: if down.is_empty() {
                     Cow::Borrowed(&g.board.pot[..])
@@ -972,7 +1056,7 @@ impl Room {
                         WordView { id: w.id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
-                log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| masked(e, g, &fog, &down)).collect(),
+                log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| logged(e, g, &fog)).collect(),
                 claims: if over { &g.claims } else { &[] },
                 marks: known.chain(loose).filter_map(mark).collect(),
                 curses: viewer.map_or(vec![], |v| curses(g, v)),
@@ -982,22 +1066,17 @@ impl Room {
                     .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
                     .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn })
                     .collect(),
-                award: g.log.iter().rev().find_map(|e| match e {
-                    Event::Equipped { player, tool } if g.paused_for(now) > 0 => {
-                        Some(AwardView { player: *player, tool: *tool, ms_left: g.paused_for(now), ready: &self.ready })
-                    }
-                    _ => None,
-                }),
+                pause: g.pause.as_ref().map(|p| PauseView { ms_left: g.paused_for(now), why: pause_view(&p.why, g, viewer) }),
                 standings: over.then(|| g.standings()),
                 missed: &self.missed,
             }
         });
-        let events = match (&self.game, viewer) {
-            (Some(g), Some(_)) => Cow::Owned(
+        let events = match viewer {
+            Some(_) => Cow::Owned(
                 self.events
                     .iter()
                     .map(|e| match e {
-                        RoomEvent::Game(e) => RoomEvent::Game(masked(e, g, &fog, &down)),
+                        RoomEvent::Game(e) => RoomEvent::Game(witnessed(e, &down)),
                         other => other.clone(),
                     })
                     .collect(),
@@ -1134,13 +1213,22 @@ fn bounties(g: &Game, player: PlayerId, found: &[Bounty]) -> Vec<BountyView> {
         .collect()
 }
 
-/// An event with nothing in it that the viewer's own curses should be hiding.
-fn masked(e: &Event, g: &Game, fog: &[WordId], down: &[u16]) -> Event {
+/// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
+/// A tile fished while the viewer is asleep stays face down.
+fn witnessed(e: &Event, down: &[u16]) -> Event {
+    match e {
+        Event::Fish { player, tile, timed_out } if down.contains(&tile.id) => {
+            Event::Fish { player: *player, tile: Tile { letter: '?', ..*tile }, timed_out: *timed_out }
+        }
+        _ => e.clone(),
+    }
+}
+
+/// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
+fn logged(e: &Event, g: &Game, fog: &[WordId]) -> Event {
     let mut e = e.clone();
-    match &mut e {
-        Event::Claim(Claim { word, .. }) => hide(word, g, fog),
-        Event::Fish { tile, .. } if down.contains(&tile.id) => tile.letter = '?',
-        _ => {}
+    if let Event::Claim(Claim { word, .. }) = &mut e {
+        hide(word, g, fog);
     }
     e
 }
@@ -1158,6 +1246,29 @@ fn new_token() -> String {
 
 pub fn send(out: &Outbox, msg: &ServerMsg) {
     let _ = out.try_send(serde_json::to_string(msg).unwrap().into());
+}
+
+/// Why the game stands still, as far as `viewer` may know.
+fn pause_view<'a>(why: &'a PauseReason, game: &Game, viewer: Option<PlayerId>) -> PauseWhy<'a> {
+    match why {
+        PauseReason::Award { player, tool, ready } => PauseWhy::Award { player: *player, tool: *tool, ready },
+        PauseReason::Choice(choice) => PauseWhy::Choice {
+            player: choice.player,
+            offer: (viewer == Some(choice.player)).then(|| offer_view(choice, game)),
+        },
+    }
+}
+
+fn offer_view<'a>(choice: &'a Choice, game: &Game) -> OfferView<'a> {
+    let ways: Vec<Vec<WordId>> =
+        choice.plans.iter().map(|plan| plan.taken(&game.board).map(|w| w.id).collect()).collect();
+    let on_offer = |w: &&BoardWord| ways.iter().any(|way| way.contains(&w.id));
+    let words = game.board.words.iter().filter(on_offer).map(offered_word).collect();
+    OfferView { word: &choice.word, words, ways }
+}
+
+fn offered_word(word: &BoardWord) -> OfferedWord {
+    OfferedWord { id: word.id, letters: letters(&counts(&word.text)).collect() }
 }
 
 #[cfg(test)]
@@ -1229,7 +1340,7 @@ mod tests {
         while to_bob.try_recv().is_ok() {}
         room.message(bob, ClientMsg::Claim { word: "dogs".into() });
         let refusal = to_bob.try_recv().unwrap();
-        assert!(refusal.contains("same_root") && refusal.contains("???") && !refusal.contains("\"dog\""), "{refusal}");
+        assert!(refusal.contains("blocked_form") && refusal.contains("???") && !refusal.contains("\"dog\""), "{refusal}");
     }
 
     /// A new tool stops the game until every person has read about it. Bots don't need to.
@@ -1253,22 +1364,83 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(500)).await;
             room.tick();
         }
-        let award = |room: &Room| serde_json::to_value(room.state(Some(bob)).game.unwrap().award).unwrap();
-        assert_eq!(award(&room)["ms_left"], 10_000);
+        let pause = |room: &Room| serde_json::to_value(room.state(Some(bob)).game.unwrap().pause).unwrap();
+        let turn_left = |room: &Room| room.state(None).game.unwrap().ms_left;
+        assert_eq!((&pause(&room)["kind"], &pause(&room)["ms_left"]), (&"award".into(), &30_000.into()));
         let fish_at = room.players[2].bot.as_ref().unwrap().fish_at;
-        assert!(fish_at == NEVER || fish_at > room.now() + 10_000, "bots wait too");
+        assert!(fish_at == NEVER || fish_at > room.now() + 30_000, "bots wait too");
         tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(turn_left(&room), 10_000, "the clock stands still");
         room.ready(ann);
         room.ready(ann);
-        assert_eq!((&award(&room)["ms_left"], &award(&room)["ready"]), (&6000.into(), &serde_json::json!([ann])));
+        assert_eq!((&pause(&room)["ms_left"], &pause(&room)["ready"]), (&26_000.into(), &serde_json::json!([ann])));
         room.ready(bob);
-        assert!(award(&room).is_null());
+        assert!(pause(&room).is_null());
         let g = room.game.as_ref().unwrap();
         assert_eq!(g.deadline, room.now() + 10_000);
         let after = room.players[2].bot.as_ref().unwrap().fish_at;
-        assert!(after == fish_at || after == fish_at - 6000);
+        assert!(after == fish_at || after == fish_at - 26_000);
         room.ready(bob);
         assert_eq!(room.game.as_ref().unwrap().deadline, room.now() + 10_000, "only once");
+    }
+
+    /// Ann got a tool, and Bob is slow to read about it.
+    struct Announcement {
+        room: Room,
+        bob: Seat,
+        to_ann: mpsc::Receiver<Utf8Bytes>,
+        _to_bob: mpsc::Receiver<Utf8Bytes>,
+        _ideas: mpsc::Receiver<Cmd>,
+    }
+
+    impl Announcement {
+        fn new() -> Self {
+            let (tx, _ideas) = mpsc::channel(4096);
+            let mut room = test_room(tx);
+            let mut join = |name| {
+                let (out, inbox) = mpsc::channel(4096);
+                (room.join(name, None, out).unwrap(), inbox)
+            };
+            let ((ann, to_ann), (bob, _to_bob)) = (join("Ann"), join("Bob"));
+            room.config = Config { party: true, curses: vec![], ..Config::default() };
+            room.start();
+            let now = room.now();
+            let why = PauseReason::Award { player: ann.player, tool: Tool::Spyglass, ready: vec![] };
+            room.game.as_mut().unwrap().pause(why, 30_000, now);
+            room.ready(ann.player);
+            Self { room, bob, to_ann, _to_bob, _ideas }
+        }
+
+        fn paused(&self) -> bool {
+            self.room.state(None).game.unwrap().pause.is_some()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_for_a_reader_who_is_gone() {
+        for leaves in [false, true] {
+            let mut t = Announcement::new();
+            assert!(t.paused());
+            match leaves {
+                true => t.room.message(t.bob.player, ClientMsg::Leave),
+                false => t.room.handle(Cmd::Gone { seat: t.bob }),
+            }
+            assert!(!t.paused());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn everyone_is_told_when_a_pause_runs_out() {
+        let mut t = Announcement::new();
+        t.room.publish();
+        while t.to_ann.try_recv().is_ok() {}
+        assert_eq!(t.room.next_wake(), t.room.now() + 30_000);
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        t.room.tick();
+        t.room.publish();
+        let state: serde_json::Value = serde_json::from_str(&t.to_ann.try_recv().unwrap()).unwrap();
+        assert!(state["game"]["pause"].is_null());
+        assert_eq!((&state["game"]["ms_left"], &state["game"]["tiles_left"]), (&10_000.into(), &144.into()));
     }
 
     /// Ann has a Spyglass until the fifth tile, when the next tool is due. Bob fishes first.
@@ -1333,7 +1505,7 @@ mod tests {
         // Only with a Spyglass, and only if the next tile will do.
         assert_eq!(t.room.claim(bob, "scare"), Err(Reject::MissingLetters));
         assert_eq!(t.room.claim(ann, "cream"), Err(Reject::MissingLetters));
-        assert_eq!(t.room.claim(ann, "cares"), Err(Reject::SameRoot { word: "care".into() }));
+        assert_eq!(t.room.claim(ann, "cares"), Err(Reject::BlockedForm { word: "care".into() }));
         assert_eq!(t.queued(), None);
         t.room.claim(ann, "scare").unwrap();
         assert_eq!((t.queued(), t.owner("scare")), (Some("scare"), None));
@@ -1355,6 +1527,166 @@ mod tests {
         assert!(matches!(t.room.events[..], [RoomEvent::Game(Event::Fish { .. }), RoomEvent::Game(Event::Claim(_))]));
         assert_eq!(t.game().current(), Some(ann));
         assert_eq!(t.refusals(), [vec![], vec![]] as [Vec<String>; 2]);
+    }
+
+    /// Ann and Bob have TIE each, and Cat can make WHITE from either. Bess is a bot.
+    struct Dilemma {
+        room: Room,
+        ann: PlayerId,
+        bob: PlayerId,
+        cat: Seat,
+        _inboxes: Vec<mpsc::Receiver<Utf8Bytes>>,
+        _ideas: mpsc::Receiver<Cmd>,
+    }
+
+    impl Dilemma {
+        fn new(config: Config) -> Self {
+            let (tx, _ideas) = mpsc::channel(4096);
+            let mut room = test_room(tx);
+            let mut join = |name| {
+                let (out, inbox) = mpsc::channel(4096);
+                (room.join(name, None, out).unwrap(), inbox)
+            };
+            let ((ann, a), (bob, b), (cat, c)) = (join("Ann"), join("Bob"), join("Cat"));
+            room.add_player("Bess", Some(Level::Easy));
+            room.config = config;
+            room.start();
+            let now = room.now();
+            let g = room.game.as_mut().unwrap();
+            if let Some(party) = &mut g.party {
+                party.curses.tiles.clear();
+            }
+            g.put_in_pot("tie");
+            g.call(ann.player, "tie", now, &room.dict).unwrap();
+            // Bob is ahead, so he is the one to rob.
+            g.put_in_pot("tiedog");
+            g.call(bob.player, "tie", now, &room.dict).unwrap();
+            g.call(bob.player, "dog", now, &room.dict).unwrap();
+            g.put_in_pot("wh");
+            Self { room, ann: ann.player, bob: bob.player, cat, _inboxes: vec![a, b, c], _ideas }
+        }
+
+        fn pause(&self, viewer: PlayerId) -> serde_json::Value {
+            serde_json::to_value(self.room.state(Some(viewer)).game.unwrap().pause).unwrap()
+        }
+
+        fn claim(&mut self, word: &str) {
+            self.room.message(self.cat.player, ClientMsg::Claim { word: word.into() });
+        }
+
+        fn choose(&mut self, player: PlayerId, way: usize) {
+            self.room.message(player, ClientMsg::Choose { way });
+        }
+
+        /// The letters of Ann, Bob and Cat.
+        fn scores(&self) -> [usize; 3] {
+            [self.ann, self.bob, self.cat.player].map(|p| self.room.game.as_ref().unwrap().board.score(p))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_caller_chooses_whom_to_rob() {
+        for (way, scores) in [(0, [3, 3, 5]), (1, [0, 6, 5])] {
+            let mut t = Dilemma::new(Config::default());
+            t.claim("white");
+            assert_eq!(t.scores(), [3, 6, 0], "nothing is taken yet");
+            assert_eq!(t.pause(t.cat.player)["offer"]["ways"], serde_json::json!([[2], [1]]), "Bob's TIE, then Ann's");
+            assert_eq!((&t.pause(t.ann)["player"], &t.pause(t.ann)["offer"]), (&t.cat.player.into(), &serde_json::Value::Null));
+
+            // It's nobody else's choice, and nobody can get in between.
+            t.choose(t.ann, way);
+            t.choose(t.cat.player, 2);
+            assert_eq!(t.room.claim(t.ann, "tie"), Err(Reject::Paused));
+            assert_eq!(t.scores(), [3, 6, 0]);
+
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            t.choose(t.cat.player, way);
+            assert_eq!(t.scores(), scores);
+            let g = t.room.game.as_ref().unwrap();
+            assert_eq!((g.paused_for(t.room.now()), g.deadline), (0, t.room.now() + 10_000));
+            assert_eq!(g.current(), Some(t.cat.player));
+            t.choose(t.cat.player, 0);
+            assert_eq!(t.scores(), scores, "only once");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_best_way_is_taken_when_time_runs_out() {
+        // Even if a late choice is the first thing to arrive after that.
+        for late in [false, true] {
+            let mut t = Dilemma::new(Config::default());
+            t.claim("white");
+            assert!(t.room.next_wake() <= t.room.now() + CHOICE_MS);
+            tokio::time::sleep(Duration::from_millis(CHOICE_MS)).await;
+            match late {
+                true => t.room.handle(Cmd::Msg { seat: t.cat, msg: ClientMsg::Choose { way: 1 } }),
+                false => drop(t.room.tick()),
+            }
+            assert_eq!(t.scores(), [3, 3, 5]);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_choice_goes_with_whoever_leaves() {
+        let mut t = Dilemma::new(Config::default());
+        t.claim("white");
+        t.room.message(t.cat.player, ClientMsg::Leave);
+        assert!(t.pause(t.ann).is_null());
+        assert_eq!(t.scores(), [3, 6, 0]);
+    }
+
+    #[tokio::test]
+    async fn bots_and_obvious_steals_dont_stop_the_game() {
+        let mut t = Dilemma::new(Config::default());
+        t.room.claim(t.room.players[3].id, "white").unwrap();
+        assert!(t.pause(t.cat.player).is_null());
+        assert_eq!(t.scores(), [3, 3, 0]);
+
+        // DOG from the pot takes nothing, so without curses Bob's is the one to have.
+        let mut t = Dilemma::new(Config::default());
+        t.room.game.as_mut().unwrap().put_in_pot("dogs");
+        t.claim("gods");
+        assert!(t.pause(t.cat.player).is_null());
+        let party = Config { party: true, ..Config::default() };
+        let mut t = Dilemma::new(party);
+        t.room.game.as_mut().unwrap().put_in_pot("dogs");
+        t.claim("gods");
+        assert_eq!(t.pause(t.cat.player)["kind"], "choice", "but his may be cursed");
+    }
+
+    #[tokio::test]
+    async fn a_choice_tells_the_letters_of_words_in_the_fog() {
+        let mut t = Dilemma::new(Config { party: true, ..Config::default() });
+        let cat = t.cat.player;
+        let g = t.room.game.as_mut().unwrap();
+        g.put_in_pot("fox");
+        g.call(cat, "fox", 0, &t.room.dict).unwrap();
+        let tile = g.board.words.last().unwrap().tiles[0].id;
+        g.party.as_mut().unwrap().curses.tiles.insert(tile, Curse::Fog);
+        let hidden = g.fogged(cat);
+        assert_eq!(hidden.len(), 1, "Ann's TIE, the oldest");
+        t.claim("white");
+        assert_eq!(t.pause(cat)["offer"]["words"][0], serde_json::json!({ "id": hidden[0], "letters": "eit" }));
+        let game = serde_json::to_value(t.room.state(Some(cat)).game.unwrap()).unwrap();
+        let word = game["words"].as_array().unwrap().iter().find(|w| w["id"] == hidden[0]).unwrap();
+        assert!(word["tiles"].as_array().unwrap().iter().all(|t| t["letter"] == "?"), "but it stays hidden on the board");
+        assert!(t.pause(t.ann)["offer"].is_null());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_word_can_be_a_choice_too() {
+        let mut t = Lookout::new("h", "tie");
+        let (ann, bob) = (t.ann, t.bob);
+        t.room.claim(bob, "tie").unwrap();
+        t.game().put_in_pot("tiew");
+        t.game().config.curses = vec![Curse::Ballast];
+        t.room.claim(ann, "white").unwrap();
+        assert_eq!(t.queued(), Some("white"));
+        t.fish();
+        assert_eq!(t.owner("white"), None);
+        assert_eq!(t.room.pending_choice().unwrap().plans.len(), 2);
+        t.room.message(ann, ClientMsg::Choose { way: 1 });
+        assert_eq!((t.owner("white"), t.owner("tie")), (Some(ann), Some(bob)), "made from loose tiles");
     }
 
     #[tokio::test]
@@ -1394,7 +1726,7 @@ mod tests {
         assert!(t.game().paused_for(now) > 0 && !t.game().has_tool(ann, Tool::Spyglass));
         assert_eq!((t.owner("dog"), t.queued()), (Some(ann), None));
         let deadline = t.game().deadline;
-        assert!(deadline > now + 15_000, "a full turn after the pause");
+        assert!(deadline > now + 35_000, "a full turn after the pause");
     }
 
     #[tokio::test]

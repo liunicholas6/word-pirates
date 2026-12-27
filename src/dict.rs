@@ -42,6 +42,7 @@ fn row_fits(small: &Row, big: &Row) -> bool {
     small.iter().zip(big).fold(true, |ok, (s, b)| ok & (s <= b))
 }
 
+/// Which words are too close to a word to steal it. Roughly strictest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FormRule {
@@ -49,6 +50,11 @@ pub enum FormRule {
     Root,
     /// CARE blocks CARES and CARED only.
     Inflections,
+    /// CARE blocks CARES only, and PRINCES blocks PRINCESS: the same word with an S on the end,
+    /// whatever it means.
+    SHook,
+    /// CARE blocks nothing.
+    Unrestricted,
 }
 
 pub struct Entry {
@@ -191,18 +197,37 @@ impl Dictionary {
         self.entries.is_empty()
     }
 
-    /// Is `new` just another form of `old`? Then it can't be used to steal it.
-    pub fn is_form_of(&self, new: &str, old: &str, rule: FormRule) -> bool {
+    /// Does `rule` stop `new` from stealing `old`?
+    pub fn is_blocked(&self, new: &str, old: &str, rule: FormRule) -> bool {
+        match rule {
+            FormRule::Root => self.is_derived(new, old),
+            FormRule::Inflections => self.is_inflection(new, old),
+            FormRule::SHook => new.strip_suffix('s') == Some(old),
+            FormRule::Unrestricted => false,
+        }
+    }
+
+    /// Do these have the same root? Either may come from the other, or both from a third word, like
+    /// BAKED and BAKER. For keeping lists varied, so it doesn't depend on the rule for steals.
+    pub fn same_root(&self, a: &str, b: &str) -> bool {
+        let roots = |w| self.get(w).into_iter().flat_map(|e| e.inflections.iter().chain(&e.relatives));
+        self.is_derived(a, b) || self.is_derived(b, a) || roots(a).any(|r| roots(b).any(|s| r == s))
+    }
+
+    /// Is `new` made from the same root as `old`, by inflection or otherwise?
+    fn is_derived(&self, new: &str, old: &str) -> bool {
+        self.is_inflection(new, old) || self.get(new).is_some_and(|e| e.relatives.iter().any(|w| **w == *old))
+    }
+
+    /// Is `new` a plural, tense or comparison of `old`, or `old` itself?
+    fn is_inflection(&self, new: &str, old: &str) -> bool {
         if new == old {
             return true;
         }
         let Some(e) = self.get(new) else { return false };
-        let has = |list: &[Box<str>]| list.iter().any(|w| **w == *old);
-        if has(&e.inflections) || (rule == FormRule::Root && has(&e.relatives)) {
-            return true;
-        }
         let unknown = e.inflections.is_empty() && e.relatives.is_empty() && e.frequency == 0;
-        unknown && new.strip_prefix(old).is_some_and(|end| ENDINGS.contains(&end))
+        let looks_like_one = || new.strip_prefix(old).is_some_and(|end| ENDINGS.contains(&end));
+        e.inflections.iter().any(|w| **w == *old) || (unknown && looks_like_one())
     }
 }
 

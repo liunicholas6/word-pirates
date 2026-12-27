@@ -1,5 +1,6 @@
 // The next tile, still under water, and what water does to its colour.
 import { useLayoutEffect, useRef } from "preact/hooks";
+import type { Clock } from "./clock";
 
 /**
  * How fast red, green and blue light fade with depth, per metre: the downwelling diffuse attenuation
@@ -38,13 +39,10 @@ const RISE: Keyframe[] = Array.from({ length: 9 }, (_, i) => {
  * The tile that comes up next. It rises as the clock runs down. Everyone sees that it's there, but the
  * server tells only whoever has a Spyglass which letter it is.
  */
-export function NextTile({ id, letter, deadline, total, held }: {
+export function NextTile({ id, letter, clock: { ends, total, stopped } }: {
   id: number;
   letter: string | null;
-  deadline: number;
-  total: number;
-  /** The clock stands still. */
-  held: boolean;
+  clock: Clock;
 }) {
   const body = useRef<HTMLElement>(null);
   const rise = useRef<Animation | null>(null);
@@ -53,14 +51,15 @@ export function NextTile({ id, letter, deadline, total, held }: {
     const { backgroundColor, transform, filter } = getComputedStyle(el);
     const from = rise.current ? { backgroundColor, transform, filter } : { opacity: 0 };
     rise.current?.cancel();
-    rise.current = el.animate(RISE, { duration: total, delay: deadline - performance.now() - total, fill: "both" });
-    if (held) {
+    rise.current = el.animate(RISE, { duration: total, delay: (stopped ?? ends - performance.now()) - total, fill: "both" });
+    if (stopped !== null) {
       rise.current.pause();
       rise.current.currentTime = 0;
     }
     // Sink back gently when the clock starts over.
     el.animate([{ ...from, offset: 0 }], { duration: 600, easing: "ease-out" });
-  }, [deadline, total, held]);
+    // While it stands still, `ends` means nothing.
+  }, [stopped === null && ends, total, stopped]);
   return (
     <span class="sunk" data-tile={`sunk${id}`} role="img" aria-label={letter ? `Next tile: ${letter.toUpperCase()}` : "The next tile, still under water"}>
       <i class="body" ref={body} />

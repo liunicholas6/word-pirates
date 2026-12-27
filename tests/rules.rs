@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
@@ -80,7 +80,8 @@ fn stealing_takes_the_whole_word_plus_a_tile() {
     own(&mut g, A, "care");
     g.put_in_pot("s");
     let c = claim(&mut g, B, "scare", 0, dict()).unwrap();
-    assert_eq!(c.took, [PastWord { word: "care".into(), owner: A }]);
+    let [PastWord { word, owner: A, .. }] = &c.took[..] else { panic!("{c:?}") };
+    assert_eq!(word, "care");
     assert_eq!((g.board.score(A), g.board.score(B)), (0, 5));
     assert!(g.board.pot.is_empty());
 }
@@ -142,7 +143,7 @@ fn other_forms_of_the_same_word_are_blocked() {
         own(&mut g, A, old);
         g.put_in_pot(tile);
         let got = claim(&mut g, B, new, 0, dict());
-        assert_eq!(got, Err(Reject::SameRoot { word: old.into() }), "{old} -> {new}");
+        assert_eq!(got, Err(Reject::BlockedForm { word: old.into() }), "{old} -> {new}");
     }
 }
 
@@ -180,7 +181,7 @@ fn the_form_rule_covers_every_word_in_a_merge() {
     let mut g = game(&[A, B]);
     own(&mut g, A, "over");
     own(&mut g, B, "flow");
-    assert_eq!(claim(&mut g, B, "overflow", 60_000, dict()), Err(Reject::SameRoot { word: "flow".into() }));
+    assert_eq!(claim(&mut g, B, "overflow", 60_000, dict()), Err(Reject::BlockedForm { word: "flow".into() }));
 }
 
 #[test]
@@ -204,6 +205,38 @@ fn looser_form_rule_allows_baker() {
 }
 
 #[test]
+fn the_s_hook_rule_blocks_only_an_s_on_the_end() {
+    let config = Config { form_rule: FormRule::SHook, ..Config::default() };
+    for (old, tile, new, allowed) in [
+        ("bake", "s", "bakes", false),
+        ("princes", "s", "princess", false),
+        ("bake", "d", "baked", true),
+        ("bake", "r", "baker", true),
+        ("care", "s", "scare", true),
+        ("box", "es", "boxes", true),
+    ] {
+        let mut g = Game::new(config.clone(), &[A, B], 1, 0);
+        own(&mut g, A, old);
+        g.put_in_pot(tile);
+        let got = claim(&mut g, B, new, 0, dict());
+        match allowed {
+            true => assert!(got.is_ok(), "{old} -> {new}: {got:?}"),
+            false => assert_eq!(got, Err(Reject::BlockedForm { word: old.into() }), "{old} -> {new}"),
+        }
+    }
+}
+
+#[test]
+fn without_a_form_rule_a_steal_only_has_to_add_something() {
+    let config = Config { form_rule: FormRule::Unrestricted, ..Config::default() };
+    let mut g = Game::new(config, &[A, B], 1, 0);
+    own(&mut g, A, "bake");
+    g.put_in_pot("s");
+    assert_eq!(claim(&mut g, B, "bake", 60_000, dict()), Err(Reject::OnlyRearranged { word: "bake".into() }));
+    assert!(claim(&mut g, B, "bakes", 60_000, dict()).is_ok());
+}
+
+#[test]
 fn picks_the_way_that_takes_most_from_opponents() {
     let mut g = game(&[A, B, C]);
     own(&mut g, A, "tea");
@@ -211,7 +244,8 @@ fn picks_the_way_that_takes_most_from_opponents() {
     g.put_in_pot("steamr");
     // STREAM could come from the pot, from TEA, or from RATE. RATE costs an opponent most.
     let c = claim(&mut g, C, "stream", 0, dict()).unwrap();
-    assert_eq!(c.took, [PastWord { word: "rate".into(), owner: B }]);
+    let [PastWord { word, owner: B, .. }] = &c.took[..] else { panic!("{c:?}") };
+    assert_eq!(word, "rate");
 }
 
 #[test]
@@ -389,12 +423,18 @@ fn tiles_are_conserved_through_random_games() {
             for _ in 0..400 {
                 let (p, w) = (*players.choose(&mut rng).unwrap(), common.choose(&mut rng).unwrap());
                 if let Ok(c) = claim(&mut g, p, w, now, dict()) {
+                    // The browser shows which tile went where.
+                    let letters: HashMap<u16, char> =
+                        g.board.words.iter().flat_map(|w| &w.tiles).map(|t| (t.id, t.letter)).collect();
+                    let spelled = |ids: &[u16]| ids.iter().map(|id| letters[id]).collect::<String>();
+                    assert_eq!(spelled(&c.tiles), c.word);
+                    assert!(c.took.iter().all(|t| spelled(&t.tiles) == t.word && t.tiles.iter().all(|id| c.tiles.contains(id))));
                     claims += 1;
                     steals += (c.took.len() == 1) as u32;
                     merges += (c.took.len() > 1) as u32;
                     assert!(c.from_pot > 0 || c.took.len() > 1);
                     assert_eq!(c.from_pot + c.took.iter().map(|w| w.word.len()).sum::<usize>(), c.word.len());
-                    assert!(c.took.iter().all(|t| !dict().is_form_of(&c.word, &t.word, FormRule::Root)));
+                    assert!(c.took.iter().all(|t| !dict().is_blocked(&c.word, &t.word, FormRule::Root)));
                 }
             }
             let mut ids: Vec<u16> = g.board.pot.iter().map(|t| t.id).collect();
