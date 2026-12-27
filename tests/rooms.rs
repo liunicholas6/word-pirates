@@ -330,9 +330,9 @@ impl Secrets {
         self.note("face down", down.len());
 
         // Everyone sees the same announcement.
-        if let Some(a) = Some(&g["award"]).filter(|a| !a.is_null()) {
+        if let Some(a) = Some(&g["pause"]).filter(|a| a["kind"] == "award") {
             assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["player"]));
-            assert!((1..=10_000).contains(&num(&a["ms_left"])));
+            assert!((1..=30_000).contains(&num(&a["ms_left"])));
             self.note("announced", 1);
         }
 

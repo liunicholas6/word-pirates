@@ -98,7 +98,8 @@ The second, third and fourth quarters of the game each start with a pirate tool 
 lasts until the quarter is over, and everyone can see who has it. If nobody is at least 5 letters behind
 the leader, the tool waits until somebody is.
 
-The game stops to announce a tool. It goes on once everyone has tapped "Got it", or after 10 seconds.
+The game stops to announce a tool, and the clock with it. It goes on once everyone has tapped "Got it", or
+after 30 seconds if somebody walked away.
 
 | Tool | What it shows |
 | --- | --- |
@@ -154,6 +155,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/party.rs` | Party mode: what a player gets to see |
 | `src/curses.rs` | The curses |
 | `src/tools.rs` | The pirate tools, and who gets them |
+| `src/pause.rs` | What the game can stand still for |
 | `src/advice.rs` | What the Treasure Map and the Bounty License show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |
 | `src/hindsight.rs` | How a word could have been stolen, for the results screen |
