@@ -2,6 +2,7 @@
 //! (`tools.rs`). The two have nothing to do with each other, except that both change what a player
 //! gets to see.
 
+use crate::crew::Side;
 use crate::curses::Curses;
 use crate::dict::{Counts, FormRule};
 use crate::game::{Board, Config, Game, PlayerId};
@@ -51,23 +52,46 @@ impl Sight {
 }
 
 impl Game {
-    /// The board and rules as `player` knows them, for bots and for tools that give advice.
+    /// The board and rules as `player` knows them, for bots.
     pub fn sight(&self, player: PlayerId) -> Sight {
-        let (fog, down) = (self.fogged(player), self.face_down(player));
-        let words = self.board.words.iter().filter(|w| !fog.contains(&w.id)).cloned().collect();
+        self.sight_of(&[player])
+    }
+
+    /// What `side` knows and may do between them, for tools that give advice. A curse that only one
+    /// crewmate has doesn't get in the way.
+    pub fn shared_sight(&self, side: Side) -> Sight {
+        self.sight_of(&self.members(side).collect::<Vec<_>>())
+    }
+
+    fn sight_of(&self, players: &[PlayerId]) -> Sight {
+        let fog: Vec<_> = players.iter().map(|&p| self.fogged(p)).collect();
+        let down = self.face_down_for(players);
+        let words = self.board.words.iter().filter(|w| !fog.iter().all(|f| f.contains(&w.id))).cloned().collect();
         let pot = self.board.pot.iter().filter(|t| !down.contains(&t.id)).copied().collect();
+        let min_len = players.iter().map(|&p| self.ballast(p).unwrap_or(self.config.min_len)).min();
         Sight {
-            board: Board { pot, words },
+            board: Board { pot, words, places: self.board.places.clone() },
             forms: self.config.form_rule,
-            min_len: self.ballast(player).unwrap_or(self.config.min_len),
+            min_len: min_len.unwrap_or(self.config.min_len),
         }
     }
 
-    /// Letters that may still turn up for `player`: tiles that are yet to be fished, and those that
-    /// are face down until they wake.
-    pub fn to_come(&self, player: PlayerId) -> Counts {
+    /// Loose tiles that none of these players can see yet.
+    fn face_down_for(&self, players: &[PlayerId]) -> Vec<u16> {
+        let Some((&first, rest)) = players.split_first() else { return vec![] };
+        let mut down = self.face_down(first);
+        for &p in rest {
+            let too = self.face_down(p);
+            down.retain(|t| too.contains(t));
+        }
+        down
+    }
+
+    /// Letters that may still turn up for `side`: tiles that are yet to be fished, and those that
+    /// are face down until someone wakes.
+    pub fn to_come(&self, side: Side) -> Counts {
         let mut to_come = self.undrawn();
-        let down = self.face_down(player);
+        let down = self.face_down_for(&self.members(side).collect::<Vec<_>>());
         for t in self.board.pot.iter().filter(|t| down.contains(&t.id)) {
             to_come[(t.letter as u8 - b'a') as usize] += 1;
         }

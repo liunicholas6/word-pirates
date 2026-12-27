@@ -21,6 +21,10 @@ export interface Config {
   tools: Tool[];
 }
 
+export type Crew = "kraken" | "siren" | "tempest" | "marlin";
+/** Whoever wins or loses as one. */
+export type Side = { crew: Crew } | { alone: number };
+
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
 
@@ -86,7 +90,7 @@ export interface Steal {
 
 export type LogEntry =
   | ({ kind: "claim" } & Claim)
-  | { kind: "equipped"; player: number; tool: Tool };
+  | { kind: "equipped"; side: Side; tool: Tool };
 
 export const BAG_SIZE = { bananagrams: 144, scrabble: 98 };
 
@@ -100,6 +104,8 @@ export interface Player {
   name: string;
   flag: number;
   bot: Level | null;
+  /** Without one they sail alone. */
+  crew: Crew | null;
   online: boolean;
   left: boolean;
   score: number;
@@ -133,7 +139,7 @@ export interface Claim {
 }
 
 export interface Standing {
-  player: number;
+  side: Side;
   score: number;
   longest: string;
   words: number;
@@ -146,10 +152,10 @@ export type Pause = {
   ms_left: number;
 } & (Award | Choice);
 
-/** Everyone is told that `player` got a tool, and `ready` lists who is done reading. */
+/** Everyone is told that `side` got a tool, and `ready` lists who is done reading. */
 export interface Award {
   kind: "award";
-  player: number;
+  side: Side;
   tool: Tool;
   ready: number[];
 }
@@ -187,13 +193,13 @@ export interface Game {
   words: Word[];
   log: LogEntry[];
   claims: Claim[];
-  /** Cursed tiles I know about. */
+  /** Cursed tiles I know about: mine and my crewmates'. */
   marks: [number, Curse][];
   /** The curses I have. */
   curses: HeldCurse[];
-  /** The tools I have, and what they show. */
+  /** The tools that I or my crew have, and what they show. */
   tools: HeldTool[];
-  /** Who has which tools. */
+  /** Who can use which tools. A crew's are listed for each of its members. */
   holders: { player: number; tool: Tool; tiles: number }[];
   /** What the game is standing still for. */
   pause: Pause | null;
@@ -256,7 +262,8 @@ export type ClientMsg =
   | { t: "steals"; word: number }
   | { t: "config"; config: Config }
   | { t: "add_bot"; level: Level }
-  | { t: "remove"; player: number };
+  | { t: "remove"; player: number }
+  | { t: "enlist"; player: number; crew: Crew | null };
 
 /** What can open a connection. */
 export type Hello = ClientMsg & { t: "create" | "join" | "learn" };

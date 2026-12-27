@@ -2,6 +2,7 @@
 //! turn it is loses no time.
 
 use crate::choice::Choice;
+use crate::crew::Side;
 use crate::game::{Game, PlayerId};
 use crate::tools::Tool;
 
@@ -15,9 +16,9 @@ pub struct Pause {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PauseReason {
-    /// Everyone is told that `player` got a tool.
+    /// Everyone is told that `side` got a tool.
     Award {
-        player: PlayerId,
+        side: Side,
         tool: Tool,
         /// Who is done reading.
         ready: Vec<PlayerId>,

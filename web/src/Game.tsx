@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ChoicePrompt, type Picking, usePicking } from "./choice";
 import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
+import { byCrew, CrewTag, sideName, together } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
@@ -40,7 +41,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   /** The tool through which I've called a word that can't be made yet. */
   const ahead = game.tools.find((t) => t.tool !== "treasure_map" && t.queued);
   const queued = ahead && "queued" in ahead ? ahead.queued : null;
-  const fresh = useFresh(game);
+  const fresh = useFresh(game, you);
   const memory = useLearned();
   const taps = useTaps();
   const holdings = [...game.curses, ...game.tools];
@@ -136,12 +137,12 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     return ids;
   }, [draft, game.pot]);
 
-  // Everyone else, in the order they'll play after me.
+  // Everyone else, in the order they'll play after me, except that crews stay together. Mine comes first.
   const at = state.players.findIndex((p) => p.id === you);
-  const others = [...state.players.slice(at + 1), ...state.players.slice(0, at)];
-  const me = state.players[at];
+  const [me, ...others] = byCrew([...state.players.slice(at), ...state.players.slice(0, at)]);
   const deck = (p: Player) => ({
     player: p,
+    players: state.players,
     words: game.words.filter((w) => w.owner === p.id),
     turn: game.current === p.id,
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
@@ -149,6 +150,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     bounties,
     picking,
     landing,
+    marks: together(state.players, p.id, you) ? marks : undefined,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -160,7 +162,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   const toggleHoldings = () => (setHoldingsOpen(!holdingsOpen), local.set("holdings", !holdingsOpen));
   const unread = holdings.some((h) => !memory.learned.includes(idOf(h)));
-  const panel = held > 0 && holdingsOpen && <Holdings curses={game.curses} tools={game.tools} fresh={fresh} {...memory} />;
+  const panel = held > 0 && holdingsOpen && <Holdings curses={game.curses} tools={game.tools} crewed={!!me.crew} fresh={fresh} {...memory} />;
   const turn = <Turn myTurn={myTurn} game={game} clock={clock} name={name} fish={fish} full={wide} mayFish={mayFish} />;
 
   return (
@@ -239,7 +241,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
         )}
       </section>
 
-      <Deck el={mine} {...deck(me)} marks={marks} mine />
+      <Deck el={mine} {...deck(me)} mine />
       {coach && card && <CoachCard coach={coach} you={you} rival={others[0]?.name ?? "The bot"} game={game} left={game.tiles_left} next={next} />}
       {pause?.kind === "award" && !heists.length && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
 
@@ -269,7 +271,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
               {panel}
             </section>
           )}
-          {log && <Feed log={game.log} you={you} name={name} />}
+          {log && <Feed log={game.log} you={you} players={state.players} name={name} />}
         </aside>
       )}
 
@@ -280,7 +282,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
               <h2>Log</h2>
               <button class="button small" onClick={(e) => (e.currentTarget.blur(), setReading(false))}>Close</button>
             </header>
-            <Feed log={game.log} you={you} name={name} />
+            <Feed log={game.log} you={you} players={state.players} name={name} />
           </section>
         </div>
       )}
@@ -408,8 +410,9 @@ function Prompt({ asleep }: { asleep: Sleep | null }) {
   return <span class="prompt">{asleep ? `Asleep until others ${toWake(asleep)}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
+function Deck({ player, players, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
   player: Player;
+  players: Player[];
   words: Word[];
   turn: boolean;
   tools: Tool[];
@@ -420,6 +423,7 @@ function Deck({ player, words, turn, tools, map, bounties, picking, landing, mar
   picking: Picking | null;
   /** Words that are still being shown on their way here. They keep their place. */
   landing: Set<number>;
+  /** Cursed tiles, if I may know about them. */
   marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
@@ -431,6 +435,7 @@ function Deck({ player, words, turn, tools, map, bounties, picking, landing, mar
         <h2>{player.name}</h2>
         {tools.map((t) => <span key={t} class="carried" role="img" aria-label={`Has a ${TOOLS[t].name}`} title={`${TOOLS[t].name}: ${TOOLS[t].about}`}><ToolIcon tool={t} /></span>)}
         {(player.left || !player.online) && <span class="note">{player.left ? "left" : "reconnecting"}</span>}
+        {player.crew && <CrewTag crew={player.crew} players={players} />}
         <span class="score" aria-label={`${player.score} letters`}>{player.score}</span>
       </header>
       <div class="words">
@@ -507,7 +512,7 @@ function Turn({ myTurn, game, clock, name, fish, full, mayFish }: {
     : <p class="whose"><b>{name(game.current!)}</b><span>{held ? "fishes next" : `fishes in ${secs}`}</span></p>;
 }
 
-function Feed({ log, you, name }: { log: LogEntry[]; you: number; name(id: number): string }) {
+function Feed({ log, you, players, name }: { log: LogEntry[]; you: number; players: Player[]; name(id: number): string }) {
   const of = (id: number, by: number) => (id === by ? (id === you ? "your own" : "their own") : id === you ? "your" : `${name(id)}'s`);
   const line = (e: LogEntry) => {
     switch (e.kind) {
@@ -515,10 +520,10 @@ function Feed({ log, you, name }: { log: LogEntry[]; you: number; name(id: numbe
         if (!e.took.length) return <>{name(e.player)} called <b>{e.word}</b></>;
         return <>{name(e.player)} turned {e.took.map((t, i) => <>{i > 0 && " and "}{of(t.owner, e.player)} <b>{t.word}</b></>)} into <b>{e.word}</b></>;
       case "equipped":
-        return <>{name(e.player)} got a <em>{TOOLS[e.tool].name}</em></>;
+        return <>{sideName(e.side, you, players)} got a <em>{TOOLS[e.tool].name}</em></>;
     }
   };
-  const hurt = (e: LogEntry) => e.kind === "claim" && e.player !== you && e.took.some((t) => t.owner === you);
+  const hurt = (e: LogEntry) => e.kind === "claim" && !together(players, e.player, you) && e.took.some((t) => t.owner === you);
   const lines = [...log].reverse();
   return (
     <ol class="feed" aria-live="polite">

@@ -2,6 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useSeconds } from "./clock";
+import { isOn, sideName } from "./crew";
 import { CurseIcon, ToolIcon } from "./icons";
 import { useFit } from "./layout";
 import { local } from "./net";
@@ -91,9 +92,11 @@ export const toolIn = <T extends Tool>(game: Game, tool: T) =>
   game.tools.find((t): t is Extract<HeldTool, { tool: T }> => t.tool === tool);
 
 /** Things I got a moment ago, so they can draw attention to themselves. */
-export function useFresh(game: Game) {
+export function useFresh(game: Game, you: number) {
+  // I also know about my crewmates' curses, but those aren't mine.
+  const mine = new Set(game.words.filter((w) => w.owner === you).flatMap((w) => w.tiles.map((t) => t.id)));
   const held = new Map<string | number, Id>([
-    ...game.marks.map(([id, curse]) => [id, curse] as const),
+    ...game.marks.filter(([id]) => mine.has(id)).map(([id, curse]) => [id, curse] as const),
     ...game.tools.map((t) => [t.tool, t.tool] as const),
   ]);
   const before = useRef<typeof held | null>(null);
@@ -146,12 +149,11 @@ export function AwardScreen({ award, you, players, ends, done }: {
 }) {
   const secs = useSeconds(ends);
   const { mine, theirs } = TOOLS[award.tool];
-  const forMe = award.player === you;
-  const who = players.find((p) => p.id === award.player)?.name ?? "Someone";
+  const forMe = players.some((p) => p.id === you && isOn(p, award.side));
   const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
   return (
-    <ToolScreen tool={award.tool} who={forMe ? "You" : who}>
-      <p>{forMe ? mine : theirs}</p>
+    <ToolScreen tool={award.tool} who={sideName(award.side, you, players)}>
+      <p>{forMe ? mine : theirs}{forMe && "crew" in award.side && " Everyone in your crew has it."}</p>
       {award.ready.includes(you)
         ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
         : <button class="button main" onClick={done}>Got it</button>}
@@ -186,7 +188,7 @@ interface Item {
   about: ComponentChildren;
 }
 
-const curseItem = (c: HeldCurse): Item => ({
+const curseItem = (c: HeldCurse, crewed: boolean): Item => ({
   id: c.curse,
   kind: "curse",
   name: CURSES[c.curse].name,
@@ -197,11 +199,12 @@ const curseItem = (c: HeldCurse): Item => ({
     <>
       <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.
       The more you hold, the worse it gets.
+      {crewed && " Only you suffer from yours, and a crewmate can take one off you by building on its word."}
     </>
   ),
 });
 
-const toolItem = (t: HeldTool): Item => ({
+const toolItem = (t: HeldTool, crewed: boolean): Item => ({
   id: t.tool,
   kind: "tool",
   name: TOOLS[t.tool].name,
@@ -212,20 +215,22 @@ const toolItem = (t: HeldTool): Item => ({
   about: (
     <>
       <em>Pirate tools</em> go to whoever is last, and everyone can see who has one.{" "}
-      {t.tiles ? `This one is yours for ${t.tiles} more ${t.tiles === 1 ? "tile" : "tiles"}.` : "This one is yours until the end."}
+      This one is {crewed ? "your crew's" : "yours"} {t.tiles ? `for ${t.tiles} more ${t.tiles === 1 ? "tile" : "tiles"}` : "until the end"}.
     </>
   ),
 });
 
 /** Everything I hold, as icons. One at a time can be read: tap it, or point at it with a mouse. */
-export function Holdings({ curses, tools, fresh, learned, learn }: {
+export function Holdings({ curses, tools, crewed, fresh, learned, learn }: {
   curses: HeldCurse[];
   tools: HeldTool[];
+  /** I'm in a crew, which shares the tools. */
+  crewed: boolean;
   fresh: Id[];
 } & ReturnType<typeof useLearned>) {
   const [pinned, setPinned] = useState<Id | null>(null);
   const [pointed, setPointed] = useState<Id | null>(null);
-  const items = [...curses.map(curseItem), ...tools.map(toolItem)];
+  const items = [...curses.map((c) => curseItem(c, crewed)), ...tools.map((t) => toolItem(t, crewed))];
   const reading = items.find((x) => x.id === pointed) ?? items.find((x) => x.id === pinned);
   useEffect(() => {
     if (reading) learn(reading.id);

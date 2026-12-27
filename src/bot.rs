@@ -163,7 +163,7 @@ pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8,
             let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
                 word: e.text.to_string(),
-                swing: e.text.len() - plan.letters_from_self + plan.letters_from_opponents,
+                swing: e.text.len() - plan.letters_from_own_side + plan.letters_from_opponents,
                 took: plan.steals.iter().map(|&i| board.words[i].text.clone()).collect(),
             })
         })

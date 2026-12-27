@@ -1,6 +1,7 @@
 //! The rules of the game. No clocks, sockets or global state: callers pass in the time
 //! (milliseconds), so every rule can be tested exactly.
 
+use crate::crew::{Crew, Side};
 use crate::curses::{Amount, Curse, Sleep};
 use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
 use crate::hindsight::Moment;
@@ -130,11 +131,27 @@ impl BoardWord {
     }
 }
 
-/// Everything in play: loose tiles and the words people own.
+/// A player's place at the table, in turn order.
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    player: PlayerId,
+    side: Side,
+    /// Players who left are skipped, but their words stay up for grabs.
+    present: bool,
+}
+
+impl Place {
+    pub fn new(player: PlayerId, crew: Option<Crew>) -> Self {
+        Self { player, side: Side::of(player, crew), present: true }
+    }
+}
+
+/// Everything in play: loose tiles, the words people own, and the people themselves.
 #[derive(Clone, Debug, Default)]
 pub struct Board {
     pub pot: Vec<Tile>,
     pub words: Vec<BoardWord>,
+    pub places: Vec<Place>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -169,7 +186,8 @@ pub struct Plan {
     pub steals: Vec<usize>,
     pub from_pot: Counts,
     pub letters_from_opponents: usize,
-    pub letters_from_self: usize,
+    /// From the player's own words and those of their crewmates.
+    pub letters_from_own_side: usize,
 }
 
 impl Plan {
@@ -199,12 +217,37 @@ impl Board {
         self.words.iter().filter(|w| w.owner == player).map(|w| w.text.len()).sum()
     }
 
+    pub fn side(&self, player: PlayerId) -> Side {
+        let place = self.places.iter().find(|p| p.player == player);
+        place.map_or(Side::Alone(player), |p| p.side)
+    }
+
+    /// The sides these players are on, each once.
+    pub(crate) fn sides(&self, players: impl IntoIterator<Item = PlayerId>) -> Vec<Side> {
+        let mut sides = vec![];
+        for side in players.into_iter().map(|p| self.side(p)) {
+            if !sides.contains(&side) {
+                sides.push(side);
+            }
+        }
+        sides
+    }
+
+    /// What `side` has between them. This is what wins.
+    pub fn side_score(&self, side: Side) -> usize {
+        self.words_of_side(side).map(|w| w.text.len()).sum()
+    }
+
+    pub(crate) fn words_of_side(&self, side: Side) -> impl Iterator<Item = &BoardWord> {
+        self.words.iter().filter(move |w| self.side(w.owner) == side)
+    }
+
     /// Work out how `player` would make `word`.
     ///
     /// A word uses whole words from the board plus loose tiles. Taking a single word needs at
     /// least one loose tile; joining two or more needs none. When there are several ways, pick
     /// the one that takes the most letters from opponents, then the one that uses fewest of the
-    /// player's own, then the one that hurts the leader most.
+    /// player's own and their crewmates', then the one that hurts the leader most.
     pub fn plan(&self, word: &str, player: PlayerId, dict: &Dictionary, rule: FormRule) -> Result<Plan, Reject> {
         self.planner(player, dict, rule).plan(word, &counts(word))
     }
@@ -212,7 +255,7 @@ impl Board {
     /// For planning many words on the same board.
     pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
         let words = self.words.iter().map(|w| counts(&w.text)).collect();
-        Planner { board: self, pot: self.pot_counts(), words, player, dict, rule }
+        Planner { board: self, pot: self.pot_counts(), words, side: self.side(player), dict, rule }
     }
 }
 
@@ -222,7 +265,8 @@ pub struct Planner<'a> {
     pot: Counts,
     /// The letters of each of `Board::words`.
     words: Vec<Counts>,
-    player: PlayerId,
+    /// Who it's for.
+    side: Side,
     dict: &'a Dictionary,
     rule: FormRule,
 }
@@ -263,11 +307,11 @@ impl<'a> Planner<'a> {
 
     /// How good a plan is. Highest wins.
     pub fn rank(&self, plan: &Plan) -> Rank {
-        let victims = plan.steals.iter().map(|&i| self.board.words[i].owner).filter(|&owner| owner != self.player);
+        let victims = plan.steals.iter().map(|&i| self.owned_by(i)).filter(|&side| side != self.side);
         Rank {
             from_opponents: plan.letters_from_opponents,
-            from_self: Reverse(plan.letters_from_self),
-            top_victim: victims.map(|owner| self.board.score(owner)).max().unwrap_or(0),
+            from_own_side: Reverse(plan.letters_from_own_side),
+            top_victim: victims.map(|side| self.board.side_score(side)).max().unwrap_or(0),
             words: Reverse(plan.steals.len()),
         }
     }
@@ -275,6 +319,11 @@ impl<'a> Planner<'a> {
     /// The highest ranked of these. The first one, if several are level.
     fn best(&self, plans: impl Iterator<Item = Plan>) -> Option<Plan> {
         plans.min_by_key(|plan| Reverse(self.rank(plan)))
+    }
+
+    /// Whose word is at this position.
+    fn owned_by(&self, i: usize) -> Side {
+        self.board.side(self.board.words[i].owner)
     }
 
     /// The letters are all on the board, though perhaps not in words that can be taken whole.
@@ -300,11 +349,11 @@ impl<'a> Planner<'a> {
     fn ways<'s>(&'s self, usable: &'s [(usize, Counts)], target: Counts) -> impl Iterator<Item = Plan> + 's {
         let start = Partial { steals: vec![], left: target, next: 0 };
         Ways { usable, pot: &self.pot, todo: vec![start] }.map(|way| {
-            let (mut theirs, mut mine) = (0, 0);
-            for w in way.steals.iter().map(|&i| &self.board.words[i]) {
-                *(if w.owner == self.player { &mut mine } else { &mut theirs }) += w.text.len();
+            let (mut theirs, mut ours) = (0, 0);
+            for &i in &way.steals {
+                *(if self.owned_by(i) == self.side { &mut ours } else { &mut theirs }) += self.board.words[i].text.len();
             }
-            Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_self: mine }
+            Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_own_side: ours }
         })
     }
 }
@@ -319,8 +368,8 @@ fn fits_whole(small: &Counts, big: &Counts) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rank {
     from_opponents: usize,
-    from_self: Reverse<usize>,
-    /// The score of the leading player it takes from.
+    from_own_side: Reverse<usize>,
+    /// The score of the leading side it takes from.
     top_victim: usize,
     words: Reverse<usize>,
 }
@@ -377,8 +426,8 @@ pub enum Phase {
 pub enum Event {
     Fish { player: PlayerId, tile: Tile, timed_out: bool },
     Claim(Claim),
-    /// Party mode: whoever is last got some help.
-    Equipped { player: PlayerId, tool: Tool },
+    /// Party mode: whichever side is last got some help.
+    Equipped { side: Side, tool: Tool },
     LastCall,
     Over,
 }
@@ -404,19 +453,12 @@ impl Claim {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Standing {
-    pub player: PlayerId,
+    pub side: Side,
     pub score: usize,
     pub longest: String,
     pub words: usize,
-    /// Tied players share a rank only if every tie-break is level too.
+    /// Tied sides share a rank only if every tie-break is level too.
     pub rank: usize,
-}
-
-#[derive(Clone, Debug)]
-struct Seat {
-    player: PlayerId,
-    /// Players who left are skipped, but their words stay up for grabs.
-    present: bool,
 }
 
 pub struct Game {
@@ -438,7 +480,7 @@ pub struct Game {
     bag: Vec<char>,
     /// The tile that will be fished next.
     next: Option<char>,
-    seats: Vec<Seat>,
+    /// Whose turn it is: a position in `Board::places`.
     turn: usize,
     last_fish: Option<(PlayerId, u64)>,
     next_word: WordId,
@@ -453,8 +495,14 @@ pub struct Game {
 const TOO_LATE_MS: u64 = 4000;
 
 impl Game {
+    /// A game where everyone sails alone.
     pub fn new(config: Config, players: &[PlayerId], seed: u64, now: u64) -> Self {
-        assert!(!players.is_empty(), "a game needs at least one player");
+        Self::with_crews(config, &players.iter().map(|&p| Place::new(p, None)).collect::<Vec<_>>(), seed, now)
+    }
+
+    /// A game where some players may be in crews.
+    pub fn with_crews(config: Config, places: &[Place], seed: u64, now: u64) -> Self {
+        assert!(!places.is_empty(), "a game needs at least one player");
         let config = config.clamped();
         let mut rng = StdRng::seed_from_u64(seed);
         let mut bag: Vec<char> = config
@@ -465,12 +513,12 @@ impl Game {
             .flat_map(|(i, &n)| std::iter::repeat((b'a' + i as u8) as char).take(n as usize))
             .collect();
         bag.shuffle(&mut rng);
-        let turn = rng.gen_range(0..players.len());
+        let turn = rng.gen_range(0..places.len());
         let party = Party::new(&config, &mut rng);
         let mut game = Self {
             deadline: now + config.fish_secs as u64 * 1000,
             pause: None,
-            board: Board::default(),
+            board: Board { places: places.to_vec(), ..Board::default() },
             phase: Phase::Fishing,
             claims: vec![],
             log: vec![],
@@ -481,7 +529,6 @@ impl Game {
             drawn: 0,
             bag,
             next: None,
-            seats: players.iter().map(|&player| Seat { player, present: true }).collect(),
             turn,
             last_fish: None,
             next_word: 1,
@@ -542,15 +589,20 @@ impl Game {
 
     /// Whose turn it is to fish.
     pub fn current(&self) -> Option<PlayerId> {
-        (self.phase == Phase::Fishing).then(|| self.seats[self.turn].player)
+        (self.phase == Phase::Fishing).then(|| self.board.places[self.turn].player)
     }
 
     pub fn turn_order(&self) -> impl Iterator<Item = PlayerId> + '_ {
-        self.seats.iter().map(|s| s.player)
+        self.board.places.iter().map(|s| s.player)
     }
 
     pub fn present(&self) -> impl Iterator<Item = PlayerId> + '_ {
-        self.seats.iter().filter(|s| s.present).map(|s| s.player)
+        self.board.places.iter().filter(|s| s.present).map(|s| s.player)
+    }
+
+    /// The players on `side` who are still in the game.
+    pub fn members(&self, side: Side) -> impl Iterator<Item = PlayerId> + '_ {
+        self.present().filter(move |&p| self.board.side(p) == side)
     }
 
     /// Remember the board for the questions people ask afterwards.
@@ -564,15 +616,15 @@ impl Game {
 
     /// Sit a newcomer at the end of the turn order, or bring back someone who left.
     pub fn add_player(&mut self, player: PlayerId) {
-        match self.seats.iter_mut().find(|s| s.player == player) {
+        match self.board.places.iter_mut().find(|s| s.player == player) {
             Some(s) => s.present = true,
-            None => self.seats.push(Seat { player, present: true }),
+            None => self.board.places.push(Place::new(player, None)),
         }
     }
 
     pub fn remove_player(&mut self, player: PlayerId, now: u64) {
         let was_current = self.current() == Some(player);
-        if let Some(s) = self.seats.iter_mut().find(|s| s.player == player) {
+        if let Some(s) = self.board.places.iter_mut().find(|s| s.player == player) {
             s.present = false;
         }
         self.unqueue(player);
@@ -624,9 +676,9 @@ impl Game {
         let tile = Tile { id: self.drawn, letter };
         self.drawn += 1;
         self.board.pot.push(tile);
-        self.last_fish = Some((self.seats[self.turn].player, now));
-        self.fished_tile(self.seats[self.turn].player);
-        let mut events = vec![Event::Fish { player: self.seats[self.turn].player, tile, timed_out }];
+        self.last_fish = Some((self.board.places[self.turn].player, now));
+        self.fished_tile(self.board.places[self.turn].player);
+        let mut events = vec![Event::Fish { player: self.board.places[self.turn].player, tile, timed_out }];
         self.pass_turn();
         if self.tiles_left() == 0 {
             self.phase = Phase::LastCall;
@@ -635,12 +687,12 @@ impl Game {
             self.next = self.pick();
         }
         self.restart_clock(now);
-        if let Some((player, tool)) = self.tile_drawn() {
-            let e = Event::Equipped { player, tool };
+        if let Some((side, tool)) = self.tile_drawn() {
+            let e = Event::Equipped { side, tool };
             self.log.push(e.clone());
             events.push(e);
             if !self.quiet {
-                self.pause(PauseReason::Award { player, tool, ready: vec![] }, AWARD_MS, now);
+                self.pause(PauseReason::Award { side, tool, ready: vec![] }, AWARD_MS, now);
             }
         }
         self.record(now);
@@ -648,9 +700,9 @@ impl Game {
     }
 
     fn pass_turn(&mut self) {
-        for step in 1..=self.seats.len() {
-            let next = (self.turn + step) % self.seats.len();
-            if self.seats[next].present {
+        for step in 1..=self.board.places.len() {
+            let next = (self.turn + step) % self.board.places.len();
+            if self.board.places[next].present {
                 self.turn = next;
                 return;
             }
@@ -690,8 +742,8 @@ impl Game {
             self.unqueue(player);
         }
         self.claims.push(claim.clone());
-        if let Some(seat) = self.seats.iter().position(|s| s.player == player) {
-            self.turn = seat;
+        if let Some(place) = self.board.places.iter().position(|s| s.player == player) {
+            self.turn = place;
         }
         self.restart_clock(now);
         self.took_word(player);
@@ -773,16 +825,16 @@ impl Game {
     /// Most letters first. Ties go to the longest word, then to whoever made theirs first.
     pub fn standings(&self) -> Vec<Standing> {
         let mut rows: Vec<(Standing, WordId)> = self
-            .seats
-            .iter()
-            .map(|s| {
-                let mine = || self.board.words.iter().filter(|w| w.owner == s.player);
-                let longest = mine().max_by_key(|w| (w.text.len(), Reverse(w.id)));
+            .board
+            .sides(self.turn_order())
+            .into_iter()
+            .map(|side| {
+                let longest = self.board.words_of_side(side).max_by_key(|w| (w.text.len(), Reverse(w.id)));
                 let row = Standing {
-                    player: s.player,
-                    score: self.board.score(s.player),
+                    side,
+                    score: self.board.side_score(side),
                     longest: longest.map(|w| w.text.clone()).unwrap_or_default(),
-                    words: mine().count(),
+                    words: self.board.words_of_side(side).count(),
                     rank: 0,
                 };
                 (row, longest.map_or(WordId::MAX, |w| w.id))

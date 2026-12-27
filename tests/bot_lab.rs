@@ -7,6 +7,7 @@ use common::on_all_cores;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
 use word_pirates::bot::{self, Bait, Level};
+use word_pirates::crew::Crew;
 use word_pirates::dict::{fits, Counts, Dictionary};
 use word_pirates::game::*;
 
@@ -16,6 +17,8 @@ struct Tally {
     lengths: BTreeMap<usize, u32>,
     calls: Vec<u32>,
     steals: u32,
+    /// Cursed words that the stronger crewmate had the weaker one rebuild.
+    handed_over: u32,
     /// Steals where the old word can be read inside the new one.
     intact: u32,
     pot: Vec<usize>,
@@ -35,23 +38,55 @@ impl Tally {
         self.pot.extend(o.pot);
         self.steals += o.steals;
         self.intact += o.intact;
+        self.handed_over += o.handed_over;
         self.secs += o.secs;
         self.gap += o.gap;
         self.easy_left += o.easy_left;
     }
 }
 
-/// Play every setup this many times. Games of all setups share the cores.
-fn run(dict: &Dictionary, setups: &[(&Config, &[Level], u64)]) -> Vec<Tally> {
+/// A word that a bot is about to call.
+struct Idea {
+    word: String,
+    /// Who will call it. A crew that talks can leave that to another player than the one who saw it.
+    caller: PlayerId,
+    /// Until this moment the bot is still looking, and may come up with something else.
+    spotted_at: u64,
+    call_at: u64,
+}
+
+/// What the first two players at the table are to each other. The first is the weaker one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pair {
+    Strangers,
+    /// A crew whose members each play their own game.
+    QuietCrew,
+    /// A crew that talks, in person or over voice chat. When the stronger one sees a way to rebuild a
+    /// cursed word of theirs, the weaker one calls it and takes over the curse.
+    TalkingCrew,
+}
+
+/// How long it takes to tell a crewmate what to call.
+const TELL_MS: u64 = 2000;
+
+struct Setup<'a> {
+    config: &'a Config,
+    levels: &'a [Level],
+    pair: Pair,
+    games: u64,
+}
+
+/// Play every setup as often as it asks. Games of all setups share the cores.
+fn run(dict: &Dictionary, setups: &[Setup]) -> Vec<Tally> {
     // Common short words. They need no planning, only loose tiles.
     let easy: Vec<Counts> =
         dict.entries().iter().filter(|e| e.frequency >= 48 && e.text.len() <= 4).map(|e| e.counts).collect();
     let bait = Bait::new(dict);
     let games: Vec<(usize, u64)> =
-        setups.iter().enumerate().flat_map(|(i, s)| (0..s.2).map(move |seed| (i, seed))).collect();
+        setups.iter().enumerate().flat_map(|(i, s)| (0..s.games).map(move |seed| (i, seed))).collect();
     let played = on_all_cores(games.len(), |i| {
         let (setup, seed) = games[i];
-        play(dict, &bait, &easy, setups[setup].0, setups[setup].1, seed)
+        play(dict, &bait, &easy, &setups[setup], seed)
     });
     let mut out: Vec<Option<Tally>> = setups.iter().map(|_| None).collect();
     for ((setup, _), t) in games.into_iter().zip(played) {
@@ -63,14 +98,15 @@ fn run(dict: &Dictionary, setups: &[(&Config, &[Level], u64)]) -> Vec<Tally> {
     out.into_iter().map(|t| t.expect("at least one game each")).collect()
 }
 
-fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels: &[Level], seed: u64) -> Tally {
+fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u64) -> Tally {
+    let Setup { config, levels, pair, .. } = setup;
     let n = levels.len();
-    let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
+    let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, handed_over: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
     let mut rng = StdRng::seed_from_u64(seed);
-    let ids: Vec<PlayerId> = (0..n as u32).collect();
-    let mut g = Game::new(config.clone(), &ids, seed, 0);
+    let places: Vec<Place> = (0..n).map(|i| Place::new(i as u32, (i < 2 && *pair != Pair::Strangers).then_some(Crew::Kraken))).collect();
+    let mut g = Game::with_crews((*config).clone(), &places, seed, 0);
     let mut now = 0u64;
-    let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
+    let mut ideas: Vec<Option<Idea>> = (0..n).map(|_| None).collect();
     let mut fish_at;
     while g.phase != Phase::Over {
         // Bots don't need to read about a tool.
@@ -81,27 +117,33 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
             t.easy_left += easy.iter().any(|w| fits(w, &pot)) as u32;
             for i in 0..n {
                 let id = i as u32;
-                if ideas[i].as_ref().map_or(true, |x| now < x.2) {
+                if ideas[i].as_ref().map_or(true, |x| now < x.spotted_at) {
                     let level = levels[i].with_help(g.tools(id));
                     ideas[i] = (g.asleep(id).is_none())
                         .then(|| bot::look(dict, bait, &g.sight(id), id, level, &mut rng))
                         .flatten()
-                        .map(|x| (x.word, now + x.called_in, now + x.spotted_in));
+                        .map(|x| {
+                            let hand_over = *pair == Pair::TalkingCrew && id == 1 && rebuilds_cursed(&g, id, &x.word, dict);
+                            let (caller, telling) = if hand_over { (0, TELL_MS) } else { (id, 0) };
+                            Idea { word: x.word, caller, spotted_at: now + x.spotted_in, call_at: now + x.called_in + telling }
+                        });
                 }
             }
             fish_at = g.current().map_or(u64::MAX, |c| now + levels[c as usize].fish_delay(&mut rng));
         }
-        let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.1, i))).min();
+        let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.call_at, i))).min();
         let end = fish_at.min(g.deadline);
         match next {
             Some((at, i)) if at <= end => {
                 now = at;
-                let (w, ..) = ideas[i].take().unwrap();
-                let events = g.call(i as u32, &w, now, dict).unwrap_or_default();
+                let Idea { word: w, caller, .. } = ideas[i].take().unwrap();
+                // A crewmate may be asleep, or not allowed to call a word this short.
+                let events = g.call(caller, &w, now, dict).or_else(|_| g.call(i as u32, &w, now, dict)).unwrap_or_default();
                 if let Some(Event::Claim(c)) = events.first() {
-                    g.found_treasure(i as u32);
+                    g.found_treasure(c.player);
+                    t.handed_over += (c.player != i as u32) as u32;
                     *t.lengths.entry(w.len()).or_default() += 1;
-                    t.calls[i] += 1;
+                    t.calls[c.player as usize] += 1;
                     t.steals += !c.took.is_empty() as u32;
                     t.intact += (!c.took.is_empty() && c.took.iter().all(|old| w.contains(&old.word))) as u32;
                 }
@@ -114,12 +156,19 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], config: &Config, levels
     }
     let table = g.standings();
     t.gap += table[0].score - table[table.len() - 1].score;
-    for s in table {
-        t.score[s.player as usize] += s.score;
-        t.wins[s.player as usize] += (s.rank == 1) as u32;
+    for p in 0..n {
+        t.score[p] += g.board.score(p as u32);
+        t.wins[p] += table.iter().any(|s| s.rank == 1 && s.side == g.board.side(p as u32)) as u32;
     }
     t.secs += now / 1000;
     t
+}
+
+/// Whether `player` would make this word from a cursed word that their own side holds.
+fn rebuilds_cursed(g: &Game, player: PlayerId, word: &str, dict: &Dictionary) -> bool {
+    let Ok(plan) = g.board.plan(word, player, dict, g.config.form_rule) else { return false };
+    let mut took = plan.taken(&g.board);
+    took.any(|w| g.board.side(w.owner) == g.board.side(player) && g.curses(w.owner).any(|(t, _)| w.tiles.iter().any(|x| x.id == t.id)))
 }
 
 fn report(name: &str, t: &Tally, games: u64) {
@@ -146,7 +195,7 @@ fn lab() {
         ("easy, medium, hard", vec![Easy, Medium, Hard], 20),
     ];
     let config = Config::default();
-    let setups: Vec<_> = lineups.iter().map(|(_, levels, games)| (&config, &levels[..], *games)).collect();
+    let setups: Vec<_> = lineups.iter().map(|(_, levels, games)| Setup { config: &config, levels, pair: Pair::Strangers, games: *games }).collect();
     for ((name, _, games), t) in lineups.iter().zip(run(&dict, &setups)) {
         report(name, &t, *games);
     }
@@ -167,9 +216,40 @@ fn party_lab() {
     setups.push(("tools only", Config { curses: vec![], ..lots.clone() }));
     setups.push(("lots", lots));
     let all: Vec<_> = lineups.iter().flat_map(|l| setups.iter().map(move |(name, config)| (l, name, config))).collect();
-    let tallies = run(&dict, &all.iter().map(|(l, _, config)| (*config, &l[..], GAMES)).collect::<Vec<_>>());
+    let tallies = run(&dict, &all.iter().map(|(levels, _, config)| Setup { config, levels, pair: Pair::Strangers, games: GAMES }).collect::<Vec<_>>());
     for ((levels, name, _), t) in all.iter().zip(tallies) {
         let avg: Vec<_> = t.score.iter().map(|s| s / GAMES as usize).collect();
         println!("{levels:?} {name}: wins {:?} of {GAMES}, average letters {avg:?}, {} s a game", t.wins, t.secs / GAMES);
+    }
+}
+
+/// Whether an easy bot is of any use to a better one. Each lineup is played with and without the crew.
+#[test]
+#[ignore]
+fn crew_lab() {
+    use Level::*;
+    use Pair::*;
+    let dict = Dictionary::embedded();
+    let normal = Config::default();
+    let party = Config { party: true, ..Config::default() };
+    let lineups = [vec![Easy, Medium, Medium], vec![Easy, Medium, Hard], vec![Easy, Medium, Easy, Hard]];
+    // Only party mode has curses, so talking changes nothing in a normal game.
+    let modes: [(&str, &Config, &[Pair], u64); 2] =
+        [("normal", &normal, &[Strangers, QuietCrew], 60), ("party", &party, &[Strangers, QuietCrew, TalkingCrew], 240)];
+    let mut names = vec![];
+    let mut setups = vec![];
+    for levels in &lineups {
+        for (mode, config, pairs, games) in modes {
+            for &pair in pairs {
+                names.push(format!("{levels:?} {mode}, {pair:?}"));
+                setups.push(Setup { config, levels, pair, games });
+            }
+        }
+    }
+    for ((name, setup), t) in names.iter().zip(&setups).zip(run(&dict, &setups)) {
+        let games = setup.games;
+        let avg: Vec<_> = t.score.iter().map(|s| s / games as usize).collect();
+        let handed_over = t.handed_over as f64 / games as f64;
+        println!("{name}: wins {:?} of {games}, average letters {avg:?}, {handed_over:.1} cursed words handed over a game", t.wins);
     }
 }

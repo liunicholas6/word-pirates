@@ -3,6 +3,7 @@ import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "./styles.css";
 import { render } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { together } from "./crew";
 import { Game } from "./Game";
 import { Home } from "./Home";
 import { Lobby } from "./Lobby";
@@ -48,8 +49,9 @@ function soundFor(s: State, you: number, before: State | null) {
   for (const e of s.events) {
     if (e.kind === "fish") play("fish");
     else if (e.kind === "claim") {
-      if (e.took.some((t) => t.owner === you) && e.player !== you) play("robbed");
-      else if (e.player === you && e.took.some((t) => t.owner !== you)) play("steal");
+      const stolen = e.took.filter((t) => !together(s.players, t.owner, e.player));
+      if (stolen.some((t) => t.owner === you)) play("robbed");
+      else if (e.player === you && stolen.length) play("steal");
       else play("claim");
     } else if (e.kind === "equipped") play("tool");
     else if (e.kind === "last_call") play("bell");
