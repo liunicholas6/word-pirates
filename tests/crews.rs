@@ -120,8 +120,8 @@ fn fog_never_hides_a_crewmates_words() {
     let cats = own(&mut g, CAT, "ring");
     g.curse(cursed, Curse::Fog);
     assert_eq!((g.fogged(ANN), g.fogged(BOB)), (vec![cats], vec![]));
-    assert!(g.sight(ANN).board.in_play.contains(&bobs));
-    assert_eq!(g.shared_sight(KRAKEN).board.in_play.len(), 3, "between them they see everything");
+    assert!(g.sight(ANN).words().any(|(id, _)| id == bobs));
+    assert_eq!(g.shared_sight(KRAKEN).words().count(), 3, "between them they see everything");
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_tool_goes_to_the_last_side_and_everyone_on_it() {
             own(&mut g, CAT, "gazebos");
             own(&mut g, CAT, "pilfer");
         }
-        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline)));
+        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline())));
         let got = got.flatten().find_map(|e| if let Event::Equipped { side, tool } = e { Some((side, tool)) } else { None });
         let (side, tool) = got.unwrap();
         assert_eq!(side, winner);

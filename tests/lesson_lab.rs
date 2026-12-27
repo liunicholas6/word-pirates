@@ -78,7 +78,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             waits.extend(ideas[1].as_ref().filter(|_| few).map(|i| (i.1 - now) as f64 / 1000.0));
             fish_at = now + if g.current() == Some(YOU) { rng.gen_range(3000..9000) } else { Level::Tutor.fish_delay(&mut rng) };
         }
-        let fish = if g.phase == Phase::Fishing { fish_at } else { g.clock.deadline };
+        let fish = if g.phase == Phase::Fishing { fish_at } else { g.clock.deadline() };
         let next = ideas.iter().enumerate().filter_map(|(i, x)| Some((x.as_ref()?.1, i))).min();
         let events = match next {
             Some((at, i)) if at < fish => {

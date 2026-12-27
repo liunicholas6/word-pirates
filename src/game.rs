@@ -1,22 +1,23 @@
-//! The rules of the game. No clocks, sockets or global state: callers pass in the time
-//! (milliseconds), so every rule can be tested exactly.
+//! The rules of the game. Nothing here looks at the time, or uses sockets or global state: callers pass in
+//! the time (milliseconds), so every rule can be tested exactly.
 
 use crate::bag::Bag;
 use crate::board::{Board, Place, PlayerId, Tile, TileId, Word, WordId};
 use crate::clock::{Clock, PauseReason};
 use crate::config::Config;
 use crate::crew::Side;
-use crate::curses::Sleep;
+use crate::curses::{curse_some, Sleep};
 use crate::dict::Dictionary;
 use crate::hindsight::{History, Moment};
 use crate::lesson::Lesson;
 use crate::letters::{Counts, Letter};
 use crate::party::Party;
 use crate::plan::Plan;
-use crate::tools::{Tool, AWARD_MS};
+use crate::tools::{Tool, AWARD_PAUSE};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::Serialize;
 use std::cmp::Reverse;
+use std::time::Duration;
 
 /// Nobody can fish twice in a row faster than this, so a double tap doesn't fish two tiles.
 pub const MIN_FISH_GAP_MS: u64 = 700;
@@ -116,18 +117,44 @@ impl Game {
 
     /// A game where some players may be in crews.
     pub fn with_crews(config: Config, places: &[Place], seed: u64, now: u64) -> Self {
+        let mut game = Self::set_up(config, places, seed, now);
+        if game.config.party {
+            curse_some(game.bag.tiles_mut(), &game.config.curses, game.config.party_amount, &mut game.rng);
+        }
+        game.party = Party::new(&game.config, &mut game.rng);
+        game
+    }
+
+    /// A game where the tiles come in this order, and the first player starts.
+    pub fn stacked(config: Config, players: &[PlayerId], tiles: &str, seed: u64, now: u64) -> Self {
+        let mut game = Self::new(Config { tiles: tiles.len() as u16, ..config }, players, seed, now);
+        game.rig(tiles);
+        game
+    }
+
+    /// A lesson for `player`, against `bot`. No tile is cursed until the player gets a curse (see
+    /// `Game::curse`).
+    pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
+        let config = Config { tiles: lesson.tiles().len() as u16, ..lesson.config() };
+        let mut game = Self::set_up(config, &[player, bot].map(|p| Place::new(p, None)), seed, now);
+        game.rig(lesson.tiles());
+        game.party = game.config.party.then(|| Party::for_lesson(player, game.config.tiles));
+        game
+    }
+
+    /// Everything but party mode.
+    fn set_up(config: Config, places: &[Place], seed: u64, now: u64) -> Self {
         assert!(!places.is_empty(), "a game needs at least one player");
         let config = config.clamped();
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut bag = Bag::new(&config, &mut rng);
+        let bag = Bag::new(&config, &mut rng);
         let turn = rng.gen_range(0..places.len());
-        let party = Party::new(&config, &mut bag, &mut rng);
         Self {
-            clock: Clock::start(config.fish_secs as u64 * 1000, now),
+            clock: Clock::start(Duration::from_secs(config.fish_secs as u64), now),
             board: Board { places: places.to_vec(), ..Board::default() },
             phase: Phase::Fishing,
             log: vec![],
-            party,
+            party: None,
             history: History::default(),
             bag,
             turn,
@@ -138,20 +165,10 @@ impl Game {
         }
     }
 
-    /// A game where the tiles come in this order, and the first player starts.
-    pub fn stacked(config: Config, players: &[PlayerId], tiles: &str, seed: u64, now: u64) -> Self {
-        let mut game = Self::new(Config { tiles: tiles.len() as u16, ..config }, players, seed, now);
-        game.bag.stack(tiles);
-        game.turn = 0;
-        game
-    }
-
-    /// A lesson for `player`, against `bot`.
-    pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
-        let mut game = Self::stacked(lesson.config(), &[player, bot], lesson.tiles(), seed, now);
-        game.lift_curses();
-        game.party = game.party.map(|_| Party::for_lesson(player, game.config.tiles));
-        game
+    /// Leave nothing to chance: the tiles come in this order, and the first player starts.
+    fn rig(&mut self, tiles: &str) {
+        self.bag.stack(tiles);
+        self.turn = 0;
     }
 
     pub fn tiles_left(&self) -> u16 {
@@ -196,7 +213,7 @@ impl Game {
 
     /// Remember the board for the questions people ask afterwards.
     pub(crate) fn record(&mut self, now: u64) {
-        self.history.moments.push(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
+        self.history.record(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
     }
 
     /// Sit a newcomer at the end of the turn order, or bring back someone who left.
@@ -221,13 +238,12 @@ impl Game {
 
     pub fn fish(&mut self, player: PlayerId, now: u64) -> Option<Vec<Event>> {
         let too_soon = self.last_fish.as_ref().is_some_and(|f| f.by == player && now < f.at + MIN_FISH_GAP_MS);
-        let paused = self.clock.paused_for(now) > 0;
-        (self.current() == Some(player) && !too_soon && !paused).then(|| self.draw(now, false))
+        (self.current() == Some(player) && !too_soon && !self.clock.is_paused(now)).then(|| self.draw(now, false))
     }
 
     /// Call when `Clock::deadline` passes.
     pub fn tick(&mut self, now: u64) -> Vec<Event> {
-        if now < self.clock.deadline {
+        if now < self.clock.deadline() {
             return vec![];
         }
         match self.phase {
@@ -243,7 +259,7 @@ impl Game {
         }
         self.phase = Phase::Over;
         self.clock.stop();
-        self.history.over_at = Some(now);
+        self.history.end(now);
         vec![Event::Over]
     }
 
@@ -264,7 +280,7 @@ impl Game {
             self.log.push(e.clone());
             events.push(e);
             if !self.party.as_ref().is_some_and(|p| p.tools.in_a_lesson()) {
-                self.clock.pause(PauseReason::Award { side, tool, ready: vec![] }, AWARD_MS, now);
+                self.clock.pause(PauseReason::Award { side, tool, ready: vec![] }, AWARD_PAUSE, now);
             }
         }
         self.record(now);
@@ -288,12 +304,12 @@ impl Game {
             Phase::LastCall => self.config.last_call_secs,
             Phase::Over => return,
         };
-        self.clock.restart(secs as u64 * 1000, now);
+        self.clock.restart(Duration::from_secs(secs as u64), now);
     }
 
     /// `player` calls out `word`. On success they own it and fish the next tile.
     pub fn call(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
-        if self.clock.paused_for(now) > 0 {
+        if self.clock.is_paused(now) {
             return Err(Reject::Paused);
         }
         self.take(player, word, now, dict)

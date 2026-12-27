@@ -10,11 +10,19 @@ use std::collections::HashMap;
 /// How the board changed over the whole game.
 #[derive(Default)]
 pub struct History {
-    pub moments: Vec<Moment>,
-    pub over_at: Option<u64>,
+    moments: Vec<Moment>,
+    over_at: Option<u64>,
 }
 
 impl History {
+    pub(crate) fn record(&mut self, moment: Moment) {
+        self.moments.push(moment);
+    }
+
+    pub(crate) fn end(&mut self, now: u64) {
+        self.over_at = Some(now);
+    }
+
     /// Every moment, and how many milliseconds it lasted.
     fn spans(&self) -> impl Iterator<Item = (&Moment, u64)> {
         let ends = self.moments.iter().skip(1).map(|m| m.at).chain(self.over_at);

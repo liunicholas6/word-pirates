@@ -2,14 +2,14 @@
 //! (`tools.rs`). The two have nothing to do with each other, except that both change what a player
 //! gets to see.
 
-use crate::bag::Bag;
-use crate::board::{Board, PlayerId, TileId};
+use crate::board::{Board, PlayerId, TileId, Word, WordId};
 use crate::config::Config;
 use crate::crew::Side;
-use crate::curses::{curse_some, Naps};
-use crate::dict::FormRule;
+use crate::curses::Naps;
+use crate::dict::{Dictionary, FormRule};
 use crate::game::Game;
-use crate::letters::Counts;
+use crate::letters::{Counts, Letter};
+use crate::plan::{Plan, Planner};
 use crate::tools::Tools;
 use rand::rngs::StdRng;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -20,12 +20,10 @@ pub struct Party {
 }
 
 impl Party {
-    /// Curses some of the tiles in the bag.
-    pub(crate) fn new(config: &Config, bag: &mut Bag, rng: &mut StdRng) -> Option<Self> {
+    pub(crate) fn new(config: &Config, rng: &mut StdRng) -> Option<Self> {
         if !config.party || config.curses.is_empty() && config.tools.is_empty() {
             return None;
         }
-        curse_some(bag.tiles_mut(), &config.curses, config.party_amount, rng);
         Some(Self { naps: Naps::default(), tools: Tools::new(config, rng) })
     }
 
@@ -42,11 +40,12 @@ pub fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<
     Ok(names.into_iter().filter_map(|n| serde_json::from_value(n).ok()).collect())
 }
 
-/// The words and loose tiles that a player can see, and what they may do with them. Look only
-/// at `pot` and `in_play`: the board still has every other tile and word, and which tiles are cursed.
+/// The words and loose tiles that a player can see, and what they may do with them.
 #[derive(Clone, Debug)]
 pub struct Sight {
-    pub board: Board,
+    /// With only what they can see in `pot` and `in_play`. It still knows every other tile and word, and
+    /// which tiles are cursed, so don't hand it out.
+    board: Board,
     pub forms: FormRule,
     pub min_len: u8,
 }
@@ -54,6 +53,42 @@ pub struct Sight {
 impl Sight {
     pub fn plain(board: &Board, config: &Config) -> Self {
         Self { board: board.clone(), forms: config.form_rule, min_len: config.min_len }
+    }
+
+    pub fn words(&self) -> impl Iterator<Item = (WordId, &Word)> {
+        self.board.words_in_play()
+    }
+
+    pub fn words_of(&self, player: PlayerId) -> impl Iterator<Item = &Word> {
+        self.board.words_of(player)
+    }
+
+    /// The loose tiles.
+    pub fn pot(&self) -> &[TileId] {
+        &self.board.pot
+    }
+
+    pub fn pot_counts(&self) -> Counts {
+        self.board.pot_counts()
+    }
+
+    /// The letter that was fished last, of those that are still loose.
+    pub fn newest(&self) -> Option<Letter> {
+        self.board.pot.iter().max().map(|&t| self.board.tiles[t].letter)
+    }
+
+    /// See `Board::letters_added`.
+    pub fn letters_added(&self, word: &str, target: WordId) -> Option<Counts> {
+        self.board.letters_added(word, target)
+    }
+
+    pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary) -> Planner<'a> {
+        self.board.planner(player, dict, self.forms)
+    }
+
+    /// The words that a plan made here takes.
+    pub fn taken<'a>(&'a self, plan: &'a Plan) -> impl Iterator<Item = &'a Word> {
+        plan.taken(&self.board)
     }
 }
 
