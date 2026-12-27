@@ -12,7 +12,7 @@ export function Boarding({ you, state, send, leave }: Table) {
   return (
     <main class="boarding">
       <h1>Pick a crew</h1>
-      <p>The game has already started. You can't switch until the next one.</p>
+      <p>The game has already started.</p>
       <ul>
         {crews.map((crew) => (
           <li key={crew}>
