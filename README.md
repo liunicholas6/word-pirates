@@ -65,6 +65,17 @@ and nothing on your router changes. The link and QR code in the room switch to i
 - Most letters wins. Ties go to the longest word, then to whoever made theirs first.
 
 The host can change the tiles, game length, timers, shortest word and word-form rule before a game.
+The word-form rule sets what a steal can't be:
+
+| Steals not allowed | BAKES | BAKED | BAKER |
+| --- | --- | --- | --- |
+| Any word with the same root (the default) | No | No | No |
+| A plural, tense or comparison | No | No | Yes |
+| The same word plus an S | No | Yes | Yes |
+| None, anything goes | Yes | Yes | Yes |
+
+"The same word plus an S" goes by spelling alone, so it also stops PRINCES from becoming PRINCESS. BOX can
+still become BOXES.
 
 When the game ends, click any word to see the best known words that could have stolen it, and for how
 long each was possible.
