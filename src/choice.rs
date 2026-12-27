@@ -70,7 +70,7 @@ fn as_good(plan: &Plan, other: &Plan, board: &Board, player: PlayerId) -> bool {
 
 /// How many letters `plan` takes from `side`.
 fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
-    plan.steals.iter().map(|&i| &board.words[i]).filter(|w| board.side(w.owner) == side).map(|w| w.text.len()).sum()
+    plan.taken(board).filter(|w| board.side(w.owner) == side).map(|w| w.text.len()).sum()
 }
 
 #[cfg(test)]

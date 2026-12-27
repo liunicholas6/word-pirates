@@ -190,6 +190,13 @@ pub struct Plan {
     pub letters_from_own_side: usize,
 }
 
+impl Plan {
+    /// The words it takes from this board.
+    pub fn taken<'a>(&'a self, board: &'a Board) -> impl Iterator<Item = &'a BoardWord> {
+        self.steals.iter().map(|&i| &board.words[i])
+    }
+}
+
 impl Board {
     pub fn pot_counts(&self) -> Counts {
         let mut c = [0; 26];

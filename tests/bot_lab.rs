@@ -167,7 +167,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
 /// Whether `player` would make this word from a cursed word that their own side holds.
 fn rebuilds_cursed(g: &Game, player: PlayerId, word: &str, dict: &Dictionary) -> bool {
     let Ok(plan) = g.board.plan(word, player, dict, g.config.form_rule) else { return false };
-    let mut took = plan.steals.iter().map(|&w| &g.board.words[w]);
+    let mut took = plan.taken(&g.board);
     took.any(|w| g.board.side(w.owner) == g.board.side(player) && g.curses(w.owner).any(|(t, _)| w.tiles.iter().any(|x| x.id == t.id)))
 }
 
