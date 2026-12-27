@@ -1,3 +1,4 @@
+import { ToolIcon } from "./icons";
 import type { Bounty, Tile, TreasureMap } from "./protocol";
 
 /** Moves tiles smoothly from where they were to where they are now. */
@@ -85,9 +86,10 @@ export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; sta
   </span>
 );
 
-/** The letters that would take a word with a bounty on it, as tiles that aren't there yet. */
+/** The letters that would take a word with a bounty on it, as tiles that aren't there yet, and the tool that shows them. */
 export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: (number | null)[] }) => (
   <span class="ghosts" role="img" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.opening && `, for a word that starts with ${bounty.opening.toUpperCase()}`}${bounty.ready ? ", ready" : ""}`}>
+    <span class="plus">+<ToolIcon tool="bounty_license" /></span>
     {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{places[i] && <b class="order">{places[i]}</b>}</span>)}
   </span>
 );
