@@ -1,10 +1,11 @@
 // Names and descriptions for party mode. The rules live in src/curses.rs and src/tools.rs.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useSeconds } from "./clock";
 import { CurseIcon, ToolIcon } from "./icons";
 import { useFit } from "./layout";
 import { local } from "./net";
-import type { Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
+import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
 
 interface CurseText {
@@ -112,35 +113,47 @@ export function useFresh(game: Game) {
   return fresh;
 }
 
-/** The game stops, and everyone is told who got which tool. It goes on when they're all ready. */
-export function Award({ award, you, players, left, done }: {
-  award: NonNullable<Game["award"]>;
-  you: number;
-  players: Player[];
-  /** How long until it goes on anyway, in milliseconds. */
-  left: number;
-  done(): void;
-}) {
-  const total = useRef(left).current;
-  const { name, mine, theirs } = TOOLS[award.tool];
-  const forMe = award.player === you;
-  const who = (id: number) => players.find((p) => p.id === id)?.name ?? "Someone";
-  const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
+/** A new tool, on a screen of its own: with the board out of sight, there's no rush to get back to it. */
+export function ToolScreen({ tool, who, children }: { tool: Tool; who: string; children: ComponentChildren }) {
   return (
-    <div class="award" role="alertdialog" aria-label="New pirate tool">
-      <div class="scroll">
-        <span class="prize"><ToolIcon tool={award.tool} /></span>
+    <div class="overlay solid" role="alertdialog" aria-label="New pirate tool">
+      <div class="announcement">
+        <span class="prize"><ToolIcon tool={tool} /></span>
         <div>
-          <p class="who">{forMe ? "You" : who(award.player)} got a pirate tool!</p>
-          <h2>{name}</h2>
-          <p>{forMe ? mine : theirs}</p>
-          {award.ready.includes(you)
-            ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
-            : <button class="button main" onClick={done}>Got it</button>}
+          <p class="who">{who} got a pirate tool!</p>
+          <h2>{TOOLS[tool].name}</h2>
+          {children}
         </div>
-        <i class="sand" key={award.player + award.tool} style={{ animationDuration: `${total}ms` }} />
       </div>
     </div>
+  );
+}
+
+/** Seconds before play goes on by itself when slow readers are told. */
+const HURRY = 10;
+
+/** Everyone is told who got which tool. Play goes on when they're all ready. */
+export function AwardScreen({ award, you, players, ends, done }: {
+  award: Award;
+  you: number;
+  players: Player[];
+  /** When play goes on anyway. */
+  ends: number;
+  done(): void;
+}) {
+  const secs = useSeconds(ends);
+  const { mine, theirs } = TOOLS[award.tool];
+  const forMe = award.player === you;
+  const who = players.find((p) => p.id === award.player)?.name ?? "Someone";
+  const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
+  return (
+    <ToolScreen tool={award.tool} who={forMe ? "You" : who}>
+      <p>{forMe ? mine : theirs}</p>
+      {award.ready.includes(you)
+        ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
+        : <button class="button main" onClick={done}>Got it</button>}
+      <p class="aside">{secs <= HURRY ? `The game goes on in ${secs}` : "The game is paused until everyone's ready."}</p>
+    </ToolScreen>
   );
 }
 

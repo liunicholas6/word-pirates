@@ -330,9 +330,9 @@ impl Secrets {
         self.note("face down", down.len());
 
         // Everyone sees the same announcement.
-        if let Some(a) = Some(&g["award"]).filter(|a| !a.is_null()) {
+        if let Some(a) = Some(&g["pause"]).filter(|a| a["kind"] == "award") {
             assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["player"]));
-            assert!((1..=10_000).contains(&num(&a["ms_left"])));
+            assert!((1..=30_000).contains(&num(&a["ms_left"])));
             self.note("announced", 1);
         }
 
@@ -347,10 +347,16 @@ impl Secrets {
         }
         assert!(mine.iter().all(|w| w["hidden"] == false && !spelled(w).contains('?')));
         let hidden: HashSet<u64> = by_age[..fog].iter().map(|w| num(&w["id"])).collect();
-        for e in list(&g["log"]).iter().chain(list(&state["events"])).filter(|e| e["kind"] == "claim") {
+        let claims = |events: &Value| list(events).iter().filter(|e| e["kind"] == "claim").cloned().collect::<Vec<_>>();
+        for e in claims(&g["log"]) {
             if hidden.contains(&num(&e["word_id"])) {
                 assert!(e["word"].as_str().unwrap().chars().all(|c| c == '?'), "{e}");
             }
+        }
+        // Except while it's being taken: everyone gets to see that.
+        for e in claims(&state["events"]) {
+            assert!(!e["word"].as_str().unwrap().contains('?'), "{e}");
+            self.note("taken in fog", hidden.contains(&num(&e["word_id"])) as usize);
         }
         assert!(list(&g["log"]).len() <= 40 && list(&g["claims"]).is_empty());
 
@@ -469,7 +475,7 @@ async fn party_secrets_stay_with_their_holder() {
             secrets.seen.iter().for_each(|(what, n)| *seen.entry(what).or_default() += n);
         }
         println!("after game {round}: {seen:?}");
-        let all = ["fogged", "active", "stacked", "long log", "refused", "face down", "spied", "bounty", "own bounty", "map", "announced"];
+        let all = ["fogged", "taken in fog", "active", "stacked", "long log", "refused", "face down", "spied", "bounty", "own bounty", "map", "announced"];
         if all.iter().all(|what| seen.get(what).is_some_and(|n| *n > 0)) {
             break;
         }

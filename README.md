@@ -58,11 +58,27 @@ and nothing on your router changes. The link and QR code in the room switch to i
   at least one loose tile. Joining two or more needs none: TEA + RING makes GRANITE.
 - You can extend and join your own words too.
 - A steal can't be another form of a word it takes. CARE can become SCARE, but not CARES or CAREFUL.
-- If a word can be made in several ways, the game takes the most letters it can from opponents.
+- Every new word is shown to everyone as it's made: its tiles lift off the board, spell it, and land with
+  its new owner. The game goes on meanwhile.
+- If a word can be made in several ways, whoever called it clicks the words to steal, and the game stands
+  still until they have. Words that every way needs are picked already. After 10 seconds it takes the
+  most letters it can from opponents. It doesn't ask if one way is at least as good as the others against
+  every player, unless there are curses about.
 - When the bag is empty, a 10-second last call starts. Every new word restarts it.
 - Most letters wins. Ties go to the longest word, then to whoever made theirs first.
 
 The host can change the tiles, game length, timers, shortest word and word-form rule before a game.
+The word-form rule sets what a steal can't be:
+
+| Steals not allowed | BAKES | BAKED | BAKER |
+| --- | --- | --- | --- |
+| Any word with the same root (the default) | No | No | No |
+| A plural, tense or comparison | No | No | Yes |
+| The same word plus an S | No | Yes | Yes |
+| None, anything goes | Yes | Yes | Yes |
+
+"The same word plus an S" goes by spelling alone, so it also stops PRINCES from becoming PRINCESS. BOX can
+still become BOXES.
 
 When the game ends, click any word to see the best known words that could have stolen it, and for how
 long each was possible.
@@ -83,7 +99,7 @@ told. The more tiles of one curse you hold, the worse it gets:
 | Curse | 1 tile | 2 | 3 | 4 or more |
 | --- | --- | --- | --- | --- |
 | Ballast: the shortest word you can call, steals included | 4 letters | 5 | 6 | 6 |
-| Fog: how much of your opponents' words is hidden, oldest first. You can still steal them | A quarter | Half | Three quarters | All |
+| Fog: how much of your opponents' words is hidden, oldest first. You can still steal them, and you still see each word while it's being taken | A quarter | Half | Three quarters | All |
 | Rum: after taking a word, how many tiles must be fished before you can call another. You don't see those until you wake up. Last call wakes everyone | 1 tile | 2 | 3 | 1 for each |
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
@@ -96,7 +112,8 @@ The second, third and fourth quarters of the game each start with a pirate tool 
 lasts until the quarter is over, and everyone can see who has it. If nobody is at least 5 letters behind
 the leader, the tool waits until somebody is.
 
-The game stops to announce a tool. It goes on once everyone has tapped "Got it", or after 10 seconds.
+The game stops to announce a tool, and the clock with it. It goes on once everyone has tapped "Got it", or
+after 30 seconds if somebody walked away.
 
 | Tool | What it shows |
 | --- | --- |
@@ -152,6 +169,8 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/party.rs` | Party mode: what a player gets to see |
 | `src/curses.rs` | The curses |
 | `src/tools.rs` | The pirate tools, and who gets them |
+| `src/pause.rs` | What the game can stand still for |
+| `src/choice.rs` | Letting players choose what to steal |
 | `src/advice.rs` | What the Treasure Map and the Bounty License show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |
 | `src/hindsight.rs` | How a word could have been stolen, for the results screen |

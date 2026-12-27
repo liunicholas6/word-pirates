@@ -160,7 +160,7 @@ pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8,
     let planner = board.planner(player, dict, sight.forms);
     dict.between(&[0; 26], &all, min..=longest, vocabulary)
         .filter_map(|e| {
-            let plan = planner.plan(&e.text, &e.counts)?;
+            let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
                 word: e.text.to_string(),
                 swing: e.text.len() - plan.letters_from_self + plan.letters_from_opponents,
@@ -209,7 +209,7 @@ impl Bait {
     /// How many well-known words are `word` and one more letter, in any order.
     fn ways_to_steal(&self, dict: &Dictionary, word: &str, forms: FormRule) -> usize {
         let longer = self.one_more.get(&counts(word)).into_iter().flatten();
-        longer.filter(|new| !dict.is_form_of(new, word, forms)).count()
+        longer.filter(|new| !dict.is_blocked(new, word, forms)).count()
     }
 }
 
@@ -270,7 +270,7 @@ pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
     // Don't fill the list with REACTION, REACTIONS and so on.
     let mut out: Vec<Play> = vec![];
     for p in found {
-        if out.iter().all(|o| o.word != p.word && !dict.is_form_of(&o.word, &p.word, config.form_rule)) {
+        if !out.iter().any(|o| dict.same_root(&o.word, &p.word)) {
             out.push(p);
         }
         if out.len() == 3 {
@@ -289,7 +289,7 @@ mod tests {
     fn ways_to_steal_agrees_with_a_full_search() {
         let dict = Dictionary::embedded();
         let bait = Bait::new(&dict);
-        for form_rule in [FormRule::Root, FormRule::Inflections] {
+        for form_rule in [FormRule::Root, FormRule::Inflections, FormRule::SHook, FormRule::Unrestricted] {
             // Everyday words, which have the most ways, and a spread of the rest.
             let some = dict.entries().iter().enumerate().filter(|(i, e)| e.text.len() <= 6 && (i % 40 == 0 || e.frequency >= 52));
             for (_, old) in some {
@@ -297,7 +297,7 @@ mod tests {
                     .entries()
                     .iter()
                     .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && fits(&old.counts, &e.counts))
-                    .filter(|e| !dict.is_form_of(&e.text, &old.text, form_rule))
+                    .filter(|e| !dict.is_blocked(&e.text, &old.text, form_rule))
                     .count();
                 assert_eq!(bait.ways_to_steal(&dict, &old.text, form_rule), slow, "{}", old.text);
             }

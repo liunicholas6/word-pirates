@@ -4,6 +4,9 @@
 export type Level = "easy" | "medium" | "hard" | "tutor";
 export type Lesson = "basics" | "party";
 
+/** Which words are too close to a word to steal it. Roughly strictest first. */
+export type FormRule = "root" | "inflections" | "s_hook" | "unrestricted";
+
 export interface Config {
   tile_set: "bananagrams" | "scrabble";
   replacement: boolean;
@@ -11,7 +14,7 @@ export interface Config {
   fish_secs: number;
   last_call_secs: number;
   min_len: number;
-  form_rule: "root" | "inflections";
+  form_rule: FormRule;
   party: boolean;
   party_amount: "few" | "some" | "many";
   curses: Curse[];
@@ -101,12 +104,17 @@ export interface Word {
 export interface PastWord {
   word: string;
   owner: number;
+  /** The ids of its tiles, letter by letter. */
+  tiles: number[];
 }
 
 export interface Claim {
   player: number;
   word_id: number;
+  /** In the log, question marks if it's lost in Fog by now. As it happens, everyone can read it. */
   word: string;
+  /** The ids of its tiles, letter by letter. The ones that aren't in `took` were loose. */
+  tiles: number[];
   took: PastWord[];
   from_pot: number;
 }
@@ -119,12 +127,39 @@ export interface Standing {
   rank: number;
 }
 
+/** Nobody can fish or call until this is over. */
+export type Pause = {
+  /** Until play goes on by itself. */
+  ms_left: number;
+} & (Award | Choice);
+
+/** Everyone is told that `player` got a tool, and `ready` lists who is done reading. */
+export interface Award {
+  kind: "award";
+  player: number;
+  tool: Tool;
+  ready: number[];
+}
+
+/** `player` is choosing how to make a word. Only they are told more. */
+export interface Choice {
+  kind: "choice";
+  player: number;
+  offer: Offer | null;
+}
+
+export interface Offer {
+  word: string;
+  /** The words that each way takes. Best first: that one is taken if time runs out. */
+  ways: number[][];
+}
+
 export interface Game {
   phase: "fishing" | "last_call" | "over";
   current: number | null;
+  /** How long the turn lasts, counted from when play goes on if it's standing still. */
   ms_left: number;
   ms_total: number;
-  paused: boolean;
   tiles_left: number;
   /** Tiles fished while I was asleep have a question mark for a letter. */
   pot: Tile[];
@@ -139,8 +174,8 @@ export interface Game {
   tools: HeldTool[];
   /** Who has which tools. */
   holders: { player: number; tool: Tool; tiles: number }[];
-  /** The game has stopped to announce this. */
-  award: { player: number; tool: Tool; ms_left: number; ready: number[] } | null;
+  /** What the game is standing still for. */
+  pause: Pause | null;
   standings: Standing[] | null;
   missed: { word: string; swing: number; took: string[] }[];
 }
@@ -173,7 +208,7 @@ export type Reason =
   | { why: "not_playing" | "not_a_word" | "missing_letters" }
   | { why: "too_short"; min: number }
   | { why: "too_late"; by: number }
-  | { why: "only_rearranged" | "same_root"; word: string }
+  | { why: "only_rearranged" | "blocked_form"; word: string }
   | { why: "asleep"; tiles: number }
   | { why: "ballast"; min: number }
   | { why: "paused" };
@@ -196,6 +231,7 @@ export type ClientMsg =
   | { t: "join"; code: string; name: string; token?: string }
   | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
   | { t: "claim"; word: string }
+  | { t: "choose"; way: number }
   | { t: "steals"; word: number }
   | { t: "config"; config: Config }
   | { t: "add_bot"; level: Level }

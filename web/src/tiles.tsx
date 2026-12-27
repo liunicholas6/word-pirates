@@ -10,8 +10,13 @@ export function rememberTiles() {
   });
 }
 
+export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Where a tile was before the latest change. The next one may have come straight out of the water. */
+export const tileWas = (id: number | string) => before.get(`${id}`) ?? before.get(`sunk${id}`);
+
 export function moveTiles() {
-  if (!before.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return before.clear();
+  if (!before.size || reducedMotion()) return before.clear();
   document.querySelectorAll<HTMLElement>("[data-tile]").forEach((el) => {
     const id = el.dataset.tile!;
     // A word called through a Spyglass takes its tile straight out of the water.

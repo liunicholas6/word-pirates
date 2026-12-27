@@ -23,6 +23,8 @@ pub enum ClientMsg {
     Claim { word: String },
     /// Forget the word that is waiting for the next tile.
     Unqueue,
+    /// Make the word in this one of the ways that were offered.
+    Choose { way: usize },
     /// Done reading about a tool.
     Ready,
     /// In a lesson: done reading.
@@ -100,9 +102,9 @@ pub struct PlayerView<'a> {
 pub struct GameView<'a> {
     pub phase: Phase,
     pub current: Option<PlayerId>,
+    /// How long the turn lasts, counted from when play goes on if it's standing still.
     pub ms_left: u64,
     pub ms_total: u64,
-    pub paused: bool,
     pub tiles_left: u16,
     /// Tiles fished while this player was asleep have a question mark for a letter.
     pub pot: Cow<'a, [Tile]>,
@@ -120,8 +122,8 @@ pub struct GameView<'a> {
     pub tools: Vec<ToolView>,
     /// Who has which tools.
     pub holders: Vec<HolderView>,
-    /// The game has stopped to announce this.
-    pub award: Option<AwardView<'a>>,
+    /// What the game is standing still for.
+    pub pause: Option<PauseView<'a>>,
     pub standings: Option<Vec<Standing>>,
     pub missed: &'a [Play],
 }
@@ -242,12 +244,26 @@ pub struct HolderView {
 }
 
 #[derive(Debug, Serialize)]
-pub struct AwardView<'a> {
-    pub player: PlayerId,
-    pub tool: Tool,
-    /// Until play goes on, if somebody isn't ready by then.
+pub struct PauseView<'a> {
+    /// Until play goes on by itself.
     pub ms_left: u64,
-    pub ready: &'a [PlayerId],
+    #[serde(flatten)]
+    pub why: PauseWhy<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PauseWhy<'a> {
+    Award { player: PlayerId, tool: Tool, ready: &'a [PlayerId] },
+    /// `player` is choosing how to make a word. Only they are told which word, and how.
+    Choice { player: PlayerId, offer: Option<OfferView<'a>> },
+}
+
+#[derive(Debug, Serialize)]
+pub struct OfferView<'a> {
+    pub word: &'a str,
+    /// The words that each way takes. Best first: that one is taken if time runs out.
+    pub ways: Vec<Vec<WordId>>,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -6,9 +6,11 @@ use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
 use crate::hindsight::Moment;
 use crate::lesson::Lesson;
 use crate::party::{known, Party};
+use crate::pause::{Pause, PauseReason};
 use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 pub type PlayerId = u32;
@@ -108,6 +110,8 @@ pub struct Tile {
 pub struct PastWord {
     pub word: String,
     pub owner: PlayerId,
+    /// The ids of its tiles, letter by letter.
+    pub tiles: Vec<u16>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -118,6 +122,12 @@ pub struct BoardWord {
     pub tiles: Vec<Tile>,
     /// Every word that was swallowed on the way to this one, oldest first.
     pub past: Vec<PastWord>,
+}
+
+impl BoardWord {
+    fn to_past(&self) -> PastWord {
+        PastWord { word: self.text.clone(), owner: self.owner, tiles: self.tiles.iter().map(|t| t.id).collect() }
+    }
 }
 
 /// Everything in play: loose tiles and the words people own.
@@ -139,14 +149,14 @@ pub enum Reject {
     TooLate { by: PlayerId },
     /// EAT -> TEA: takes one word and adds nothing.
     OnlyRearranged { word: String },
-    /// CARE -> CARES.
-    SameRoot { word: String },
+    /// CARE -> CARES, or whatever else `Config::form_rule` blocks.
+    BlockedForm { word: String },
     // Party mode:
     /// Rum: still sleeping it off, until this many more tiles are fished.
     Asleep { tiles: u16 },
     /// Too short to call.
     Ballast { min: u8 },
-    /// The game has stopped to announce a tool.
+    /// The game is standing still.
     Paused,
 }
 
@@ -180,9 +190,7 @@ impl Board {
     /// the one that takes the most letters from opponents, then the one that uses fewest of the
     /// player's own, then the one that hurts the leader most.
     pub fn plan(&self, word: &str, player: PlayerId, dict: &Dictionary, rule: FormRule) -> Result<Plan, Reject> {
-        let planner = self.planner(player, dict, rule);
-        let target = counts(word);
-        planner.plan(word, &target).ok_or_else(|| planner.why_not(word, target))
+        self.planner(player, dict, rule).plan(word, &counts(word))
     }
 
     /// For planning many words on the same board.
@@ -204,25 +212,62 @@ pub struct Planner<'a> {
 }
 
 impl<'a> Planner<'a> {
-    /// See `Board::plan`. `target` is the letters of `word`.
-    pub fn plan(&self, word: &str, target: &Counts) -> Option<Plan> {
-        // What the loose tiles can't cover has to come from words. Most words fail here.
-        let mut missing = [0; 26];
-        for i in 0..26 {
-            missing[i] = target[i].saturating_sub(self.pot[i]);
+    /// The best way to make `word`, or why there is none. `target` is the letters of `word`. See
+    /// `Board::plan`.
+    pub fn plan(&self, word: &str, target: &Counts) -> Result<Plan, Reject> {
+        // Most words fail here, before anything slower is tried.
+        if !self.in_reach(target) {
+            return Err(Reject::MissingLetters);
         }
-        let mut usable = self.usable(target);
-        if missing != [0; 26] {
-            let mut reach = [0u8; 26];
-            for (_, c) in &usable {
-                reach.iter_mut().zip(c).for_each(|(r, c)| *r = r.saturating_add(*c));
-            }
-            if !fits(&missing, &reach) {
-                return None;
+        let usable = self.usable(target);
+        let (banned, allowed): (Vec<_>, Vec<_>) = usable.iter().partition(|(i, _)| self.bans(*i, word));
+        if let Some(plan) = self.best(self.ways(&allowed, *target)) {
+            return Ok(plan);
+        }
+
+        // What if there were no form rule?
+        if let Some(plan) = self.best(self.ways(&usable, *target)) {
+            if let Some(&i) = plan.steals.iter().find(|&&i| self.bans(i, word)) {
+                return Err(Reject::BlockedForm { word: self.board.words[i].text.clone() });
             }
         }
-        usable.retain(|(i, _)| !self.dict.is_form_of(word, &self.board.words[*i].text, self.rule));
-        self.search(&usable, *target).best.map(|(_, plan)| plan)
+        let same_letters = |words: &[(usize, Counts)]| words.iter().rfind(|(_, c)| c == target).map(|(i, _)| *i);
+        match same_letters(&allowed).or(same_letters(&banned)) {
+            Some(i) => Err(Reject::OnlyRearranged { word: self.board.words[i].text.clone() }),
+            None => Err(Reject::MissingLetters),
+        }
+    }
+
+    /// Every way to make `word`, in no particular order.
+    pub fn plans(&self, word: &str, target: &Counts) -> Vec<Plan> {
+        let mut allowed = self.usable(target);
+        allowed.retain(|(i, _)| !self.bans(*i, word));
+        self.ways(&allowed, *target).collect()
+    }
+
+    /// How good a plan is. Highest wins.
+    pub fn rank(&self, plan: &Plan) -> Rank {
+        let victims = plan.steals.iter().map(|&i| self.board.words[i].owner).filter(|&owner| owner != self.player);
+        Rank {
+            from_opponents: plan.letters_from_opponents,
+            from_self: Reverse(plan.letters_from_self),
+            top_victim: victims.map(|owner| self.board.score(owner)).max().unwrap_or(0),
+            words: Reverse(plan.steals.len()),
+        }
+    }
+
+    /// The highest ranked of these. The first one, if several are level.
+    fn best(&self, plans: impl Iterator<Item = Plan>) -> Option<Plan> {
+        plans.min_by_key(|plan| Reverse(self.rank(plan)))
+    }
+
+    /// The letters are all on the board, though perhaps not in words that can be taken whole.
+    fn in_reach(&self, target: &Counts) -> bool {
+        let mut reach = self.pot;
+        for c in self.words.iter().filter(|c| fits_whole(c, target)) {
+            reach.iter_mut().zip(c).for_each(|(r, c)| *r = r.saturating_add(*c));
+        }
+        fits(target, &reach)
     }
 
     /// The words that fit inside these letters, with their positions.
@@ -230,29 +275,21 @@ impl<'a> Planner<'a> {
         self.words.iter().enumerate().filter(|(_, c)| fits_whole(c, target)).map(|(i, c)| (i, *c)).collect()
     }
 
-    fn search(&self, usable: &[(usize, Counts)], target: Counts) -> Search<'_> {
-        let mut search = Search::new(self.board, &self.pot, self.player);
-        search.run(usable, target);
-        search
+    /// The form rule keeps `word` from taking the word at this position.
+    fn bans(&self, i: usize, word: &str) -> bool {
+        self.dict.is_blocked(word, &self.board.words[i].text, self.rule)
     }
 
-    /// Why there is no plan for `word`.
-    fn why_not(&self, word: &str, target: Counts) -> Reject {
-        let usable = self.usable(&target);
-        let banned = |i: usize| self.dict.is_form_of(word, &self.board.words[i].text, self.rule);
-        let legal: Vec<_> = usable.iter().filter(|(i, _)| !banned(*i)).copied().collect();
-        let rearranged = self.search(&legal, target).only_rearranged;
-        // Look again with the banned words included.
-        let search = self.search(&usable, target);
-        if let Some((_, plan)) = &search.best {
-            if let Some(&i) = plan.steals.iter().find(|&&i| banned(i)) {
-                return Reject::SameRoot { word: self.board.words[i].text.clone() };
+    /// Every way to make `target` out of some of these words and the pot.
+    fn ways<'s>(&'s self, usable: &'s [(usize, Counts)], target: Counts) -> impl Iterator<Item = Plan> + 's {
+        let start = Partial { steals: vec![], left: target, next: 0 };
+        Ways { usable, pot: &self.pot, todo: vec![start] }.map(|way| {
+            let (mut theirs, mut mine) = (0, 0);
+            for w in way.steals.iter().map(|&i| &self.board.words[i]) {
+                *(if w.owner == self.player { &mut mine } else { &mut theirs }) += w.text.len();
             }
-        }
-        match rearranged.or(search.only_rearranged) {
-            Some(i) => Reject::OnlyRearranged { word: self.board.words[i].text.clone() },
-            None => Reject::MissingLetters,
-        }
+            Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_self: mine }
+        })
     }
 }
 
@@ -262,59 +299,49 @@ fn fits_whole(small: &Counts, big: &Counts) -> bool {
     small.iter().zip(big).fold(true, |ok, (s, b)| ok & (s <= b))
 }
 
-/// How good a way to make a word is. Highest wins.
-type Rank = (usize, isize, usize, isize);
-
-struct Search<'a> {
-    board: &'a Board,
-    pot: &'a Counts,
-    player: PlayerId,
-    steals: Vec<usize>,
-    best: Option<(Rank, Plan)>,
-    only_rearranged: Option<usize>,
+/// How good a plan is: compared field by field, from the top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rank {
+    from_opponents: usize,
+    from_self: Reverse<usize>,
+    /// The score of the leading player it takes from.
+    top_victim: usize,
+    words: Reverse<usize>,
 }
 
-impl<'a> Search<'a> {
-    fn new(board: &'a Board, pot: &'a Counts, player: PlayerId) -> Self {
-        Self { board, pot, player, steals: vec![], best: None, only_rearranged: None }
-    }
+/// Some words taken, and the letters they leave to be found.
+struct Partial {
+    steals: Vec<usize>,
+    left: Counts,
+    /// Which of the usable words to try next.
+    next: usize,
+}
 
-    fn run(&mut self, usable: &[(usize, Counts)], left: Counts) {
-        if fits(&left, self.pot) {
-            let nothing_added = left.iter().all(|&n| n == 0);
-            if nothing_added && self.steals.len() == 1 {
-                self.only_rearranged = Some(self.steals[0]);
-            } else {
-                self.consider(left);
+/// Goes through every set of words that can be taken whole, where the pot covers what is left.
+struct Ways<'a> {
+    usable: &'a [(usize, Counts)],
+    pot: &'a Counts,
+    todo: Vec<Partial>,
+}
+
+impl Iterator for Ways<'_> {
+    type Item = Partial;
+
+    fn next(&mut self) -> Option<Partial> {
+        while let Some(way) = self.todo.pop() {
+            for (n, (i, c)) in self.usable.iter().enumerate().skip(way.next).rev() {
+                if fits(c, &way.left) {
+                    let steals = way.steals.iter().copied().chain([*i]).collect();
+                    let left = std::array::from_fn(|l| way.left[l] - c[l]);
+                    self.todo.push(Partial { steals, left, next: n + 1 });
+                }
+            }
+            let only_rearranged = way.steals.len() == 1 && way.left == [0; 26];
+            if fits(&way.left, self.pot) && !only_rearranged {
+                return Some(way);
             }
         }
-        for (n, (i, c)) in usable.iter().enumerate() {
-            if fits(c, &left) {
-                let mut rest = left;
-                rest.iter_mut().zip(c).for_each(|(r, c)| *r -= c);
-                self.steals.push(*i);
-                self.run(&usable[n + 1..], rest);
-                self.steals.pop();
-            }
-        }
-    }
-
-    fn consider(&mut self, from_pot: Counts) {
-        let words = || self.steals.iter().map(|&i| &self.board.words[i]);
-        let mine: usize = words().filter(|w| w.owner == self.player).map(|w| w.text.len()).sum();
-        let theirs: usize = words().filter(|w| w.owner != self.player).map(|w| w.text.len()).sum();
-        let top_victim =
-            words().filter(|w| w.owner != self.player).map(|w| self.board.score(w.owner)).max().unwrap_or(0);
-        let rank = (theirs, -(mine as isize), top_victim, -(self.steals.len() as isize));
-        if self.best.as_ref().map_or(true, |(r, _)| rank > *r) {
-            let plan = Plan {
-                steals: self.steals.clone(),
-                from_pot,
-                letters_from_opponents: theirs,
-                letters_from_self: mine,
-            };
-            self.best = Some((rank, plan));
-        }
+        None
     }
 }
 
@@ -345,6 +372,8 @@ pub struct Claim {
     pub player: PlayerId,
     pub word_id: WordId,
     pub word: String,
+    /// The ids of its tiles, letter by letter. The ones that aren't in `took` were loose.
+    pub tiles: Vec<u16>,
     /// The words this one took, with their owners at the time.
     pub took: Vec<PastWord>,
     pub from_pot: usize,
@@ -372,8 +401,8 @@ pub struct Game {
     pub board: Board,
     pub phase: Phase,
     pub deadline: u64,
-    /// Nobody can do anything until then, while a tool is announced.
-    resume_at: u64,
+    /// What everything is standing still for.
+    pub(crate) pause: Option<Pause>,
     pub claims: Vec<Claim>,
     /// Claims and party events, in order.
     pub log: Vec<Event>,
@@ -417,7 +446,7 @@ impl Game {
         let party = Party::new(&config, &mut rng);
         let mut game = Self {
             deadline: now + config.fish_secs as u64 * 1000,
-            resume_at: 0,
+            pause: None,
             board: Board::default(),
             phase: Phase::Fishing,
             claims: vec![],
@@ -553,6 +582,7 @@ impl Game {
             return vec![];
         }
         self.phase = Phase::Over;
+        self.pause = None;
         self.deadline = u64::MAX;
         self.over_at = now;
         vec![Event::Over]
@@ -561,20 +591,9 @@ impl Game {
     /// Push the deadline back, for example while everyone is disconnected.
     pub fn extend(&mut self, ms: u64) {
         self.deadline = self.deadline.saturating_add(ms);
-        self.resume_at += ms;
-    }
-
-    /// How much longer everything stands still.
-    pub fn paused_for(&self, now: u64) -> u64 {
-        if self.phase == Phase::Over { 0 } else { self.resume_at.saturating_sub(now) }
-    }
-
-    /// Cut a pause short. Returns by how much.
-    pub fn resume(&mut self, now: u64) -> u64 {
-        let rest = self.paused_for(now);
-        self.resume_at -= rest;
-        self.deadline -= rest;
-        rest
+        if let Some(p) = &mut self.pause {
+            p.until += ms;
+        }
     }
 
     fn draw(&mut self, now: u64, timed_out: bool) -> Vec<Event> {
@@ -591,14 +610,15 @@ impl Game {
         } else {
             self.next = self.pick();
         }
-        if let Some(e) = self.tile_drawn() {
+        self.restart_clock(now);
+        if let Some((player, tool)) = self.tile_drawn() {
+            let e = Event::Equipped { player, tool };
             self.log.push(e.clone());
             events.push(e);
             if !self.quiet {
-                self.resume_at = now + AWARD_MS;
+                self.pause(PauseReason::Award { player, tool, ready: vec![] }, AWARD_MS, now);
             }
         }
-        self.restart_clock(now);
         self.record(now);
         events
     }
@@ -620,7 +640,7 @@ impl Game {
             Phase::LastCall => self.config.last_call_secs,
             Phase::Over => return,
         };
-        self.deadline = now.max(self.resume_at) + secs as u64 * 1000;
+        self.deadline = now + self.paused_for(now) + secs as u64 * 1000;
     }
 
     /// `player` calls out `word`. On success they own it and fish the next tile.
@@ -631,30 +651,36 @@ impl Game {
         self.take(player, word, now, dict)
     }
 
-    /// Like `call`, but even while a tool is announced.
+    /// Like `call`, but even during a pause.
     pub(crate) fn take(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
-        let (seat, word) = self.may_call(player, word, dict)?;
+        let word = self.may_call(player, word, dict)?;
         let plan = self.plan_for(player, &word, now, dict)?;
+        Ok(self.make(player, word, plan, now))
+    }
 
+    /// `player` makes `word` like this, and fishes the next tile.
+    pub(crate) fn make(&mut self, player: PlayerId, word: String, plan: Plan, now: u64) -> Vec<Event> {
         self.before = Some((self.board.clone(), player, now));
         let claim = self.apply(player, word, plan);
         if self.queued(player) == Some(&claim.word) {
             self.unqueue(player);
         }
         self.claims.push(claim.clone());
-        self.turn = seat;
+        if let Some(seat) = self.seats.iter().position(|s| s.player == player) {
+            self.turn = seat;
+        }
         self.restart_clock(now);
         self.took_word(player);
         self.record(now);
         let events = vec![Event::Claim(claim)];
         self.log.extend(events.iter().cloned());
-        Ok(events)
+        events
     }
 
     /// Everything that can be wrong with a call, except where its letters come from. Returns the
-    /// player's seat and the word in lower case.
-    pub(crate) fn may_call(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(usize, String), Reject> {
-        let seat = self.seat(player)?;
+    /// word in lower case.
+    pub(crate) fn may_call(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<String, Reject> {
+        self.check_seated(player)?;
         let word = word.trim().to_ascii_lowercase();
         if word.chars().count() < self.config.min_len as usize {
             return Err(Reject::TooShort { min: self.config.min_len });
@@ -668,12 +694,12 @@ impl Game {
         if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
             return Err(Reject::Ballast { min });
         }
-        Ok((seat, word))
+        Ok(word)
     }
 
-    fn seat(&self, player: PlayerId) -> Result<usize, Reject> {
-        let seat = self.seats.iter().position(|s| s.player == player && s.present);
-        seat.filter(|_| self.phase != Phase::Over).ok_or(Reject::NotPlaying)
+    fn check_seated(&self, player: PlayerId) -> Result<(), Reject> {
+        let playing = self.phase != Phase::Over && self.present().any(|p| p == player);
+        playing.then_some(()).ok_or(Reject::NotPlaying)
     }
 
     fn plan_for(&self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Plan, Reject> {
@@ -712,13 +738,14 @@ impl Game {
             .collect();
         debug_assert!(loose.is_empty());
 
-        let took: Vec<PastWord> = taken.iter().map(|w| PastWord { word: w.text.clone(), owner: w.owner }).collect();
+        let took: Vec<PastWord> = taken.iter().map(BoardWord::to_past).collect();
         let mut past: Vec<PastWord> = taken.into_iter().flat_map(|w| w.past).collect();
         past.extend(took.iter().cloned());
         let id = self.next_word;
         self.next_word += 1;
+        let tile_ids = tiles.iter().map(|t| t.id).collect();
         self.board.words.push(BoardWord { id, owner: player, text: word.clone(), tiles, past });
-        Claim { player, word_id: id, word, took, from_pot }
+        Claim { player, word_id: id, word, tiles: tile_ids, took, from_pot }
     }
 
     /// Most letters first. Ties go to the longest word, then to whoever made theirs first.
@@ -728,7 +755,7 @@ impl Game {
             .iter()
             .map(|s| {
                 let mine = || self.board.words.iter().filter(|w| w.owner == s.player);
-                let longest = mine().max_by_key(|w| (w.text.len(), std::cmp::Reverse(w.id)));
+                let longest = mine().max_by_key(|w| (w.text.len(), Reverse(w.id)));
                 let row = Standing {
                     player: s.player,
                     score: self.board.score(s.player),
@@ -739,7 +766,7 @@ impl Game {
                 (row, longest.map_or(WordId::MAX, |w| w.id))
             })
             .collect();
-        let key = |r: &(Standing, WordId)| (std::cmp::Reverse((r.0.score, r.0.longest.len())), r.1);
+        let key = |r: &(Standing, WordId)| (Reverse((r.0.score, r.0.longest.len())), r.1);
         rows.sort_by_key(key);
         let keys: Vec<_> = rows.iter().map(key).collect();
         for (i, row) in rows.iter_mut().enumerate() {
