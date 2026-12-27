@@ -162,6 +162,8 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `web/src/` | The page, in TypeScript with Preact |
 | `tests/` | Rules, rooms, and full bot games |
 
+[STYLE.md](STYLE.md) says how the code is written, and why.
+
 Run the tests with `cargo test`. To see how the bots play after changing `src/bot.rs`, run
 `cargo test --release --test bot_lab -- --ignored --nocapture`. It also measures how much party mode
 evens things out. The built page is included in `web/dist`, so you only need Node if
