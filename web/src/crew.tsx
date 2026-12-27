@@ -2,7 +2,11 @@
 import { useState } from "preact/hooks";
 import type { Crew, Player } from "./protocol";
 
-const captainOf = (crew: Crew, players: Player[]) => players.find((p) => p.id === crew);
+/** The crew that this player is or would be the captain of. */
+export const crewUnder = (captain: number) => captain as Crew;
+const isCaptain = (p: Player) => p.crew === crewUnder(p.id);
+
+const captainOf = (crew: Crew, players: Player[]) => players.find((p) => crewUnder(p.id) === crew);
 export const membersOf = (crew: Crew, players: Player[]) => players.filter((p) => p.crew === crew);
 
 /** Whether this player is in this crew. */
@@ -60,11 +64,11 @@ export function CrewNamer({ crew, players, rename }: { crew: Crew; players: Play
 }
 
 /** Whether a player is the captain of their own crew, or whose lackey they are. */
-export function RolePicker({ player, players, enlist }: { player: Player; players: Player[]; enlist(captain: number): void }) {
-  const captains = players.filter((p) => p.crew === p.id && p.id !== player.id);
+export function RolePicker({ player, players, enlist }: { player: Player; players: Player[]; enlist(crew: Crew): void }) {
+  const captains = players.filter((p) => isCaptain(p) && p.id !== player.id);
   if (!captains.length) return null;
   return (
-    <select aria-label={`What ${player.name} is`} value={player.crew} onChange={(e) => enlist(+e.currentTarget.value)}>
+    <select aria-label={`What ${player.name} is`} value={player.crew} onChange={(e) => enlist(crewUnder(+e.currentTarget.value))}>
       <option value={player.id}>Captain</option>
       {captains.map((c) => <option key={c.id} value={c.id}>Lackey of {c.name}</option>)}
     </select>

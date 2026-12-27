@@ -402,16 +402,19 @@ impl Room {
     fn forget(&mut self, gone: impl Fn(&Player) -> bool) {
         let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.players).into_iter().partition(gone);
         self.players = stay;
-        gone.into_iter().for_each(|p| self.pass_command(p.id, p.role));
+        for p in gone {
+            if let Role::Captain { crew_name } = p.role {
+                self.pass_command(p.id, crew_name);
+            }
+        }
     }
 
-    /// Somebody stops being the captain of their crew. The first of their lackeys takes over, and the
-    /// crew keeps its name.
-    fn pass_command(&mut self, captain: PlayerId, role: Role) {
+    /// A captain has left their crew. The first of their lackeys takes over, and the crew keeps its name.
+    fn pass_command(&mut self, captain: PlayerId, crew_name: Option<String>) {
         let old = Crew::under(captain);
         let mut lackeys = self.players.iter_mut().filter(|p| p.role == Role::Lackey { of: old });
         let Some(heir) = lackeys.next() else { return };
-        heir.role = role;
+        heir.role = Role::Captain { crew_name };
         let of = Crew::under(heir.id);
         lackeys.for_each(|p| p.role = Role::Lackey { of });
     }
@@ -424,8 +427,9 @@ impl Room {
             true => Role::Captain { crew_name: None },
             false => Role::Lackey { of: crew },
         };
-        let was = std::mem::replace(&mut p.role, role);
-        self.pass_command(player, was);
+        if let Role::Captain { crew_name } = std::mem::replace(&mut p.role, role) {
+            self.pass_command(player, crew_name);
+        }
         self.dirty = true;
     }
 

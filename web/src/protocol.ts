@@ -21,8 +21,8 @@ export interface Config {
   tools: Tool[];
 }
 
-/** A crew goes by the id of its captain. */
-export type Crew = number;
+/** A crew goes by the id of its captain (see `crewUnder`). */
+export type Crew = number & { readonly kind: "crew" };
 
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
