@@ -1,6 +1,7 @@
 pub mod advice;
 pub mod bot;
 pub mod choice;
+pub mod crew;
 pub mod curses;
 pub mod dict;
 pub mod game;

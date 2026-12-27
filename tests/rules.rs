@@ -388,7 +388,7 @@ fn ties_go_to_the_longest_word_then_the_earliest() {
     own(&mut g, C, "stream");
     own(&mut g, B, "zoning");
     let s = g.standings();
-    assert_eq!(s.iter().map(|r| (r.player, r.score, r.rank)).collect::<Vec<_>>(), [(C, 6, 1), (B, 6, 2), (A, 6, 3)]);
+    assert_eq!(s.iter().map(|r| (r.players[0], r.score, r.rank)).collect::<Vec<_>>(), [(C, 6, 1), (B, 6, 2), (A, 6, 3)]);
 }
 
 #[test]

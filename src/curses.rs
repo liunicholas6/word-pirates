@@ -2,7 +2,7 @@
 //!
 //! Some tiles secretly carry a curse. Whoever holds a word with that tile is cursed, and only they
 //! know. The more tiles of one curse a player holds, the stronger it gets. The curse moves with the
-//! tile when the word is stolen, and that's the only way to be rid of it.
+//! tile when the word is taken, and that's the only way to be rid of it. A crewmate can take it too.
 
 use crate::game::{BoardWord, Config, Game, Phase, PlayerId, Tile, WordId};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 /// Ballast: the shortest word that can be called.
 const BALLAST_MIN: [u8; 3] = [4, 5, 6];
-/// Fog: how many quarters of the other players' words are hidden.
+/// Fog: how many quarters of the opponents' words are hidden.
 const FOG_QUARTERS: [usize; 4] = [1, 2, 3, 4];
 /// Rum: each stack wears off when another player takes a word, or when others have fished this many
 /// tiles. A player who took a word sleeps until all of theirs have.
@@ -30,7 +30,7 @@ pub fn ballast_min(stacks: usize) -> Option<u8> {
     level(&BALLAST_MIN, stacks)
 }
 
-/// How many of the `words` that all other players hold together are hidden. Rounded up.
+/// How many of the `words` that all opponents hold together are hidden. Rounded up.
 pub fn fog_hides(stacks: usize, words: usize) -> usize {
     (words * level(&FOG_QUARTERS, stacks).unwrap_or(0)).div_ceil(4)
 }
@@ -42,7 +42,7 @@ pub fn fog_hides(stacks: usize, words: usize) -> usize {
 pub enum Curse {
     /// Words must have a minimum length.
     Ballast,
-    /// The oldest words of the other players are hidden.
+    /// The oldest words of the opponents are hidden.
     Fog,
     /// No calls after taking a word until others have taken some words or fished some tiles. New tiles stay face down.
     Rum,
@@ -159,9 +159,9 @@ impl Game {
         ballast_min(self.stacks(player, Curse::Ballast)).map(|min| min.max(self.config.min_len))
     }
 
-    /// Words hidden from `player` by Fog: the oldest of everyone else's, whoever holds them.
+    /// Words hidden from `player` by Fog: the oldest of the opponents', whoever holds them.
     pub fn fogged(&self, player: PlayerId) -> Vec<WordId> {
-        let mut others: Vec<WordId> = self.board.words.iter().filter(|w| w.owner != player).map(|w| w.id).collect();
+        let mut others: Vec<WordId> = self.board.words.iter().filter(|w| self.board.side(w.owner) != self.board.side(player)).map(|w| w.id).collect();
         others.sort_unstable();
         others.truncate(fog_hides(self.stacks(player, Curse::Fog), others.len()));
         others

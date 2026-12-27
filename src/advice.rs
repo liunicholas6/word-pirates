@@ -32,7 +32,7 @@ pub fn treasure(dict: &Dictionary, sight: &Sight, player: PlayerId, now: Option<
     Some(same.unwrap_or(best).word.clone())
 }
 
-/// A word worth stealing, or extending if it's the player's own, and the loose letters that would do it.
+/// A word worth stealing, or extending if it's the player's own or a crewmate's, and the loose letters that would do it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bounty {
     pub word: WordId,

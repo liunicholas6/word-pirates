@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{mpsc, oneshot};
 use word_pirates::bot::Level;
+use word_pirates::crew::Crew;
 use word_pirates::dict::{counts, fits, Dictionary};
 use word_pirates::game::{Config, PlayerId};
 use word_pirates::protocol::{ClientMsg, ErrorKind};
@@ -186,6 +187,35 @@ async fn the_host_role_moves_on() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn crews_are_made_in_the_lobby() {
+    let room = harbor().open().unwrap();
+    let mut ann = Client::join(&room, "Ann").await;
+    let bob = Client::join(&room, "Bob").await;
+    let enlist = |player, crew| ClientMsg::Enlist { player, crew };
+    let crews = |s: &Value| -> Vec<Value> { s["players"].as_array().unwrap().iter().map(|p| p["crew"].clone()).collect() };
+    // Only the host can sign up someone else, such as a bot.
+    bob.say(enlist(ann.id(), Some(Crew::Marlin))).await;
+    bob.say(enlist(bob.id(), Some(Crew::Kraken))).await;
+    let s = ann.until("bob signs up", |s| s["players"][1]["crew"] == "kraken").await;
+    assert_eq!(crews(&s), [Value::Null, json!("kraken")]);
+    ann.say(ClientMsg::AddBot { level: Level::Easy }).await;
+    let s = ann.until("a bot", |s| s["players"].as_array().unwrap().len() == 3).await;
+    ann.say(enlist(s["players"][2]["id"].as_u64().unwrap() as u32, Some(Crew::Kraken))).await;
+    ann.until("the bot signs up", |s| s["players"][2]["crew"] == "kraken").await;
+    // Nobody changes sides during a game, and crews stay together for the next one.
+    ann.say(ClientMsg::Start).await;
+    bob.say(enlist(bob.id(), None)).await;
+    ann.say(ClientMsg::EndGame).await;
+    let s = ann.until("over", |s| s["stage"] == "over").await;
+    assert_eq!(crews(&s), [Value::Null, json!("kraken"), json!("kraken")]);
+    assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 2);
+    ann.say(ClientMsg::ToLobby).await;
+    ann.until("lobby", |s| s["stage"] == "lobby").await;
+    bob.say(enlist(bob.id(), None)).await;
+    ann.until("bob leaves the crew", |s| s["players"][1]["crew"].is_null()).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn leaving_mid_game_keeps_words_in_play() {
     let room = harbor().open().unwrap();
     let mut ann = Client::join(&room, "Ann").await;
@@ -348,7 +378,7 @@ impl Secrets {
 
         // Everyone sees the same announcement.
         if let Some(a) = Some(&g["pause"]).filter(|a| a["kind"] == "award") {
-            assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["player"]));
+            assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["side"]["alone"]));
             assert!((1..=30_000).contains(&num(&a["ms_left"])));
             self.note("announced", 1);
         }

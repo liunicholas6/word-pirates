@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 use word_pirates::advice::{bounties, treasure, Bounty};
 use word_pirates::bot;
+use word_pirates::crew::Side;
 use word_pirates::curses::*;
 use word_pirates::dict::{counts, fits, Dictionary, FormRule};
 use word_pirates::game::*;
@@ -309,14 +310,16 @@ fn building_on_a_cursed_word_doesnt_lift_the_curse() {
 // ---------------------------------------------------------------------------- tools
 
 /// Play on without anyone calling a word, and note when tools are given out and to whom.
-fn play_out(g: &mut Game) -> Vec<(u16, PlayerId, Tool)> {
+fn play_out(g: &mut Game) -> Vec<(u16, Side, Tool)> {
     let mut given = vec![];
     while g.phase == Phase::Fishing {
         for e in g.tick(g.deadline) {
-            if let Event::Equipped { player, tool } = e {
+            if let Event::Equipped { side, tool } = e {
                 assert!(g.log.contains(&e), "everybody is told");
-                assert_eq!(g.tools(player).iter().map(|t| t.tool).collect::<Vec<_>>(), [tool], "one at a time");
-                given.push((g.drawn, player, tool));
+                for player in g.members(side) {
+                    assert_eq!(g.tools(player).iter().map(|t| t.tool).collect::<Vec<_>>(), [tool], "one at a time");
+                }
+                given.push((g.drawn, side, tool));
             }
         }
     }
@@ -331,7 +334,7 @@ fn whoever_is_last_gets_a_tool_every_quarter_but_the_first() {
         own(&mut g, A, "zebra", None, 0);
         own(&mut g, B, "cat", None, 0);
         let given = play_out(&mut g);
-        assert_eq!(given.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), [(36, C), (72, C), (108, C)]);
+        assert_eq!(given.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), [36, 72, 108].map(|n| (n, Side::Alone(C))));
         assert_eq!(given.iter().map(|x| x.2).collect::<HashSet<_>>().len(), 3, "each kind once");
         assert_eq!(g.tools(C).len(), 1, "the last one stays through last call");
         first.insert(given[0].2);
@@ -339,7 +342,7 @@ fn whoever_is_last_gets_a_tool_every_quarter_but_the_first() {
     assert_eq!(first.len(), 3, "in any order");
     let mut g = Game::new(Config { party: true, tiles: 60, tools: vec![Tool::Spyglass], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, B, "zebra", None, 0);
-    assert_eq!(play_out(&mut g), [15, 30, 45].map(|n| (n, A, Tool::Spyglass)));
+    assert_eq!(play_out(&mut g), [15, 30, 45].map(|n| (n, Side::Alone(A), Tool::Spyglass)));
 }
 
 #[test]
@@ -391,7 +394,7 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
 
 /// What a Bounty License shows A, as words and letters.
 fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
-    bounties(dict(), &g.sight(A), &g.to_come(A), up)
+    bounties(dict(), &g.sight(A), &g.to_come(Side::Alone(A)), up)
 }
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
@@ -446,7 +449,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     let mut asked = vec![];
     while g.phase != Phase::Over {
         // Work out what is left the hard way: by playing on.
-        let to_come = g.to_come(A);
+        let to_come = g.to_come(Side::Alone(A));
         assert_eq!(to_come.iter().map(|n| *n as u16).sum::<u16>(), g.tiles_left());
         let up = look_up(&g, &[]);
         for p in &up {
@@ -474,10 +477,10 @@ fn face_down_tiles_are_still_to_come() {
     for t in tiles(&g, cat) {
         g.party.as_mut().unwrap().curses.tiles.insert(t, Curse::Rum);
     }
-    let before = g.to_come(A);
+    let before = g.to_come(Side::Alone(A));
     g.tick(g.deadline);
-    assert_eq!((g.face_down(A).len(), g.to_come(A)), (1, before));
-    assert_ne!(g.to_come(B), before);
+    assert_eq!((g.face_down(A).len(), g.to_come(Side::Alone(A))), (1, before));
+    assert_ne!(g.to_come(Side::Alone(B)), before);
 }
 
 #[test]
@@ -612,7 +615,7 @@ fn party_games_hold_together() {
                     continue;
                 }
                 let t = std::time::Instant::now();
-                for bounty in bounties(dict(), &g.sight(p), &g.to_come(p), &[]) {
+                for bounty in bounties(dict(), &g.sight(p), &g.to_come(Side::Alone(p)), &[]) {
                     assert!(g.board.words.iter().any(|w| w.id == bounty.word));
                 }
                 if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
