@@ -15,6 +15,20 @@ if [ "$minor" -lt 80 ] 2>/dev/null; then
   exit 1
 fi
 
+# The built page is in the repo, so Node is only needed after changing something under web/.
+if [ "$(web/source-sum.sh)" != "$(cat web/dist.sum 2>/dev/null)" ]; then
+  if command -v npm >/dev/null; then
+    echo "The web page has changed. Rebuilding it."
+    if ! (cd web && npm install --no-save --no-audit --no-fund --no-update-notifier && npm run --silent build); then
+      echo "The web page didn't build, so the game wasn't started. The error is above."
+      exit 1
+    fi
+  else
+    echo "The web page has changed, but rebuilding it needs Node (https://nodejs.org)."
+    echo "Starting with the last built page, so you won't see those changes."
+  fi
+fi
+
 [ -x target/release/word-pirates ] || echo "Building the game. The first time takes a minute or two."
 cargo build --release --locked --quiet
 
