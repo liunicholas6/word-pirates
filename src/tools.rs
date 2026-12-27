@@ -113,6 +113,11 @@ impl Tools {
         }
     }
 
+    /// In a lesson, whoever runs it announces new tools, instead of the game.
+    pub(crate) fn in_a_lesson(&self) -> bool {
+        self.student.is_some()
+    }
+
     fn give(&mut self, side: Side, tool: Tool, until: u16) {
         let treasures = (tool == Tool::TreasureMap).then_some(TREASURES);
         self.held.entry(side).or_default().push(HeldTool { tool, until, treasures });

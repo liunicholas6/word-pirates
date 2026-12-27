@@ -190,7 +190,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/party.rs` | Party mode: what a player gets to see |
 | `src/curses.rs` | The curses |
 | `src/tools.rs` | The pirate tools, and who gets them |
-| `src/pause.rs` | What the game can stand still for |
+| `src/clock.rs` | When the turn ends, and what the game can stand still for |
 | `src/choice.rs` | Letting players choose what to steal |
 | `src/advice.rs` | What the Treasure Map and the Bounty License show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |

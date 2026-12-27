@@ -316,7 +316,7 @@ fn building_on_a_cursed_word_doesnt_lift_the_curse() {
 fn play_out(g: &mut Game) -> Vec<(u16, Side, Tool)> {
     let mut given = vec![];
     while g.phase == Phase::Fishing {
-        for e in g.tick(g.deadline) {
+        for e in g.tick(g.clock.deadline) {
             if let Event::Equipped { side, tool } = e {
                 assert!(g.log.contains(&e), "everybody is told");
                 for player in g.members(side) {
@@ -354,11 +354,11 @@ fn a_tool_waits_until_somebody_is_far_enough_behind() {
         let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
         own(&mut g, A, "care", None, 0);
         while g.drawn() < late {
-            g.tick(g.deadline);
+            g.tick(g.clock.deadline);
         }
         assert!(g.log.len() == 1, "4 letters is close enough");
         if late < 144 {
-            let now = g.deadline - 1;
+            let now = g.clock.deadline - 1;
             own(&mut g, A, "dog", None, now);
         }
         assert_eq!(play_out(&mut g).iter().map(|x| x.0).collect::<Vec<_>>(), when);
@@ -370,7 +370,7 @@ fn a_spyglass_shows_the_tile_that_comes_next() {
     for replacement in [false, true] {
         let mut g = Game::new(Config { replacement, tiles: 60, ..Config::default() }, &[A, B], 5, 0);
         while let Some(next) = g.next_tile() {
-            let e = g.tick(g.deadline);
+            let e = g.tick(g.clock.deadline);
             let Event::Fish { tile, .. } = e[0] else { panic!() };
             assert_eq!(g.board.tiles[tile].letter, next);
         }
@@ -463,7 +463,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
         if g.phase == Phase::LastCall {
             break;
         }
-        g.tick(g.deadline);
+        g.tick(g.clock.deadline);
     }
     assert!(seen > 40);
     // Nobody took a loose tile, so by the end every bounty that was ever up could be used.
@@ -480,7 +480,7 @@ fn face_down_tiles_are_still_to_come() {
         g.board.tiles[t].curse = Some(Curse::Rum);
     }
     let before = g.to_come(Side::Alone(A));
-    g.tick(g.deadline);
+    g.tick(g.clock.deadline);
     assert_eq!((g.face_down(A).len(), g.to_come(Side::Alone(A))), (1, before));
     assert_ne!(g.to_come(Side::Alone(B)), before);
 }
@@ -505,11 +505,11 @@ fn the_game_stops_to_announce_a_tool() {
     let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, A, "zebra", None, 0);
     while !g.log.iter().any(|e| matches!(e, Event::Equipped { .. })) {
-        assert_eq!(g.paused_for(g.deadline), 0);
-        g.tick(g.deadline);
+        assert_eq!(g.clock.paused_for(g.clock.deadline), 0);
+        g.tick(g.clock.deadline);
     }
-    let now = g.deadline - 40_000;
-    assert_eq!(g.paused_for(now), 30_000, "and then the usual 10 seconds to fish");
+    let now = g.clock.deadline - 40_000;
+    assert_eq!(g.clock.paused_for(now), 30_000, "and then the usual 10 seconds to fish");
     g.put_in_pot("dog");
     let turn = g.current().unwrap();
     assert_eq!(call(&mut g, B, "dog", now + 29_999), Err(Reject::Paused));
@@ -520,11 +520,11 @@ fn the_game_stops_to_announce_a_tool() {
     let mut g = Game::new(Config { party: true, curses: vec![], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, A, "zebra", None, 0);
     while g.drawn() < 36 {
-        g.tick(g.deadline);
+        g.tick(g.clock.deadline);
     }
-    let now = g.deadline - 37_000;
-    assert_eq!((g.resume(now), g.paused_for(now), g.deadline), (27_000, 0, now + 10_000));
-    assert_eq!(g.resume(now), 0);
+    let now = g.clock.deadline - 37_000;
+    assert_eq!((g.clock.resume(now), g.clock.paused_for(now), g.clock.deadline), (27_000, 0, now + 10_000));
+    assert_eq!(g.clock.resume(now), 0);
     let turn = g.current().unwrap();
     assert!(g.fish(turn, now).is_some());
 }
@@ -593,7 +593,7 @@ fn party_games_hold_together() {
         let mut g = Game::new(config, &players, seed, 0);
         let mut now = 0;
         while g.phase != Phase::Over {
-            now += g.paused_for(now);
+            now += g.clock.paused_for(now);
             for i in 0..250 {
                 let p = *players.choose(&mut rng).unwrap();
                 // Now and then, something a bot would see: always legal once awake.
@@ -632,7 +632,7 @@ fn party_games_hold_together() {
             }
             ids.sort_unstable();
             assert_eq!(ids, (0..g.drawn()).map(TileId).collect::<Vec<_>>());
-            now = g.deadline;
+            now = g.clock.deadline;
             seen.extend(g.tick(now).iter().map(std::mem::discriminant));
         }
         for (id, w) in g.board.words_in_play() {

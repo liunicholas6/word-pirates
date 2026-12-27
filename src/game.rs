@@ -3,15 +3,15 @@
 
 use crate::bag::Bag;
 use crate::board::{Board, Place, PlayerId, Tile, TileId, Word, WordId};
+use crate::clock::{Clock, PauseReason};
 use crate::config::Config;
 use crate::crew::Side;
 use crate::curses::Sleep;
 use crate::dict::Dictionary;
-use crate::hindsight::Moment;
+use crate::hindsight::{History, Moment};
 use crate::lesson::Lesson;
 use crate::letters::{Counts, Letter};
 use crate::party::Party;
-use crate::pause::{Pause, PauseReason};
 use crate::plan::Plan;
 use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, Rng, SeedableRng};
@@ -79,23 +79,30 @@ pub struct Game {
     pub config: Config,
     pub board: Board,
     pub phase: Phase,
-    pub deadline: u64,
-    /// What everything is standing still for.
-    pub(crate) pause: Option<Pause>,
+    pub clock: Clock,
     /// Claims and party events, in order.
     pub log: Vec<Event>,
     pub party: Option<Party>,
-    pub history: Vec<Moment>,
-    pub over_at: u64,
+    pub history: History,
     pub bag: Bag,
     /// Whose turn it is: a position in `Board::places`.
     turn: usize,
-    last_fish: Option<(PlayerId, u64)>,
-    /// The board before the latest claim, to tell "too late" from "never there".
-    before: Option<(Board, PlayerId, u64)>,
+    last_fish: Option<LastFish>,
+    last_claim: Option<LastClaim>,
     pub(crate) rng: StdRng,
-    /// Whoever runs the game announces tools, so it doesn't stop by itself.
-    quiet: bool,
+}
+
+struct LastFish {
+    by: PlayerId,
+    at: u64,
+}
+
+/// Remembered to tell "too late" from "never there".
+struct LastClaim {
+    by: PlayerId,
+    at: u64,
+    /// The board as it was until then.
+    before: Board,
 }
 
 /// How long after a claim a losing call is told it was beaten to it.
@@ -116,21 +123,18 @@ impl Game {
         let turn = rng.gen_range(0..places.len());
         let party = Party::new(&config, &mut bag, &mut rng);
         Self {
-            deadline: now + config.fish_secs as u64 * 1000,
-            pause: None,
+            clock: Clock::start(config.fish_secs as u64 * 1000, now),
             board: Board { places: places.to_vec(), ..Board::default() },
             phase: Phase::Fishing,
             log: vec![],
             party,
-            history: vec![],
-            over_at: now,
+            history: History::default(),
             bag,
             turn,
             last_fish: None,
-            before: None,
+            last_claim: None,
             rng,
             config,
-            quiet: false,
         }
     }
 
@@ -145,7 +149,6 @@ impl Game {
     /// A lesson for `player`, against `bot`.
     pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
         let mut game = Self::stacked(lesson.config(), &[player, bot], lesson.tiles(), seed, now);
-        game.quiet = true;
         game.lift_curses();
         game.party = game.party.map(|_| Party::for_lesson(player, game.config.tiles));
         game
@@ -193,7 +196,7 @@ impl Game {
 
     /// Remember the board for the questions people ask afterwards.
     pub(crate) fn record(&mut self, now: u64) {
-        self.history.push(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
+        self.history.moments.push(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
     }
 
     /// Sit a newcomer at the end of the turn order, or bring back someone who left.
@@ -217,14 +220,14 @@ impl Game {
     }
 
     pub fn fish(&mut self, player: PlayerId, now: u64) -> Option<Vec<Event>> {
-        let too_soon = self.last_fish.is_some_and(|(p, t)| p == player && now < t + MIN_FISH_GAP_MS);
-        let paused = self.paused_for(now) > 0;
+        let too_soon = self.last_fish.as_ref().is_some_and(|f| f.by == player && now < f.at + MIN_FISH_GAP_MS);
+        let paused = self.clock.paused_for(now) > 0;
         (self.current() == Some(player) && !too_soon && !paused).then(|| self.draw(now, false))
     }
 
-    /// Call when `deadline` passes.
+    /// Call when `Clock::deadline` passes.
     pub fn tick(&mut self, now: u64) -> Vec<Event> {
-        if now < self.deadline {
+        if now < self.clock.deadline {
             return vec![];
         }
         match self.phase {
@@ -239,25 +242,17 @@ impl Game {
             return vec![];
         }
         self.phase = Phase::Over;
-        self.pause = None;
-        self.deadline = u64::MAX;
-        self.over_at = now;
+        self.clock.stop();
+        self.history.over_at = Some(now);
         vec![Event::Over]
-    }
-
-    /// Push the deadline back, for example while everyone is disconnected.
-    pub fn extend(&mut self, ms: u64) {
-        self.deadline = self.deadline.saturating_add(ms);
-        if let Some(p) = &mut self.pause {
-            p.until += ms;
-        }
     }
 
     fn draw(&mut self, now: u64, timed_out: bool) -> Vec<Event> {
         let tile = self.board.add_to_pot(self.bag.take().expect("the game is over once the bag is empty"));
-        self.last_fish = Some((self.board.places[self.turn].player, now));
-        self.fished_tile(self.board.places[self.turn].player);
-        let mut events = vec![Event::Fish { player: self.board.places[self.turn].player, tile, timed_out }];
+        let player = self.board.places[self.turn].player;
+        self.last_fish = Some(LastFish { by: player, at: now });
+        self.fished_tile(player);
+        let mut events = vec![Event::Fish { player, tile, timed_out }];
         self.pass_turn();
         if self.tiles_left() == 0 {
             self.phase = Phase::LastCall;
@@ -268,8 +263,8 @@ impl Game {
             let e = Event::Equipped { side, tool };
             self.log.push(e.clone());
             events.push(e);
-            if !self.quiet {
-                self.pause(PauseReason::Award { side, tool, ready: vec![] }, AWARD_MS, now);
+            if !self.party.as_ref().is_some_and(|p| p.tools.in_a_lesson()) {
+                self.clock.pause(PauseReason::Award { side, tool, ready: vec![] }, AWARD_MS, now);
             }
         }
         self.record(now);
@@ -293,12 +288,12 @@ impl Game {
             Phase::LastCall => self.config.last_call_secs,
             Phase::Over => return,
         };
-        self.deadline = now + self.paused_for(now) + secs as u64 * 1000;
+        self.clock.restart(secs as u64 * 1000, now);
     }
 
     /// `player` calls out `word`. On success they own it and fish the next tile.
     pub fn call(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
-        if self.paused_for(now) > 0 {
+        if self.clock.paused_for(now) > 0 {
             return Err(Reject::Paused);
         }
         self.take(player, word, now, dict)
@@ -313,7 +308,7 @@ impl Game {
 
     /// `player` makes `word` like this, and fishes the next tile.
     pub(crate) fn make(&mut self, player: PlayerId, word: String, plan: Plan, now: u64) -> Vec<Event> {
-        self.before = Some((self.board.clone(), player, now));
+        self.last_claim = Some(LastClaim { by: player, at: now, before: self.board.clone() });
         if self.queued(player).is_some_and(|q| q.word == word) {
             self.unqueue(player);
         }
@@ -353,11 +348,11 @@ impl Game {
 
     fn plan_for(&self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Plan, Reject> {
         let rule = self.config.form_rule;
-        self.board.plan(word, player, dict, rule).map_err(|why| match &self.before {
-            Some((board, by, at))
-                if *by != player && now < at + TOO_LATE_MS && board.plan(word, player, dict, rule).is_ok() =>
+        self.board.plan(word, player, dict, rule).map_err(|why| match &self.last_claim {
+            Some(last)
+                if last.by != player && now < last.at + TOO_LATE_MS && last.before.plan(word, player, dict, rule).is_ok() =>
             {
-                Reject::TooLate { by: *by }
+                Reject::TooLate { by: last.by }
             }
             _ => why,
         })

@@ -144,7 +144,7 @@ fn a_tool_goes_to_the_last_side_and_everyone_on_it() {
             own(&mut g, CAT, "gazebos");
             own(&mut g, CAT, "pilfer");
         }
-        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.deadline)));
+        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline)));
         let got = got.flatten().find_map(|e| if let Event::Equipped { side, tool } = e { Some((side, tool)) } else { None });
         let (side, tool) = got.unwrap();
         assert_eq!(side, winner);

@@ -5,6 +5,7 @@ use crate::advice::{self, Bounty, Map};
 use crate::board::{Place, PlayerId, TileId, Word, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
+use crate::clock::PauseReason;
 use crate::config::Config;
 use crate::crew::{Crew, Side};
 use crate::curses::Curse;
@@ -14,7 +15,6 @@ use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::letters::{Counts, Letter};
 use crate::party::{how_known, Sight};
-use crate::pause::PauseReason;
 use crate::protocol::*;
 use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
@@ -354,7 +354,7 @@ impl Room {
         }
         // The clock stood still while nobody was here.
         if let (Some(since), Some(g)) = (self.empty_since.take(), &mut self.game) {
-            g.extend(now - since);
+            g.clock.extend(now - since);
             self.shift_bots((now - since) as i64);
         }
         self.events.push(RoomEvent::People { kind, player: id });
@@ -672,7 +672,7 @@ impl Room {
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
         let events = match game.call(id, word, now, &self.dict) {
             // Bots don't plan ahead.
-            Err(why) if !bot && game.paused_for(now) == 0 => {
+            Err(why) if !bot && game.clock.paused_for(now) == 0 => {
                 // The letters may be there, or on their way, but that's not all it takes.
                 let missing = why == Reject::MissingLetters;
                 return self.queue(id, word).map_err(|not_even_then| if missing { not_even_then } else { why });
@@ -708,7 +708,7 @@ impl Room {
 
     /// The word that somebody is choosing how to make.
     fn pending_choice(&self) -> Option<&Choice> {
-        match &self.game.as_ref()?.pause.as_ref()?.why {
+        match &self.game.as_ref()?.clock.pause.as_ref()?.why {
             PauseReason::Choice(choice) => Some(choice),
             PauseReason::Award { .. } => None,
         }
@@ -776,7 +776,7 @@ impl Room {
 
     /// `id` has read about the tool.
     fn ready(&mut self, id: PlayerId) {
-        let pause = self.game.as_mut().and_then(|g| g.pause.as_mut());
+        let pause = self.game.as_mut().and_then(|g| g.clock.pause.as_mut());
         let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &mut p.why) else { return };
         if !ready.contains(&id) {
             ready.push(id);
@@ -787,7 +787,7 @@ impl Room {
 
     /// Go on with the game as soon as everyone who is here has read about the tool.
     fn resume_if_all_ready(&mut self) {
-        let pause = self.game.as_ref().and_then(|g| g.pause.as_ref());
+        let pause = self.game.as_ref().and_then(|g| g.clock.pause.as_ref());
         let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &p.why) else { return };
         let mut here = self.players.iter().filter(|p| p.conn.is_some()).peekable();
         if here.peek().is_some() && here.all(|p| ready.contains(&p.id)) {
@@ -802,7 +802,7 @@ impl Room {
             return;
         }
         let now = self.now();
-        let Some(why) = self.game.as_mut().and_then(|g| g.finished_pause(now)) else { return };
+        let Some(why) = self.game.as_mut().and_then(|g| g.clock.finished_pause(now)) else { return };
         self.dirty = true;
         match why {
             PauseReason::Choice(choice) => self.settle(choice, 0),
@@ -814,7 +814,7 @@ impl Room {
     fn resume(&mut self) {
         let now = self.now();
         if let Some(game) = &mut self.game {
-            let rest = game.resume(now);
+            let rest = game.clock.resume(now);
             self.shift_bots(-(rest as i64));
             self.dirty = true;
         }
@@ -845,7 +845,7 @@ impl Room {
             return;
         }
         let over = events.contains(&Event::Over);
-        let pause = self.game.as_ref().map_or(0, |g| g.paused_for(self.now()));
+        let pause = self.game.as_ref().map_or(0, |g| g.clock.paused_for(self.now()));
         if pause > 0 && events.iter().any(|e| matches!(e, Event::Equipped { .. })) {
             self.shift_bots(pause as i64);
         }
@@ -943,7 +943,7 @@ impl Room {
     /// Now, or when a pause is over.
     fn clock(&self) -> u64 {
         let now = self.now();
-        now + self.game.as_ref().map_or(0, |g| g.paused_for(now))
+        now + self.game.as_ref().map_or(0, |g| g.clock.paused_for(now))
     }
 
     /// The clock moved under the bots' plans.
@@ -987,7 +987,7 @@ impl Room {
             return wake.min(self.coach.as_ref().and_then(|c| c.act_at).unwrap_or(NEVER));
         }
         if let Some(g) = self.game.as_ref().filter(|g| g.phase != Phase::Over) {
-            wake = wake.min(self.turn_deadline(g)).min(g.pause.as_ref().map_or(NEVER, |p| p.until));
+            wake = wake.min(self.turn_deadline(g)).min(g.clock.pause.as_ref().map_or(NEVER, |p| p.until));
             for b in self.players.iter().filter(|p| !p.left).filter_map(|p| p.bot.as_ref()) {
                 wake = wake.min(b.fish_at).min(b.idea.as_ref().map_or(NEVER, |i| i.call_at));
             }
@@ -999,9 +999,9 @@ impl Room {
         let absent = g.current().is_some_and(|c| self.players.iter().any(|p| p.id == c && !p.online()));
         let turn = g.config.fish_secs as u64 * 1000;
         if absent {
-            g.deadline - turn + ABSENT_FISH_MS.min(turn)
+            g.clock.deadline - turn + ABSENT_FISH_MS.min(turn)
         } else {
-            g.deadline
+            g.clock.deadline
         }
     }
 
@@ -1051,7 +1051,7 @@ impl Room {
         if let Some(g) = &self.game {
             if g.phase != Phase::Over && now >= self.turn_deadline(g) {
                 let g = self.game.as_mut().unwrap();
-                g.deadline = now;
+                g.clock.deadline = now;
                 let events = g.tick(now);
                 self.game_events(events);
             }
@@ -1109,7 +1109,7 @@ impl Room {
                 ms_left: match over {
                     true => 0,
                     false if self.holding() => secs as u64 * 1000,
-                    false => g.deadline.saturating_sub(now + g.paused_for(now)),
+                    false => g.clock.deadline.saturating_sub(now + g.clock.paused_for(now)),
                 },
                 ms_total: secs as u64 * 1000,
                 tiles_left: g.tiles_left(),
@@ -1133,7 +1133,7 @@ impl Room {
                     .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
                     .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn() })
                     .collect(),
-                pause: g.pause.as_ref().map(|p| PauseView { ms_left: g.paused_for(now), why: pause_view(&p.why, g, viewer) }),
+                pause: g.clock.pause.as_ref().map(|p| PauseView { ms_left: g.clock.paused_for(now), why: pause_view(&p.why, g, viewer) }),
                 standings: over.then(|| g.standings()),
                 missed: &self.missed,
             }
@@ -1448,11 +1448,11 @@ mod tests {
         room.ready(bob);
         assert!(pause(&room).is_null());
         let g = room.game.as_ref().unwrap();
-        assert_eq!(g.deadline, room.now() + 10_000);
+        assert_eq!(g.clock.deadline, room.now() + 10_000);
         let after = room.players[2].bot.as_ref().unwrap().fish_at;
         assert!(after == fish_at || after == fish_at - 26_000);
         room.ready(bob);
-        assert_eq!(room.game.as_ref().unwrap().deadline, room.now() + 10_000, "only once");
+        assert_eq!(room.game.as_ref().unwrap().clock.deadline, room.now() + 10_000, "only once");
     }
 
     /// Ann got a tool, and Bob is slow to read about it.
@@ -1477,7 +1477,7 @@ mod tests {
             room.start();
             let now = room.now();
             let why = PauseReason::Award { side: Side::Alone(ann.player), tool: Tool::Spyglass, ready: vec![] };
-            room.game.as_mut().unwrap().pause(why, 30_000, now);
+            room.game.as_mut().unwrap().clock.pause(why, 30_000, now);
             room.ready(ann.player);
             Self { room, bob, to_ann, _to_bob, _ideas }
         }
@@ -1547,7 +1547,7 @@ mod tests {
 
         fn fish(&mut self) {
             let g = self.game();
-            let events = g.tick(g.deadline);
+            let events = g.tick(g.clock.deadline);
             self.room.game_events(events);
         }
 
@@ -1679,7 +1679,7 @@ mod tests {
             t.choose(t.cat.player, way);
             assert_eq!(t.scores(), scores);
             let g = t.room.game.as_ref().unwrap();
-            assert_eq!((g.paused_for(t.room.now()), g.deadline), (0, t.room.now() + 10_000));
+            assert_eq!((g.clock.paused_for(t.room.now()), g.clock.deadline), (0, t.room.now() + 10_000));
             assert_eq!(g.current(), Some(t.cat.player));
             t.choose(t.cat.player, 0);
             assert_eq!(t.scores(), scores, "only once");
@@ -1799,9 +1799,9 @@ mod tests {
         t.fish();
         // The game has stopped to announce the next tool, and Ann no longer has a Spyglass.
         let now = t.room.now();
-        assert!(t.game().paused_for(now) > 0 && !t.game().has_tool(ann, Tool::Spyglass));
+        assert!(t.game().clock.paused_for(now) > 0 && !t.game().has_tool(ann, Tool::Spyglass));
         assert_eq!((t.owner("dog"), t.queued()), (Some(ann), None));
-        let deadline = t.game().deadline;
+        let deadline = t.game().clock.deadline;
         assert!(deadline > now + 35_000, "a full turn after the pause");
     }
 

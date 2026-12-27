@@ -287,11 +287,11 @@ fn turns_go_round_and_time_out() {
     assert!(g.fish(at(1), 5).is_none(), "only the current player may fish");
     let e = g.fish(first, 1000).unwrap();
     assert!(matches!(e[0], Event::Fish { timed_out: false, .. }));
-    assert_eq!((g.current(), g.deadline), (Some(at(1)), 11_000));
+    assert_eq!((g.current(), g.clock.deadline), (Some(at(1)), 11_000));
     assert!(g.tick(10_999).is_empty());
     let e = g.tick(11_000);
     assert!(matches!(e[0], Event::Fish { player, timed_out: true, .. } if player == at(1)));
-    assert_eq!((g.current(), g.deadline, g.board.pot.len()), (Some(at(2)), 21_000, 2));
+    assert_eq!((g.current(), g.clock.deadline, g.board.pot.len()), (Some(at(2)), 21_000, 2));
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn whoever_takes_a_word_fishes_next_and_play_goes_on_from_them() {
     let mut g = game(&[A, B, C, D]);
     while g.current() != Some(B) {
         let p = g.current().unwrap();
-        let t = g.deadline;
+        let t = g.clock.deadline;
         g.fish(p, t).unwrap();
     }
     own(&mut g, C, "tea");
@@ -309,7 +309,7 @@ fn whoever_takes_a_word_fishes_next_and_play_goes_on_from_them() {
     // A steal works the same way.
     g.put_in_pot("m");
     claim(&mut g, A, "team", 100_500, dict()).unwrap();
-    assert_eq!((g.current(), g.deadline), (Some(A), 110_500));
+    assert_eq!((g.current(), g.clock.deadline), (Some(A), 110_500));
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn the_next_player_can_fish_straight_away() {
 fn drain(g: &mut Game) -> u64 {
     let mut now = 0;
     while g.phase == Phase::Fishing {
-        now = g.deadline;
+        now = g.clock.deadline;
         g.tick(now);
     }
     now
@@ -341,11 +341,11 @@ fn drain(g: &mut Game) -> u64 {
 fn last_call_restarts_after_each_play() {
     let mut g = Game::new(Config { tiles: 10, ..Config::default() }, &[A, B], 3, 0);
     let now = drain(&mut g);
-    assert_eq!((g.phase, g.deadline, g.tiles_left(), g.current()), (Phase::LastCall, now + 10_000, 0, None));
+    assert_eq!((g.phase, g.clock.deadline, g.tiles_left(), g.current()), (Phase::LastCall, now + 10_000, 0, None));
     assert!(g.fish(A, now + 1000).is_none());
     g.put_in_pot("tea");
     claim(&mut g, A, "tea", now + 9_000, dict()).unwrap();
-    assert_eq!(g.deadline, now + 19_000);
+    assert_eq!(g.clock.deadline, now + 19_000);
     assert!(g.tick(now + 18_999).is_empty());
     assert_eq!(g.tick(now + 19_000), [Event::Over]);
     g.put_in_pot("eat");
@@ -392,7 +392,7 @@ fn players_who_leave_are_skipped_but_can_be_robbed() {
     own(&mut g, B, "tea");
     assert_eq!(g.current(), Some(B));
     g.remove_player(B, 5000);
-    assert_eq!((g.current(), g.deadline), (Some(C), 15_000));
+    assert_eq!((g.current(), g.clock.deadline), (Some(C), 15_000));
     g.fish(C, 6000).unwrap();
     g.fish(A, 7000).unwrap();
     assert_eq!(g.current(), Some(C));
@@ -437,7 +437,7 @@ fn tiles_are_conserved_through_random_games() {
             }
             ids.sort_unstable();
             assert_eq!(ids, (0..g.drawn()).map(TileId).collect::<Vec<_>>());
-            now = g.deadline;
+            now = g.clock.deadline;
             g.tick(now);
         }
     }

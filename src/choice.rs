@@ -2,11 +2,11 @@
 //! until they have.
 
 use crate::board::{Board, PlayerId};
+use crate::clock::PauseReason;
 use crate::crew::Side;
 use crate::dict::Dictionary;
 use crate::game::{Event, Game};
 use crate::letters::Counts;
-use crate::pause::PauseReason;
 use crate::plan::Plan;
 use std::cmp::Reverse;
 
@@ -26,7 +26,7 @@ impl Game {
     /// `player` calls `word`. If they have a real choice of how to make it, stop the game to let
     /// them choose. Returns whether it did.
     pub(crate) fn ask(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> bool {
-        if self.paused_for(now) > 0 {
+        if self.clock.paused_for(now) > 0 {
             return false;
         }
         let Ok(word) = self.may_call(player, word, dict) else { return false };
@@ -37,7 +37,7 @@ impl Game {
         let curses = self.config.party && !self.config.curses.is_empty();
         let asks = worth_asking(&plans, &self.board, player, curses);
         if asks {
-            self.pause(PauseReason::Choice(Choice { player, word, plans }), CHOICE_MS, now);
+            self.clock.pause(PauseReason::Choice(Choice { player, word, plans }), CHOICE_MS, now);
         }
         asks
     }

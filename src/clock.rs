@@ -1,11 +1,17 @@
-//! The game can stand still for a while. Until it goes on, nobody can fish or call, and whoever's
-//! turn it is loses no time.
+//! When the turn ends. The clock can also stand still for a while: until it goes on, nobody can fish or
+//! call, and whoever's turn it is loses no time.
 
 use crate::board::PlayerId;
 use crate::choice::Choice;
 use crate::crew::Side;
-use crate::game::Game;
 use crate::tools::Tool;
+
+pub struct Clock {
+    /// When the turn ends, or the game does once the bag is empty.
+    pub deadline: u64,
+    /// What everything is standing still for.
+    pub(crate) pause: Option<Pause>,
+}
 
 /// Something the whole game is waiting for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +34,22 @@ pub enum PauseReason {
     Choice(Choice),
 }
 
-impl Game {
+impl Clock {
+    /// The first turn ends after `ms`.
+    pub(crate) fn start(ms: u64, now: u64) -> Self {
+        Self { deadline: now + ms, pause: None }
+    }
+
+    /// Time runs out after `ms` more, not counting what is left of a pause.
+    pub(crate) fn restart(&mut self, ms: u64, now: u64) {
+        self.deadline = now + self.paused_for(now) + ms;
+    }
+
+    /// Nothing is ever due again.
+    pub(crate) fn stop(&mut self) {
+        *self = Self { deadline: u64::MAX, pause: None };
+    }
+
     /// Stand still for `ms`, unless `resume` comes first. The turn keeps the time it had left.
     pub(crate) fn pause(&mut self, why: PauseReason, ms: u64, now: u64) {
         debug_assert_eq!(self.paused_for(now), 0, "one pause at a time");
@@ -52,5 +73,13 @@ impl Game {
     /// The pause that has run out, if one has. It's returned only once.
     pub(crate) fn finished_pause(&mut self, now: u64) -> Option<PauseReason> {
         self.pause.take_if(|p| p.until <= now).map(|p| p.why)
+    }
+
+    /// Push everything back, for example while everyone is disconnected.
+    pub(crate) fn extend(&mut self, ms: u64) {
+        self.deadline = self.deadline.saturating_add(ms);
+        if let Some(p) = &mut self.pause {
+            p.until += ms;
+        }
     }
 }

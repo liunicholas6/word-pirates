@@ -7,6 +7,21 @@ use crate::letters::Counts;
 use serde::Serialize;
 use std::collections::HashMap;
 
+/// How the board changed over the whole game.
+#[derive(Default)]
+pub struct History {
+    pub moments: Vec<Moment>,
+    pub over_at: Option<u64>,
+}
+
+impl History {
+    /// Every moment, and how many milliseconds it lasted.
+    fn spans(&self) -> impl Iterator<Item = (&Moment, u64)> {
+        let ends = self.moments.iter().skip(1).map(|m| m.at).chain(self.over_at);
+        self.moments.iter().zip(ends).map(|(m, end)| (m, end.saturating_sub(m.at)))
+    }
+}
+
 /// The board between two changes.
 pub struct Moment {
     pub at: u64,
@@ -33,14 +48,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
     let letters: HashMap<WordId, Counts> = words.ids().map(|id| (id, Counts::of(&words[id].text))).collect();
     let have = letters[&id];
     let rule = game.config.form_rule;
-    let ends = game.history.iter().skip(1).map(|m| m.at).chain([game.over_at]);
-    let moments: Vec<(&Moment, u64)> = game
-        .history
-        .iter()
-        .zip(ends)
-        .map(|(m, end)| (m, end.saturating_sub(m.at)))
-        .filter(|(m, ms)| *ms > 0 && m.words.contains(&id))
-        .collect();
+    let moments: Vec<_> = game.history.spans().filter(|(m, ms)| *ms > 0 && m.words.contains(&id)).collect();
 
     // Everything that was ever in reach, to rule most words out at once.
     let mut reach = have;
