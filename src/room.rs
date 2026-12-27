@@ -5,17 +5,17 @@ use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
 use crate::crew::{Crew, Side};
 use crate::curses::Curse;
-use crate::dict::{counts, letters, Counts, Dictionary};
+use crate::dict::Dictionary;
 use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, Place, PlayerId, Reject, Tile, WordId};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
+use crate::letters::{Counts, Letter};
 use crate::party::{how_known, Sight};
 use crate::pause::PauseReason;
 use crate::protocol::*;
 use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
 use axum::extract::ws::Utf8Bytes;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -61,8 +61,8 @@ pub struct Finds {
 impl Finds {
     /// The bounty that `word` would collect. Any word made of the same letters will do.
     fn bounty_for(&self, word: &str) -> Option<&Bounty> {
-        let letters = counts(&word.trim().to_ascii_lowercase());
-        self.bounties.iter().find(|b| counts(&b.answer) == letters)
+        let letters = Counts::of(&word.trim().to_ascii_lowercase());
+        self.bounties.iter().find(|b| Counts::of(&b.answer) == letters)
     }
 }
 
@@ -182,6 +182,12 @@ impl Player {
     fn online(&self) -> bool {
         self.bot.is_some() || self.conn.is_some()
     }
+}
+
+/// Something that happened in the room since everyone was last told.
+enum RoomEvent {
+    Game(Event),
+    People { kind: PeopleKind, player: PlayerId },
 }
 
 struct Room {
@@ -729,7 +735,7 @@ impl Room {
         // else to read it, all of their words count.
         let only_bots = !self.players.iter().any(|p| p.bot.is_none() && !p.left && game.board.side(p.id) == side);
         let map = self.finds.get(&side).and_then(|f| f.map.treasure.as_ref());
-        if only_bots || map.is_some_and(|m| counts(m) == counts(&word.to_ascii_lowercase())) {
+        if only_bots || map.is_some_and(|m| Counts::of(m) == Counts::of(&word.to_ascii_lowercase())) {
             game.found_treasure(id);
             // The next treasure starts over.
             if let Some(finds) = self.finds.get_mut(&side) {
@@ -1102,20 +1108,14 @@ impl Room {
                 },
                 ms_total: secs as u64 * 1000,
                 tiles_left: g.tiles_left(),
-                pot: if down.is_empty() {
-                    Cow::Borrowed(&g.board.pot[..])
-                } else {
-                    let turn = |t: &Tile| if down.contains(&t.id) { Tile { letter: '?', ..*t } } else { *t };
-                    Cow::Owned(g.board.pot.iter().map(turn).collect())
-                },
+                pot: g.board.pot.iter().map(|t| TileView::new(t, down.contains(&t.id))).collect(),
                 words: g
                     .board
                     .words
                     .iter()
                     .map(|w| {
                         let hidden = fog.contains(&w.id);
-                        let blank = |t: &Tile| Tile { letter: '?', ..*t };
-                        let tiles = if hidden { Cow::Owned(w.tiles.iter().map(blank).collect()) } else { Cow::Borrowed(&w.tiles[..]) };
+                        let tiles = w.tiles.iter().map(|t| TileView::new(t, hidden)).collect();
                         WordView { id: w.id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
@@ -1134,17 +1134,9 @@ impl Room {
                 missed: &self.missed,
             }
         });
-        let events = match viewer {
-            Some(_) => Cow::Owned(
-                self.events
-                    .iter()
-                    .map(|e| match e {
-                        RoomEvent::Game(e) => RoomEvent::Game(witnessed(e, &down)),
-                        other => other.clone(),
-                    })
-                    .collect(),
-            ),
-            _ => Cow::Borrowed(&self.events[..]),
+        let seen = |e: &RoomEvent| match e {
+            RoomEvent::Game(e) => RoomEventView::Game(event_view(e, &down)),
+            &RoomEvent::People { kind, player } => RoomEventView::People { kind, player },
         };
         State {
             coach: self.coach.as_ref().map(|c| self.coach_view(c)),
@@ -1171,7 +1163,7 @@ impl Room {
                 })
                 .collect(),
             game,
-            events,
+            events: self.events.iter().map(seen).collect(),
         }
     }
 
@@ -1209,7 +1201,7 @@ impl Room {
             let q = g.queued(player).filter(|q| waits(&q.waits_for))?;
             let letters = match q.waits_for {
                 WaitsFor::NextTile => g.next_tile().into_iter().collect(),
-                WaitsFor::LettersFor(target) => letters(&g.board.letters_added(&q.word, target)?).collect(),
+                WaitsFor::LettersFor(target) => g.board.letters_added(&q.word, target)?.letters().collect(),
             };
             Some(QueuedView { word: q.word.clone(), letters })
         };
@@ -1241,19 +1233,16 @@ impl Room {
         let sight = g.shared_sight(g.board.side(player));
         let plan = sight.board.plan(word, player, &self.dict, sight.forms).ok()?;
         let mut need = plan.from_pot;
-        let needed = |t: &&Tile| {
-            let n = &mut need[(t.letter as u8 - b'a') as usize];
-            let take = *n > 0;
-            *n -= take as u8;
-            take
-        };
-        let loose: Vec<Tile> = sight.board.pot.iter().filter(needed).copied().collect();
+        let loose: Vec<Tile> = sight.board.pot.iter().filter(|t| need.take(t.letter)).copied().collect();
         let taken: Vec<&BoardWord> = plan.steals.iter().map(|&i| &sight.board.words[i]).collect();
         // One tile for each letter that is given away. The last one always is.
         let mut unmarked: Vec<Tile> = loose.iter().chain(taken.iter().flat_map(|w| &w.tiles)).copied().collect();
-        let mut mark = |letter: char| Some(unmarked.swap_remove(unmarked.iter().position(|t| t.letter == letter)?));
-        let end = mark(word.chars().last()?)?;
-        let opening = map.opening().chars().map(mark).collect::<Option<_>>()?;
+        let mut mark = |letter: Letter| {
+            let i = unmarked.iter().position(|t| t.letter == letter)?;
+            Some(TileView::new(&unmarked.swap_remove(i), false))
+        };
+        let end = mark(Letter::each_in(word).last()?)?;
+        let opening = Letter::each_in(map.opening()).map(mark).collect::<Option<_>>()?;
         Some(MapView {
             length: word.len(),
             known: how_known(self.dict.get(word)?.frequency),
@@ -1283,7 +1272,7 @@ fn bounties(g: &Game, side: Side, found: &[Bounty]) -> Vec<BountyView> {
     let view = |b: &Bounty| {
         Some(BountyView {
             word: b.word,
-            letters: letters(&b.letters(&board)?).collect(),
+            letters: b.letters(&board)?.letters().collect(),
             opening: b.opening().into(),
             ready: b.ready(&board),
         })
@@ -1293,19 +1282,22 @@ fn bounties(g: &Game, side: Side, found: &[Bounty]) -> Vec<BountyView> {
 
 /// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
 /// A tile fished while the viewer is asleep stays face down.
-fn witnessed(e: &Event, down: &[u16]) -> Event {
+fn event_view(e: &Event, down: &[u16]) -> EventView {
     match e {
-        Event::Fish { player, tile, timed_out } if down.contains(&tile.id) => {
-            Event::Fish { player: *player, tile: Tile { letter: '?', ..*tile }, timed_out: *timed_out }
+        &Event::Fish { player, tile, timed_out } => {
+            EventView::Fish { player, tile: TileView::new(&tile, down.contains(&tile.id)), timed_out }
         }
-        _ => e.clone(),
+        Event::Claim(claim) => EventView::Claim(claim.clone()),
+        &Event::Equipped { side, tool } => EventView::Equipped { side, tool },
+        Event::LastCall => EventView::LastCall,
+        Event::Over => EventView::Over,
     }
 }
 
 /// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
-fn logged(e: &Event, g: &Game, fog: &[WordId]) -> Event {
-    let mut e = e.clone();
-    if let Event::Claim(Claim { word, .. }) = &mut e {
+fn logged(e: &Event, g: &Game, fog: &[WordId]) -> EventView {
+    let mut e = event_view(e, &[]);
+    if let EventView::Claim(Claim { word, .. }) = &mut e {
         hide(word, g, fog);
     }
     e
@@ -1346,7 +1338,7 @@ fn offer_view<'a>(choice: &'a Choice, game: &Game) -> OfferView<'a> {
 }
 
 fn offered_word(word: &BoardWord) -> OfferedWord {
-    OfferedWord { id: word.id, letters: letters(&counts(&word.text)).collect() }
+    OfferedWord { id: word.id, letters: Counts::of(&word.text).letters().collect() }
 }
 
 #[cfg(test)]
@@ -1562,7 +1554,7 @@ mod tests {
         /// Put Rum on the loose tile with the first letter of `word`.
         fn rum(&mut self, word: &str) {
             let g = self.game();
-            let id = g.board.pot.iter().find(|t| word.starts_with(t.letter)).unwrap().id;
+            let id = g.board.pot.iter().find(|t| word.starts_with(char::from(t.letter))).unwrap().id;
             g.party.as_mut().unwrap().curses.tiles.insert(id, Curse::Rum);
         }
 

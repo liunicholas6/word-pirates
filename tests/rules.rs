@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 use word_pirates::crew::Side;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
+use word_pirates::letters::Letter;
 
 const A: PlayerId = 1;
 const B: PlayerId = 2;
@@ -36,9 +37,7 @@ fn words(g: &Game, player: PlayerId) -> Vec<&str> {
 }
 
 fn pot(g: &Game) -> String {
-    let mut c: Vec<char> = g.board.pot.iter().map(|t| t.letter).collect();
-    c.sort_unstable();
-    c.into_iter().collect()
+    g.board.pot_counts().letters().collect()
 }
 
 #[test]
@@ -356,13 +355,7 @@ fn last_call_restarts_after_each_play() {
 fn the_whole_bag_comes_out_without_replacement() {
     let mut g = game(&[A, B]);
     drain(&mut g);
-    let mut seen = BTreeMap::new();
-    for t in &g.board.pot {
-        *seen.entry(t.letter).or_insert(0u8) += 1;
-    }
-    let want: BTreeMap<char, u8> =
-        TileSet::Bananagrams.letters().iter().enumerate().map(|(i, &n)| ((b'a' + i as u8) as char, n)).collect();
-    assert_eq!(seen, want);
+    assert_eq!(g.board.pot_counts(), TileSet::Bananagrams.letters());
 }
 
 #[test]
@@ -425,7 +418,7 @@ fn tiles_are_conserved_through_random_games() {
                 let (p, w) = (*players.choose(&mut rng).unwrap(), common.choose(&mut rng).unwrap());
                 if let Ok(c) = claim(&mut g, p, w, now, dict()) {
                     // The browser shows which tile went where.
-                    let letters: HashMap<u16, char> =
+                    let letters: HashMap<u16, Letter> =
                         g.board.words.iter().flat_map(|w| &w.tiles).map(|t| (t.id, t.letter)).collect();
                     let spelled = |ids: &[u16]| ids.iter().map(|id| letters[id]).collect::<String>();
                     assert_eq!(spelled(&c.tiles), c.word);

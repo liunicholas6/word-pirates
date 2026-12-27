@@ -5,9 +5,8 @@
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
 use crate::crew::Side;
-use crate::dict::{fits, Dictionary};
+use crate::dict::Dictionary;
 use crate::game::{Config, Game, Phase, PlayerId, Reject, Tile, WordId};
-use crate::party::add;
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -192,8 +191,8 @@ impl Game {
         if dict.is_blocked(word, old, self.config.form_rule) {
             return Err(Reject::BlockedForm { word: old.clone() });
         }
-        let reach = add(&self.board.pot_counts(), &self.undrawn());
-        let possible = word.len() > old.len() && fits(&letters, &reach);
+        let reach = self.board.pot_counts() + self.undrawn();
+        let possible = word.len() > old.len() && letters.fits_in(&reach);
         possible.then_some(()).ok_or(Reject::MissingLetters)
     }
 

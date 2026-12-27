@@ -7,6 +7,7 @@ pub mod dict;
 pub mod game;
 pub mod hindsight;
 pub mod lesson;
+pub mod letters;
 pub mod party;
 pub mod pause;
 pub mod protocol;

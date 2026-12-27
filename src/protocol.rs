@@ -4,12 +4,12 @@
 use crate::bot::{Level, Play};
 use crate::crew::{Crew, Side};
 use crate::curses::{Curse, Sleep};
-use crate::game::{Claim, Config, Event, Phase, PlayerId, Reject, Standing, Tile, WordId};
+use crate::game::{Claim, Config, Phase, PlayerId, Reject, Standing, Tile, WordId};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
+use crate::letters::Letter;
 use crate::tools::Tool;
-use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
+use serde::{Deserialize, Serialize, Serializer};
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -86,7 +86,7 @@ pub struct State<'a> {
     pub game: Option<GameView<'a>>,
     pub coach: Option<CoachView>,
     /// What just happened, for animation and sound.
-    pub events: Cow<'a, [RoomEvent]>,
+    pub events: Vec<RoomEventView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -112,11 +112,11 @@ pub struct GameView<'a> {
     pub ms_left: u64,
     pub ms_total: u64,
     pub tiles_left: u16,
-    /// Tiles fished while this player was asleep have a question mark for a letter.
-    pub pot: Cow<'a, [Tile]>,
-    pub words: Vec<WordView<'a>>,
+    /// Tiles fished while this player was asleep are face down.
+    pub pot: Vec<TileView>,
+    pub words: Vec<WordView>,
     /// What happened lately.
-    pub log: Vec<Event>,
+    pub log: Vec<EventView>,
     /// Every play, once the game is over.
     pub claims: &'a [Claim],
     /// Cursed tiles this player knows about: their own and their crewmates', or all of them once the
@@ -136,12 +136,31 @@ pub struct GameView<'a> {
 }
 
 #[derive(Debug, Serialize)]
-pub struct WordView<'a> {
+pub struct WordView {
     pub id: WordId,
     pub owner: PlayerId,
-    pub tiles: Cow<'a, [Tile]>,
-    /// Lost in Fog: the letters are question marks.
+    pub tiles: Vec<TileView>,
+    /// Lost in Fog: the tiles are face down.
     pub hidden: bool,
+}
+
+/// A tile as far as a player can see it.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct TileView {
+    pub id: u16,
+    /// Nothing if it's face down. That's sent as a question mark.
+    #[serde(serialize_with = "letter_or_question_mark")]
+    pub letter: Option<Letter>,
+}
+
+impl TileView {
+    pub fn new(tile: &Tile, face_down: bool) -> Self {
+        Self { id: tile.id, letter: (!face_down).then_some(tile.letter) }
+    }
+}
+
+fn letter_or_question_mark<S: Serializer>(letter: &Option<Letter>, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_char(letter.map_or('?', char::from))
 }
 
 /// Where a lesson is.
@@ -202,7 +221,7 @@ pub struct ToolView {
 pub enum Shows {
     Spyglass {
         /// The next tile.
-        next: Option<char>,
+        next: Option<Letter>,
         /// The word that will be taken with it.
         queued: Option<QueuedView>,
     },
@@ -223,7 +242,7 @@ pub enum Shows {
 pub struct QueuedView {
     pub word: String,
     /// The letters it's waiting for.
-    pub letters: Vec<char>,
+    pub letters: Vec<Letter>,
 }
 
 /// Where the Treasure Map says to look.
@@ -237,15 +256,15 @@ pub struct MapView {
     pub words: Vec<WordId>,
     /// The tiles for its first letters, as many as have been given away, and for its last. They are
     /// loose or in one of those words.
-    pub opening: Vec<Tile>,
-    pub end: Tile,
+    pub opening: Vec<TileView>,
+    pub end: TileView,
 }
 
 /// A word worth taking, and the letters that would do it.
 #[derive(Debug, Serialize)]
 pub struct BountyView {
     pub word: WordId,
-    pub letters: Vec<char>,
+    pub letters: Vec<Letter>,
     /// How the word that they would make begins, as far as that has been given away.
     pub opening: String,
     /// All of the letters are in the middle right now.
@@ -295,10 +314,21 @@ pub struct OfferedWord {
     pub letters: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// Something that happened in the game, as far as a player may know.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EventView {
+    Fish { player: PlayerId, tile: TileView, timed_out: bool },
+    Claim(Claim),
+    Equipped { side: Side, tool: Tool },
+    LastCall,
+    Over,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
-pub enum RoomEvent {
-    Game(Event),
+pub enum RoomEventView {
+    Game(EventView),
     People { kind: PeopleKind, player: PlayerId },
 }
 

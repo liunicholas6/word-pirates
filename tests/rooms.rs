@@ -6,7 +6,8 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::{mpsc, oneshot};
 use word_pirates::bot::Level;
 use word_pirates::crew::Crew;
-use word_pirates::dict::{counts, fits, Dictionary};
+use word_pirates::dict::Dictionary;
+use word_pirates::letters::Counts;
 use word_pirates::game::{Config, PlayerId};
 use word_pirates::protocol::{ClientMsg, ErrorKind};
 use word_pirates::room::*;
@@ -492,11 +493,11 @@ async fn party_secrets_stay_with_their_holder() {
                 let pot: String = list(&g["pot"]).iter().map(|t| t["letter"].as_str().unwrap()).collect();
                 let mine = list(&g["words"]).iter().filter(|w| w["owner"] == c.id()).map(spelled);
                 for own in mine.chain([String::new()]) {
-                    let have = counts(&format!("{pot}{own}").replace('?', ""));
-                    let need = counts(&own);
+                    let have = Counts::of(&format!("{pot}{own}"));
+                    let need = Counts::of(&own);
                     let best = common
                         .iter()
-                        .filter(|e| e.text.len() > own.len() && fits(&need, &e.counts) && fits(&e.counts, &have))
+                        .filter(|e| e.text.len() > own.len() && need.fits_in(&e.counts) && e.counts.fits_in(&have))
                         .max_by_key(|e| e.text.len());
                     if let Some(e) = best {
                         c.say(ClientMsg::Claim { word: e.text.to_string() }).await;

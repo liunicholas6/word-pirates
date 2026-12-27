@@ -1,8 +1,8 @@
 //! After the game: how could that word have been stolen?
 
-use crate::dict::{counts, fits, letters, Counts, Dictionary};
+use crate::dict::Dictionary;
 use crate::game::{Game, WordId};
-use crate::party::subtract;
+use crate::letters::Counts;
 use serde::Serialize;
 
 /// The board between two changes.
@@ -26,8 +26,8 @@ pub struct Steal {
 /// The best known words that could have taken `id` at some point in the game, up to `most`.
 /// Uses loose tiles, plus at most one other word.
 pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<Steal> {
-    let Some((old, _)) = game.every_word.get(&id) else { return vec![] };
-    let have = counts(old);
+    let Some((old, have)) = game.every_word.get(&id) else { return vec![] };
+    let have = *have;
     let rule = game.config.form_rule;
     let ends = game.history.iter().skip(1).map(|m| m.at).chain([game.over_at]);
     let moments: Vec<(&Moment, u64)> = game
@@ -41,11 +41,8 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
     // Everything that was ever in reach, to rule most words out at once.
     let mut reach = have;
     for (m, _) in &moments {
-        let mut now = m.pot;
-        for w in m.words.iter().filter(|w| **w != id) {
-            now.iter_mut().zip(&game.every_word[w].1).for_each(|(n, c)| *n += c);
-        }
-        reach.iter_mut().zip(&have).zip(now).for_each(|((r, h), n)| *r = (*r).max(h + n));
+        let now = m.words.iter().filter(|w| **w != id).fold(have + m.pot, |now, w| now + game.every_word[w].1);
+        reach = reach.most(&now);
     }
 
     let mut out: Vec<Steal> = vec![];
@@ -53,24 +50,25 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
         if dict.is_blocked(&e.text, old, rule) || out.iter().any(|o| dict.same_root(&o.word, &e.text)) {
             continue;
         }
-        let need = subtract(&e.counts, &have);
+        let need = e.counts - have;
         let mut found: Option<Steal> = None;
         let mut total = 0;
         for (m, ms) in &moments {
-            let how = if fits(&need, &m.pot) {
+            let how = if need.fits_in(&m.pot) {
                 Some((need, vec![]))
             } else {
                 m.words.iter().filter(|w| **w != id).find_map(|w| {
                     let (text, c) = &game.every_word[w];
-                    let ok = fits(c, &need) && fits(&subtract(&need, c), &m.pot) && !dict.is_blocked(&e.text, text, rule);
-                    ok.then(|| (subtract(&need, c), vec![text.clone()]))
+                    let loose = c.fits_in(&need).then(|| need - *c)?;
+                    let ok = loose.fits_in(&m.pot) && !dict.is_blocked(&e.text, text, rule);
+                    ok.then(|| (loose, vec![text.clone()]))
                 })
             };
             if let Some((loose, with)) = how {
                 total += ms;
                 // Explain it the simplest way it was ever possible.
                 if found.as_ref().map_or(true, |f| f.with.len() > with.len()) {
-                    found = Some(Steal { word: e.text.to_string(), letters: letters(&loose).collect(), with, secs: 0 });
+                    found = Some(Steal { word: e.text.to_string(), letters: loose.letters().collect(), with, secs: 0 });
                 }
             }
         }

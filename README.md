@@ -180,6 +180,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | Where | What |
 | --- | --- |
 | `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
+| `src/letters.rs` | Letters, and how many there are of each |
 | `src/dict.rs` | Word list and word forms |
 | `src/crew.rs` | Pirate crews: who wins or loses with whom |
 | `src/party.rs` | Party mode: what a player gets to see |

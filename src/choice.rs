@@ -2,8 +2,9 @@
 //! until they have.
 
 use crate::crew::Side;
-use crate::dict::{counts, Dictionary};
+use crate::dict::Dictionary;
 use crate::game::{Board, Event, Game, Plan, PlayerId};
+use crate::letters::Counts;
 use crate::pause::PauseReason;
 use std::cmp::Reverse;
 
@@ -28,7 +29,7 @@ impl Game {
         }
         let Ok(word) = self.may_call(player, word, dict) else { return false };
         let planner = self.board.planner(player, dict, self.config.form_rule);
-        let mut plans = planner.plans(&word, &counts(&word));
+        let mut plans = planner.plans(&word, &Counts::of(&word));
         plans.sort_by_key(|plan| Reverse(planner.rank(plan)));
 
         let curses = self.config.party && !self.config.curses.is_empty();
@@ -96,7 +97,7 @@ mod tests {
     }
 
     fn taking(steals: &[usize]) -> Plan {
-        Plan { steals: steals.to_vec(), from_pot: [0; 26], letters_from_opponents: 0, letters_from_own_side: 0 }
+        Plan { steals: steals.to_vec(), from_pot: Counts::NONE, letters_from_opponents: 0, letters_from_own_side: 0 }
     }
 
     #[test]

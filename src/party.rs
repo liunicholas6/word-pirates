@@ -4,8 +4,9 @@
 
 use crate::crew::Side;
 use crate::curses::Curses;
-use crate::dict::{Counts, FormRule};
+use crate::dict::FormRule;
 use crate::game::{Board, Config, Game, PlayerId};
+use crate::letters::Counts;
 use crate::tools::Tools;
 use rand::rngs::StdRng;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -90,12 +91,9 @@ impl Game {
     /// Letters that may still turn up for `side`: tiles that are yet to be fished, and those that
     /// are face down until someone wakes.
     pub fn to_come(&self, side: Side) -> Counts {
-        let mut to_come = self.undrawn();
         let down = self.face_down_for(&self.members(side).collect::<Vec<_>>());
-        for t in self.board.pot.iter().filter(|t| down.contains(&t.id)) {
-            to_come[(t.letter as u8 - b'a') as usize] += 1;
-        }
-        to_come
+        let face_down: Counts = self.board.pot.iter().filter(|t| down.contains(&t.id)).map(|t| t.letter).collect();
+        self.undrawn() + face_down
     }
 }
 
@@ -103,12 +101,4 @@ impl Game {
 /// 30 up, and those past 52 are as familiar as words get.
 pub fn how_known(frequency: u8) -> u8 {
     ((frequency.clamp(30, 52) - 30) as u16 * 100 / 22) as u8
-}
-
-pub fn add(a: &Counts, b: &Counts) -> Counts {
-    std::array::from_fn(|i| a[i] + b[i])
-}
-
-pub fn subtract(a: &Counts, b: &Counts) -> Counts {
-    std::array::from_fn(|i| a[i] - b[i])
 }

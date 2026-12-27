@@ -3,10 +3,11 @@
 
 use crate::crew::{Crew, Side};
 use crate::curses::{Amount, Curse, Sleep};
-use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
+use crate::dict::{Dictionary, FormRule};
 use crate::hindsight::Moment;
 use crate::lesson::Lesson;
-use crate::party::{known, subtract, Party};
+use crate::letters::{Counts, Letter};
+use crate::party::{known, Party};
 use crate::pause::{Pause, PauseReason};
 use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
@@ -32,15 +33,15 @@ pub enum TileSet {
 impl TileSet {
     /// Tiles per letter, A to Z.
     pub fn letters(self) -> Counts {
-        match self {
+        Counts::new(match self {
             //                         A   B  C  D  E   F  G  H  I   J  K  L  M  N  O   P  Q  R  S  T  U  V  W  X  Y  Z
             TileSet::Bananagrams => [13, 3, 3, 6, 18, 3, 4, 3, 12, 2, 2, 5, 3, 8, 11, 3, 2, 9, 6, 9, 6, 3, 3, 2, 3, 2],
             TileSet::Scrabble => [9, 2, 2, 4, 12, 2, 3, 2, 9, 1, 1, 4, 2, 6, 8, 2, 1, 6, 4, 6, 4, 2, 2, 1, 2, 1],
-        }
+        })
     }
 
     pub fn size(self) -> u16 {
-        self.letters().iter().map(|&n| n as u16).sum()
+        self.letters().total() as u16
     }
 }
 
@@ -101,10 +102,10 @@ impl Config {
 
 // ---------------------------------------------------------------------------- the board
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tile {
     pub id: u16,
-    pub letter: char,
+    pub letter: Letter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -115,7 +116,7 @@ pub struct PastWord {
     pub tiles: Vec<u16>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct BoardWord {
     pub id: WordId,
     pub owner: PlayerId,
@@ -199,18 +200,14 @@ impl Plan {
 
 impl Board {
     pub fn pot_counts(&self) -> Counts {
-        let mut c = [0; 26];
-        for t in &self.pot {
-            c[(t.letter as u8 - b'a') as usize] += 1;
-        }
-        c
+        self.pot.iter().map(|t| t.letter).collect()
     }
 
     /// The letters that `word` adds to `target`, or nothing if `target` is gone or doesn't fit in it.
     pub fn letters_added(&self, word: &str, target: WordId) -> Option<Counts> {
-        let old = counts(&self.words.iter().find(|w| w.id == target)?.text);
-        let new = counts(word);
-        fits(&old, &new).then(|| subtract(&new, &old))
+        let old = Counts::of(&self.words.iter().find(|w| w.id == target)?.text);
+        let new = Counts::of(word);
+        old.fits_in(&new).then(|| new - old)
     }
 
     pub fn score(&self, player: PlayerId) -> usize {
@@ -249,12 +246,12 @@ impl Board {
     /// the one that takes the most letters from opponents, then the one that uses fewest of the
     /// player's own and their crewmates', then the one that hurts the leader most.
     pub fn plan(&self, word: &str, player: PlayerId, dict: &Dictionary, rule: FormRule) -> Result<Plan, Reject> {
-        self.planner(player, dict, rule).plan(word, &counts(word))
+        self.planner(player, dict, rule).plan(word, &Counts::of(word))
     }
 
     /// For planning many words on the same board.
     pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
-        let words = self.words.iter().map(|w| counts(&w.text)).collect();
+        let words = self.words.iter().map(|w| Counts::of(&w.text)).collect();
         Planner { board: self, pot: self.pot_counts(), words, side: self.side(player), dict, rule }
     }
 }
@@ -328,16 +325,13 @@ impl<'a> Planner<'a> {
 
     /// The letters are all on the board, though perhaps not in words that can be taken whole.
     fn in_reach(&self, target: &Counts) -> bool {
-        let mut reach = self.pot;
-        for c in self.words.iter().filter(|c| fits_whole(c, target)) {
-            reach.iter_mut().zip(c).for_each(|(r, c)| *r = r.saturating_add(*c));
-        }
-        fits(target, &reach)
+        let words = self.words.iter().filter(|c| c.fits_in(target));
+        target.fits_in(&words.fold(self.pot, |reach, c| reach + *c))
     }
 
     /// The words that fit inside these letters, with their positions.
     fn usable(&self, target: &Counts) -> Vec<(usize, Counts)> {
-        self.words.iter().enumerate().filter(|(_, c)| fits_whole(c, target)).map(|(i, c)| (i, *c)).collect()
+        self.words.iter().enumerate().filter(|(_, c)| c.fits_in(target)).map(|(i, c)| (i, *c)).collect()
     }
 
     /// The form rule keeps `word` from taking the word at this position.
@@ -356,12 +350,6 @@ impl<'a> Planner<'a> {
             Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_own_side: ours }
         })
     }
-}
-
-/// Same as `fits`, but always looks at every letter, which the compiler turns into a few vector
-/// instructions. Faster when there is no telling which letter will rule a word out.
-fn fits_whole(small: &Counts, big: &Counts) -> bool {
-    small.iter().zip(big).fold(true, |ok, (s, b)| ok & (s <= b))
 }
 
 /// How good a plan is: compared field by field, from the top.
@@ -395,14 +383,13 @@ impl Iterator for Ways<'_> {
     fn next(&mut self) -> Option<Partial> {
         while let Some(way) = self.todo.pop() {
             for (n, (i, c)) in self.usable.iter().enumerate().skip(way.next).rev() {
-                if fits(c, &way.left) {
+                if c.fits_in(&way.left) {
                     let steals = way.steals.iter().copied().chain([*i]).collect();
-                    let left = std::array::from_fn(|l| way.left[l] - c[l]);
-                    self.todo.push(Partial { steals, left, next: n + 1 });
+                    self.todo.push(Partial { steals, left: way.left - *c, next: n + 1 });
                 }
             }
-            let only_rearranged = way.steals.len() == 1 && way.left == [0; 26];
-            if fits(&way.left, self.pot) && !only_rearranged {
+            let only_rearranged = way.steals.len() == 1 && way.left.is_empty();
+            if way.left.fits_in(self.pot) && !only_rearranged {
                 return Some(way);
             }
         }
@@ -421,8 +408,7 @@ pub enum Phase {
     Over,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Fish { player: PlayerId, tile: Tile, timed_out: bool },
     Claim(Claim),
@@ -447,7 +433,7 @@ pub struct Claim {
 impl Claim {
     /// The loose letters it used.
     pub fn loose_letters(&self) -> Counts {
-        self.took.iter().fold(counts(&self.word), |left, w| subtract(&left, &counts(&w.word)))
+        self.took.iter().fold(Counts::of(&self.word), |left, w| left - Counts::of(&w.word))
     }
 }
 
@@ -477,9 +463,9 @@ pub struct Game {
     pub every_word: HashMap<WordId, (String, Counts)>,
     pub over_at: u64,
     pub drawn: u16,
-    bag: Vec<char>,
+    bag: Vec<Letter>,
     /// The tile that will be fished next.
-    next: Option<char>,
+    next: Option<Letter>,
     /// Whose turn it is: a position in `Board::places`.
     turn: usize,
     last_fish: Option<(PlayerId, u64)>,
@@ -505,13 +491,7 @@ impl Game {
         assert!(!places.is_empty(), "a game needs at least one player");
         let config = config.clamped();
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut bag: Vec<char> = config
-            .tile_set
-            .letters()
-            .iter()
-            .enumerate()
-            .flat_map(|(i, &n)| std::iter::repeat((b'a' + i as u8) as char).take(n as usize))
-            .collect();
+        let mut bag: Vec<Letter> = config.tile_set.letters().letters().collect();
         bag.shuffle(&mut rng);
         let turn = rng.gen_range(0..places.len());
         let party = Party::new(&config, &mut rng);
@@ -544,7 +524,8 @@ impl Game {
     /// A game where the tiles come in this order, and the first player starts.
     pub fn stacked(config: Config, players: &[PlayerId], tiles: &str, seed: u64, now: u64) -> Self {
         let mut game = Self::new(Config { tiles: tiles.len() as u16, ..config }, players, seed, now);
-        game.bag = tiles.chars().rev().collect();
+        game.bag = Letter::each_in(tiles).collect();
+        game.bag.reverse();
         game.next = game.pick();
         game.turn = 0;
         game
@@ -559,7 +540,7 @@ impl Game {
     }
 
     /// Take a tile out of the bag.
-    fn pick(&mut self) -> Option<char> {
+    fn pick(&mut self) -> Option<Letter> {
         match self.config.replacement {
             true => self.bag.choose(&mut self.rng).copied(),
             false => self.bag.pop(),
@@ -571,7 +552,7 @@ impl Game {
     }
 
     /// The tile that will be fished next. A secret, except from a Spyglass.
-    pub fn next_tile(&self) -> Option<char> {
+    pub fn next_tile(&self) -> Option<Letter> {
         self.next
     }
 
@@ -582,9 +563,7 @@ impl Game {
             _ if self.config.replacement => self.bag.len(),
             left => left as usize - 1,
         };
-        let mut c = [0; 26];
-        self.bag.iter().rev().take(n).chain(&self.next).for_each(|l| c[(*l as u8 - b'a') as usize] += 1);
-        c
+        self.bag.iter().rev().take(n).chain(&self.next).copied().collect()
     }
 
     /// Whose turn it is to fish.
@@ -608,7 +587,7 @@ impl Game {
     /// Remember the board for the questions people ask afterwards.
     pub(crate) fn record(&mut self, now: u64) {
         for w in &self.board.words {
-            self.every_word.entry(w.id).or_insert_with(|| (w.text.clone(), counts(&w.text)));
+            self.every_word.entry(w.id).or_insert_with(|| (w.text.clone(), Counts::of(&w.text)));
         }
         let words = self.board.words.iter().map(|w| w.id).collect();
         self.history.push(Moment { at: now, pot: self.board.pot_counts(), words });
@@ -796,19 +775,16 @@ impl Game {
 
         let mut loose: Vec<Tile> = taken.iter().flat_map(|w| w.tiles.iter().copied()).collect();
         let mut need = plan.from_pot;
-        let from_pot = need.iter().map(|&n| n as usize).sum();
+        let from_pot = need.total();
         self.board.pot.retain(|t| {
-            let n = &mut need[(t.letter as u8 - b'a') as usize];
-            let take = *n > 0;
+            let take = need.take(t.letter);
             if take {
-                *n -= 1;
                 loose.push(*t);
             }
             !take
         });
-        let tiles: Vec<Tile> = word
-            .chars()
-            .map(|c| loose.swap_remove(loose.iter().position(|t| t.letter == c).expect("the plan covers every letter")))
+        let tiles: Vec<Tile> = Letter::each_in(&word)
+            .map(|l| loose.swap_remove(loose.iter().position(|t| t.letter == l).expect("the plan covers every letter")))
             .collect();
         debug_assert!(loose.is_empty());
 
@@ -851,7 +827,7 @@ impl Game {
 
     #[doc(hidden)]
     pub fn put_in_pot(&mut self, letters: &str) {
-        for letter in letters.chars() {
+        for letter in Letter::each_in(letters) {
             let id = 1000 + self.board.pot.len() as u16 + 100 * self.next_word as u16;
             self.board.pot.push(Tile { id, letter });
         }

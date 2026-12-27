@@ -6,7 +6,8 @@ use word_pirates::advice::{bounties, treasure, Bounty};
 use word_pirates::bot;
 use word_pirates::crew::Side;
 use word_pirates::curses::*;
-use word_pirates::dict::{counts, fits, Dictionary, FormRule};
+use word_pirates::dict::{Dictionary, FormRule};
+use word_pirates::letters::Counts;
 use word_pirates::game::*;
 use word_pirates::hindsight::steals;
 use word_pirates::party::*;
@@ -399,7 +400,7 @@ fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
     let w = g.board.words.iter().find(|w| w.id == b.word).unwrap();
-    (w.text.clone(), word_pirates::dict::letters(&b.letters(&g.board).unwrap()).collect())
+    (w.text.clone(), b.letters(&g.board).unwrap().letters().collect())
 }
 
 #[test]
@@ -450,7 +451,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     while g.phase != Phase::Over {
         // Work out what is left the hard way: by playing on.
         let to_come = g.to_come(Side::Alone(A));
-        assert_eq!(to_come.iter().map(|n| *n as u16).sum::<u16>(), g.tiles_left());
+        assert_eq!(to_come.total(), g.tiles_left() as usize);
         let up = look_up(&g, &[]);
         for p in &up {
             assert!(p.possible(&g.board, &to_come));
@@ -635,7 +636,7 @@ fn party_games_hold_together() {
         for w in g.board.words.clone() {
             let t = std::time::Instant::now();
             for s in steals(&g, dict(), w.id, 3) {
-                assert!(fits(&counts(&w.text), &counts(&s.word)) && s.secs > 0);
+                assert!(Counts::of(&w.text).fits_in(&Counts::of(&s.word)) && s.secs > 0);
                 let extra = s.letters.len() + s.with.iter().map(String::len).sum::<usize>();
                 assert_eq!(w.text.len() + extra, s.word.len());
             }

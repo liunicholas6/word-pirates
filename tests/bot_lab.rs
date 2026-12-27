@@ -8,7 +8,8 @@ use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
 use word_pirates::bot::{self, Bait, Level};
 use word_pirates::crew::Crew;
-use word_pirates::dict::{fits, Counts, Dictionary};
+use word_pirates::dict::Dictionary;
+use word_pirates::letters::Counts;
 use word_pirates::game::*;
 
 struct Tally {
@@ -114,7 +115,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
         {
             t.pot.push(g.board.pot.len());
             let pot = g.board.pot_counts();
-            t.easy_left += easy.iter().any(|w| fits(w, &pot)) as u32;
+            t.easy_left += easy.iter().any(|w| w.fits_in(&pot)) as u32;
             for i in 0..n {
                 let id = i as u32;
                 if ideas[i].as_ref().map_or(true, |x| now < x.spotted_at) {

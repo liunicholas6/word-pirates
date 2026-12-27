@@ -15,8 +15,9 @@
 //! time has no memory (it is exponential), so looking again neither helps nor hurts, and bots of
 //! the same level have equal chances however often the board changes.
 
-use crate::dict::{counts, Counts, Dictionary, FormRule};
+use crate::dict::{Dictionary, FormRule};
 use crate::game::{Board, Config, PlayerId};
+use crate::letters::{Counts, Letter};
 use crate::party::Sight;
 use crate::tools::HeldTool;
 use rand::distributions::{Distribution, WeightedIndex};
@@ -152,13 +153,10 @@ pub struct Play {
 /// Every word `player` could make right now, limited to words at least this common.
 pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8, longest: usize) -> Vec<Play> {
     let board = &sight.board;
-    let mut all = board.pot_counts();
-    for t in board.words.iter().flat_map(|w| &w.tiles) {
-        all[(t.letter as u8 - b'a') as usize] += 1;
-    }
+    let all = board.words.iter().fold(board.pot_counts(), |all, w| all + Counts::of(&w.text));
     let min = sight.min_len as usize;
     let planner = board.planner(player, dict, sight.forms);
-    dict.between(&[0; 26], &all, min..=longest, vocabulary)
+    dict.between(&Counts::NONE, &all, min..=longest, vocabulary)
         .filter_map(|e| {
             let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
@@ -197,10 +195,11 @@ impl Bait {
     pub fn new(dict: &Dictionary) -> Self {
         let mut one_more: HashMap<Counts, Vec<Box<str>>> = HashMap::new();
         for e in dict.entries().iter().filter(|e| e.frequency >= WELL_KNOWN) {
-            for letter in (0..26).filter(|&l| e.counts[l] > 0) {
+            for letter in Letter::all() {
                 let mut rest = e.counts;
-                rest[letter] -= 1;
-                one_more.entry(rest).or_default().push(e.text.clone());
+                if rest.take(letter) {
+                    one_more.entry(rest).or_default().push(e.text.clone());
+                }
             }
         }
         Self { one_more }
@@ -208,7 +207,7 @@ impl Bait {
 
     /// How many well-known words are `word` and one more letter, in any order.
     fn ways_to_steal(&self, dict: &Dictionary, word: &str, forms: FormRule) -> usize {
-        let longer = self.one_more.get(&counts(word)).into_iter().flatten();
+        let longer = self.one_more.get(&Counts::of(word)).into_iter().flatten();
         longer.filter(|new| !dict.is_blocked(new, word, forms)).count()
     }
 }
@@ -228,7 +227,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
         let length = h.per_letter.powi(loose.saturating_sub(free) as i32);
         let steals = h.scrambled.powf(p.took.iter().map(|old| 1.0 - similarity(old, &p.word)).sum());
         // Eyes go to the tile that was just fished.
-        let fresh = if newest.is_some_and(|l| p.word.contains(l)) { 1.5 } else { 1.0 };
+        let fresh = if newest.is_some_and(|l| p.word.contains(char::from(l))) { 1.5 } else { 1.0 };
         // Jump at any small word that can be stolen, the easier the better.
         let tempting = match h.generous && p.took.is_empty() {
             true => match bait.ways_to_steal(dict, &p.word, sight.forms) {
@@ -283,7 +282,7 @@ pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
 #[cfg(test)]
 mod tests {
     use super::{similarity, Bait, WELL_KNOWN};
-    use crate::dict::{fits, Dictionary, FormRule};
+    use crate::dict::{Dictionary, FormRule};
 
     #[test]
     fn ways_to_steal_agrees_with_a_full_search() {
@@ -296,7 +295,7 @@ mod tests {
                 let slow = dict
                     .entries()
                     .iter()
-                    .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && fits(&old.counts, &e.counts))
+                    .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && old.counts.fits_in(&e.counts))
                     .filter(|e| !dict.is_blocked(&e.text, &old.text, form_rule))
                     .count();
                 assert_eq!(bait.ways_to_steal(&dict, &old.text, form_rule), slow, "{}", old.text);
