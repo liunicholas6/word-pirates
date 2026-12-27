@@ -1,10 +1,10 @@
 import { useState } from "preact/hooks";
-import { CREWS, isOn, sideName, together } from "./crew";
+import { callCrew, crewColor, crewName, isKnown, membersOf, together } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
 import { CURSES } from "./party";
-import type { Claim, Curse, Player, Side, Steal } from "./protocol";
+import type { Claim, Curse, Player, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
 export function Results({ you, state, steals, send, leave }: Table) {
@@ -13,7 +13,6 @@ export function Results({ you, state, steals, send, leave }: Table) {
   const who = (id: number) => state.players.find((p) => p.id === id);
   const name = (id: number) => (id === you ? "You" : (who(id)?.name ?? "Someone"));
   const standings = game.standings ?? [];
-  const members = (side: Side) => state.players.filter((p) => isOn(p, side));
   const winners = standings.filter((s) => s.rank === 1 && s.score > 0);
   const host = state.host === you;
   const marks = new Map(game.marks);
@@ -21,7 +20,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
   const stolen = (c: Claim) => c.took.filter((t) => !together(state.players, t.owner, c.player)).reduce((n, t) => n + t.word.length, 0);
   const heist = game.claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
   const thefts = (id: number) => game.claims.filter((c) => c.player === id && stolen(c) > 0).length;
-  const [thief] = standings.flatMap((s) => members(s.side)).sort((a, b) => thefts(b.id) - thefts(a.id));
+  const [thief] = [...state.players].sort((a, b) => thefts(b.id) - thefts(a.id));
 
   const ask = (id: number) => {
     setAsked(asked === id ? null : id);
@@ -60,19 +59,18 @@ export function Results({ you, state, steals, send, leave }: Table) {
     );
   };
 
-  // You win, your crew wins, the Krakens win, Bess wins.
   const [winner] = winners;
-  const verb = winner && members(winner.side).some((p) => p.id === you) === "crew" in winner.side ? "wins" : "win";
+  const wins = (who: string) => (who === "You" ? "You win" : `${who} wins`);
   const title = !winners.length
     ? "Nobody called a word"
     : winners.length > 1
       ? "It's a tie"
-      : `${sideName(winner.side, you, state.players)} ${verb}`;
+      : wins(callCrew(winner.crew, you, state.players));
 
   return (
     <main class="results">
       <header>
-        <div class="flags">{winners.flatMap((w) => members(w.side)).map((p) => <PlayerFlag key={p.id} flag={p.flag} size={72} />)}</div>
+        <div class="flags">{winners.flatMap((w) => membersOf(w.crew, state.players)).map((p) => <PlayerFlag key={p.id} flag={p.flag} size={72} />)}</div>
         <h1>{title}</h1>
         <div class="actions">
           {state.coach ? (
@@ -96,14 +94,14 @@ export function Results({ you, state, steals, send, leave }: Table) {
         {game.words.length > 0 && <p class="tip">{matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a word to see how it could have been stolen.</p>}
         <ol class="standings">
           {standings.map((s) => (
-            <li key={JSON.stringify(s.side)}>
-              {"crew" in s.side && (
-                <div class={`row crewrow ${s.side.crew}`}>
-                  <span class="name">{CREWS[s.side.crew]}</span>
+            <li key={s.crew}>
+              {isKnown(s.crew, state.players) && (
+                <div class={`row crewrow ${crewColor(s.crew, state.players)}`}>
+                  <span class="name">{crewName(s.crew, state.players)}</span>
                   <span class="score">{s.score}</span>
                 </div>
               )}
-              {members(s.side).map(hand)}
+              {membersOf(s.crew, state.players).map(hand)}
             </li>
           ))}
         </ol>

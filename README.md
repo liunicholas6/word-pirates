@@ -88,23 +88,24 @@ you're away. People can also join a game that has already started.
 
 ## Pirate crews
 
-In the room, before a game, players can join one of four crews. You pick your own, and the host can pick for
-anyone, bots too. Crews can be of any size, and whoever doesn't join one sails alone. It's a way for somebody
-who would never win by themselves to be a sidekick to somebody who might.
+Everyone is in a crew, and starts as the captain of a crew of one. In the room, before a game, you can name
+your crew, or give it up and become somebody else's lackey. The host can choose for anyone, bots too. Crews can
+be of any size. If a captain leaves, their first lackey takes over. It's a way for somebody who would never win by
+themselves to be a sidekick to somebody who might.
 
 - A crew wins or loses on its combined score.
 - Everyone keeps their own words. You can build on a crewmate's word as you can on your own, with the same
   word-form rule. That's worth only the letters you add, so nobody takes a crewmate's word if there's another way.
 - Curses stay with whoever holds the cursed word. Crewmates see each other's cursed tiles, and can take a
   curse off somebody by building on that word. Fog doesn't hide a crewmate's words.
-- Pirate tools go to the crew or lone player with the lowest score, and everyone in the crew can use them. The
+- Pirate tools go to the crew with the lowest score, and everyone in it can use them. The
   Bounty License and Treasure Map go by what the crew sees and may call between them, and the map's three
   treasures are for the whole crew.
 
 ## Party mode
 
-Turn it on in the room's settings to shake things up. Some tiles are cursed, and whoever is last gets
-some help.
+Turn it on in the room's settings to shake things up. Some tiles are cursed, and the crew in last
+place gets some help.
 
 ### Curses
 
@@ -123,7 +124,7 @@ Out of 144 tiles, 6 are cursed on "A few", 10 on "Some" and 16 on "Lots".
 
 ### Pirate tools
 
-The second, third and fourth quarters of the game each start with a pirate tool for whoever is last. It
+The second, third and fourth quarters of the game each start with a pirate tool for the crew in last place. It
 lasts until the quarter is over, and everyone can see who has it. If nobody is at least 5 letters behind
 the leader, the tool waits until somebody is.
 

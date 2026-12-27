@@ -17,7 +17,7 @@
 
 use crate::board::{Board, PlayerId};
 use crate::config::Config;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::dict::{Dictionary, FormRule};
 use crate::letters::{Counts, Letter};
 use crate::party::Sight;
@@ -152,18 +152,18 @@ pub struct Play {
     pub took: Vec<String>,
 }
 
-/// Every word `side` could make right now, limited to words at least this common.
-pub fn plays(dict: &Dictionary, sight: &Sight, side: Side, vocabulary: u8, longest: usize) -> Vec<Play> {
+/// Every word `crew` could make right now, limited to words at least this common.
+pub fn plays(dict: &Dictionary, sight: &Sight, crew: Crew, vocabulary: u8, longest: usize) -> Vec<Play> {
     let board = &sight.board;
     let all = board.words_in_play().fold(board.pot_counts(), |all, (_, w)| all + Counts::of(&w.text));
     let min = sight.min_len as usize;
-    let planner = board.planner(side, dict, sight.forms);
+    let planner = board.planner(crew, dict, sight.forms);
     dict.between(&Counts::NONE, &all, min..=longest, vocabulary)
         .filter_map(|e| {
             let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
                 word: e.text.to_string(),
-                swing: e.text.len() - plan.letters_from_own_side + plan.letters_from_opponents,
+                swing: e.text.len() - plan.letters_from_own_crew + plan.letters_from_opponents,
                 took: plan.taken(board).map(|w| w.text.clone()).collect(),
             })
         })
@@ -240,7 +240,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
         };
         common * length * steals * fresh * tempting
     };
-    let mut options = plays(dict, sight, sight.board.side(player), h.vocabulary, h.longest);
+    let mut options = plays(dict, sight, sight.board.crew_of(player), h.vocabulary, h.longest);
     let hard = |p: &Play| h.vocabulary as usize + h.harder as usize * p.word.len().saturating_sub(3);
     options.retain(|p| dict.get(&p.word).is_some_and(|e| e.frequency as usize >= hard(p)));
     if h.generous {
@@ -265,7 +265,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
 /// The best words nobody called, for the end of the game.
 pub fn missed(dict: &Dictionary, board: &Board, config: &Config) -> Vec<Play> {
     const NOBODY: PlayerId = PlayerId(u32::MAX);
-    let mut found = plays(dict, &Sight::plain(board, config), Side::Alone(NOBODY), 28, 15);
+    let mut found = plays(dict, &Sight::plain(board, config), Crew::under(NOBODY), 28, 15);
     let common = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
     found.sort_by_key(|p| std::cmp::Reverse((p.word.len(), common(p))));
     // Don't fill the list with REACTION, REACTIONS and so on.

@@ -4,7 +4,7 @@
 use crate::board::{Board, PlayerId, TileId, Word, WordId};
 use crate::bot::{Level, Play};
 use crate::config::Config;
-use crate::crew::{Crew, Side};
+use crate::crew::Crew;
 use crate::curses::{Curse, Sleep};
 use crate::game::{Phase, Reject, Standing};
 use crate::hindsight::Steal;
@@ -35,9 +35,11 @@ pub enum ClientMsg {
     Leave,
     /// After the game: how could this word have been stolen?
     Steals { word: WordId },
-    /// In the lobby: put a player in a crew, or have them sail alone. For oneself, or anyone if it's
-    /// the host who asks.
-    Enlist { player: PlayerId, crew: Option<Crew> },
+    /// In the lobby: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
+    /// or anyone if it's the host who asks.
+    Enlist { player: PlayerId, crew: Crew },
+    /// In the lobby: a captain names their crew.
+    NameCrew { name: String },
     // Host only:
     Start,
     Config { config: Config },
@@ -98,8 +100,9 @@ pub struct PlayerView<'a> {
     /// Which signal flag they fly, 0 to 7.
     pub flag: u8,
     pub bot: Option<Level>,
-    /// Without one they sail alone.
-    pub crew: Option<Crew>,
+    pub crew: Crew,
+    /// What they named the crew they're the captain of.
+    pub crew_name: Option<&'a str>,
     pub online: bool,
     pub left: bool,
     pub score: usize,
@@ -126,7 +129,7 @@ pub struct GameView<'a> {
     pub marks: Vec<(TileId, Curse)>,
     /// The curses this player has. Nobody else is told.
     pub curses: Vec<CurseView>,
-    /// The tools this player and their crew have, and what those show. No other side is told what they
+    /// The tools this player and their crew have, and what those show. No other crew is told what they
     /// show.
     pub tools: Vec<ToolView>,
     /// Who can use which tools: a crew's are listed for each of its members.
@@ -209,7 +212,7 @@ pub struct CurseView {
     pub asleep: Option<Sleep>,
 }
 
-/// A tool a player's side has, and what it shows them.
+/// A tool a player's crew has, and what it shows them.
 #[derive(Debug, Serialize)]
 pub struct ToolView {
     /// How many tiles until it's gone.
@@ -293,7 +296,7 @@ pub struct PauseView<'a> {
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PauseWhy<'a> {
-    Award { side: Side, tool: Tool, ready: &'a [PlayerId] },
+    Award { crew: Crew, tool: Tool, ready: &'a [PlayerId] },
     /// `player` is choosing how to make a word. Only they are told which word, and how.
     Choice { player: PlayerId, offer: Option<OfferView<'a>> },
 }
@@ -359,7 +362,7 @@ impl ClaimView {
 pub enum EventView {
     Fish { player: PlayerId, tile: TileView, timed_out: bool },
     Claim(ClaimView),
-    Equipped { side: Side, tool: Tool },
+    Equipped { crew: Crew, tool: Tool },
     LastCall,
     Over,
 }

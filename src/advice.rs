@@ -2,7 +2,7 @@
 
 use crate::board::{Board, Word, WordId};
 use crate::bot::{plays, Play};
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::dict::{Dictionary, Entry};
 use crate::letters::{Counts, Letter};
 use crate::party::Sight;
@@ -54,10 +54,10 @@ impl Map {
 
 /// The well-known word that would change the scores most, or the one the map shows `now` if that's
 /// still about as good.
-pub fn treasure(dict: &Dictionary, sight: &Sight, side: Side, now: Option<&str>) -> Option<String> {
-    let mut found = plays(dict, sight, side, KNOWN, 9);
+pub fn treasure(dict: &Dictionary, sight: &Sight, crew: Crew, now: Option<&str>) -> Option<String> {
+    let mut found = plays(dict, sight, crew, KNOWN, 9);
     if found.is_empty() {
-        found = plays(dict, sight, side, 30, 9);
+        found = plays(dict, sight, crew, 30, 9);
     }
     let known = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
     let best = found.iter().max_by_key(|p| (p.swing, known(p), Reverse(&p.word)))?;

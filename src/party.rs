@@ -5,7 +5,7 @@
 use crate::bag::Bag;
 use crate::board::{Board, PlayerId, TileId};
 use crate::config::Config;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::curses::{curse_some, Naps};
 use crate::dict::FormRule;
 use crate::game::Game;
@@ -63,10 +63,10 @@ impl Game {
         self.sight_of(&[player])
     }
 
-    /// What `side` knows and may do between them, for tools that give advice. A curse that only one
+    /// What `crew` knows and may do between them, for tools that give advice. A curse that only one
     /// crewmate has doesn't get in the way.
-    pub fn shared_sight(&self, side: Side) -> Sight {
-        self.sight_of(&self.members(side).collect::<Vec<_>>())
+    pub fn shared_sight(&self, crew: Crew) -> Sight {
+        self.sight_of(&self.members(crew).collect::<Vec<_>>())
     }
 
     fn sight_of(&self, players: &[PlayerId]) -> Sight {
@@ -93,10 +93,10 @@ impl Game {
         down
     }
 
-    /// Letters that may still turn up for `side`: tiles that are yet to be fished, and those that
+    /// Letters that may still turn up for `crew`: tiles that are yet to be fished, and those that
     /// are face down until someone wakes.
-    pub fn to_come(&self, side: Side) -> Counts {
-        let down = self.face_down_for(&self.members(side).collect::<Vec<_>>());
+    pub fn to_come(&self, crew: Crew) -> Counts {
+        let down = self.face_down_for(&self.members(crew).collect::<Vec<_>>());
         let face_down: Counts = self.board.tiles.spell(&down).collect();
         self.undrawn() + face_down
     }

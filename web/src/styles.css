@@ -134,12 +134,18 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .link img { background: #fff; border-radius: 8px; flex: none; }
 .link p { display: grid; gap: .5rem; justify-items: start; }
 .url { font-weight: 750; color: var(--bone); overflow-wrap: anywhere; user-select: all; }
-.crew { display: grid; gap: 1.25rem; align-content: start; }
-.crew ul { display: grid; }
-.crew li { display: flex; align-items: center; gap: .8rem; padding: .55rem 0; border-bottom: 1px solid var(--shallow); }
-.crew .name { font-weight: 700; font-size: 1.15rem; color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster { display: grid; gap: 1.25rem; align-content: start; }
+.roster ul { display: grid; }
+.roster > ul { gap: .8rem; }
+.roster .known { border-left: 6px solid var(--crew); border-radius: 6px; padding-left: .8rem; }
+.roster ul ul li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; padding: .55rem 0; border-bottom: 1px solid var(--shallow); }
+.roster .name { font-weight: 700; font-size: 1.15rem; color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster .who { flex: 1 1 8.5rem; min-width: 0; display: grid; line-height: 1.25; }
+.roster select { flex: 0 1 11rem; min-width: 0; padding: .3rem .5rem; font-size: .95rem; }
+h3.crewname { margin: 0; }
+.crewname, .roster input.crewname { font-weight: 700; font-size: 1.05rem; color: var(--crew, var(--bone)); }
+.roster input.crewname { width: 100%; padding: .2rem 0; border: 0; border-bottom: 1px dashed currentColor; border-radius: 0; background: none; }
 .note { opacity: .85; font-size: .92rem; }
-.crew .note { flex: 1; }
 .away { opacity: .55; }
 .bots { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .settings { display: grid; gap: 1.1rem; align-content: start; }
@@ -401,16 +407,21 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 /* ------------------------------------------------------------ crews */
 
-.kraken { --crew: #c3a6ff; }
-.siren { --crew: #ffa3cf; }
-.tempest { --crew: #8fcbff; }
-.marlin { --crew: #a9e37b; }
+/* One for each flag a captain can fly. */
+.crew0 { --crew: #c3a6ff; }
+.crew1 { --crew: #ffa3cf; }
+.crew2 { --crew: #8fcbff; }
+.crew3 { --crew: #a9e37b; }
+.crew4 { --crew: #ffb27a; }
+.crew5 { --crew: #7fe0cf; }
+.crew6 { --crew: #ff9a8a; }
+.crew7 { --crew: #cdd5dc; }
 .crewtag { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .5rem; border-radius: 6px; background: var(--crew); color: var(--ink); font-size: .9rem; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .crewtag b { font-size: 1.1rem; font-weight: 800; }
 /* The tag has the score that counts, so a crewmate's own share is smaller. */
-.deck .crewtag { margin-left: auto; }
+.deck .crewtag { margin-left: auto; flex: 0 9 auto; min-width: 0; }
+.deck .crewtag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck .crewtag + .score { margin-left: .1rem; font-size: 1.05rem; }
-.crew select.crewtag { width: auto; padding: .3rem .5rem; font-size: .95rem; background: var(--crew, var(--bone)); }
 .standings .crewrow { padding: .2rem .7rem; border: 0; border-radius: 8px; background: var(--crew); }
 .standings .crewrow > span { color: var(--ink); }
 .standings .crewrow ~ .hand { margin: 0 0 1rem .7rem; }

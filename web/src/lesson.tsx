@@ -150,7 +150,7 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
     return (
       <ToolScreen tool={tool} who="You">
         <p>{TOOLS[tool].mine}</p>
-        <p class="aside">Pirate tools last for a quarter of the game. Normally they go to whoever is last. In this lesson they're all yours.</p>
+        <p class="aside">Pirate tools last for a quarter of the game. Normally they go to the crew in last place. In this lesson they're all yours.</p>
         <button class="button main" onClick={next}>Got it</button>
       </ToolScreen>
     );

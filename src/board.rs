@@ -1,6 +1,6 @@
 //! What's on the table: loose tiles, words, and the players around them.
 
-use crate::crew::{Crew, Side};
+use crate::crew::Crew;
 use crate::curses::Curse;
 use crate::letters::{Counts, Letter};
 use serde::{Deserialize, Serialize};
@@ -121,14 +121,14 @@ impl Index<WordId> for Words {
 #[derive(Clone, Copy, Debug)]
 pub struct Place {
     pub player: PlayerId,
-    pub side: Side,
+    pub crew: Crew,
     /// Players who left are skipped, but their words stay up for grabs.
     pub present: bool,
 }
 
 impl Place {
-    pub fn new(player: PlayerId, crew: Option<Crew>) -> Self {
-        Self { player, side: Side::of(player, crew), present: true }
+    pub fn new(player: PlayerId, crew: Crew) -> Self {
+        Self { player, crew, present: true }
     }
 }
 
@@ -188,28 +188,28 @@ impl Board {
         self.words_of(player).map(|w| w.text.len()).sum()
     }
 
-    pub fn side(&self, player: PlayerId) -> Side {
+    pub fn crew_of(&self, player: PlayerId) -> Crew {
         let place = self.places.iter().find(|p| p.player == player);
-        place.map_or(Side::Alone(player), |p| p.side)
+        place.map_or(Crew::under(player), |p| p.crew)
     }
 
-    /// The sides these players are on, each once.
-    pub(crate) fn sides(&self, players: impl IntoIterator<Item = PlayerId>) -> Vec<Side> {
-        let mut sides = vec![];
-        for side in players.into_iter().map(|p| self.side(p)) {
-            if !sides.contains(&side) {
-                sides.push(side);
+    /// The crews these players are on, each once.
+    pub(crate) fn crews(&self, players: impl IntoIterator<Item = PlayerId>) -> Vec<Crew> {
+        let mut crews = vec![];
+        for crew in players.into_iter().map(|p| self.crew_of(p)) {
+            if !crews.contains(&crew) {
+                crews.push(crew);
             }
         }
-        sides
+        crews
     }
 
-    /// What `side` has between them. This is what wins.
-    pub fn side_score(&self, side: Side) -> usize {
-        self.words_of_side(side).map(|(_, w)| w.text.len()).sum()
+    /// What `crew` has between them. This is what wins.
+    pub fn crew_score(&self, crew: Crew) -> usize {
+        self.words_of_crew(crew).map(|(_, w)| w.text.len()).sum()
     }
 
-    pub(crate) fn words_of_side(&self, side: Side) -> impl Iterator<Item = (WordId, &Word)> {
-        self.words_in_play().filter(move |(_, w)| self.side(w.owner) == side)
+    pub(crate) fn words_of_crew(&self, crew: Crew) -> impl Iterator<Item = (WordId, &Word)> {
+        self.words_in_play().filter(move |(_, w)| self.crew_of(w.owner) == crew)
     }
 }

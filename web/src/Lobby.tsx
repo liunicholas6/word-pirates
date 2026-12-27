@@ -1,10 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { CREWS } from "./crew";
+import { crewColor, crewName, CrewNamer, crewsOf, isKnown, membersOf, RolePicker } from "./crew";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
 import { CURSES, TOOLS } from "./party";
-import { BAG_SIZE, type Config, type Crew, type Curse, type FormRule, type Level, type Tool } from "./protocol";
+import { BAG_SIZE, type Config, type Curse, type FormRule, type Level, type Player, type Tool } from "./protocol";
 
 const LEVELS: Record<Level, string> = { easy: "Easy", medium: "Medium", hard: "Hard", tutor: "Tutor" };
 
@@ -42,6 +42,31 @@ export function Lobby({ you, code, state, send, leave }: Table) {
   const [copied, setCopied] = useState(false);
   const full = state.players.length >= 8;
   const hostName = state.players.find((p) => p.id === state.host)?.name;
+  const crews = crewsOf(state.players);
+
+  const member = (p: Player) => (
+    <li key={p.id} class={p.online ? "" : "away"}>
+      <PlayerFlag flag={p.flag} size={34} />
+      <div class="who">
+        <span class="name">{p.name}</span>
+        <span class="note">
+          {[
+            p.id === you && "you",
+            p.id === state.host && "host",
+            p.bot && `${p.bot} bot`,
+            !p.online && "reconnecting",
+            p.wins > 0 && `${p.wins} ${p.wins === 1 ? "win" : "wins"}`,
+          ].filter(Boolean).join(", ")}
+        </span>
+      </div>
+      {(host || p.id === you) && <RolePicker player={p} players={state.players} enlist={(crew) => send({ t: "enlist", player: p.id, crew })} />}
+      {host && p.id !== you && (
+        <button class="button small" onClick={() => send({ t: "remove", player: p.id })} aria-label={`Remove ${p.name}`}>
+          Remove
+        </button>
+      )}
+    </li>
+  );
 
   return (
     <main class="lobby">
@@ -70,35 +95,19 @@ export function Lobby({ you, code, state, send, leave }: Table) {
         )}
       </section>
 
-      <section class="crew">
+      <section class="roster">
         <h2>Players</h2>
         <ul>
-          {state.players.map((p) => (
-            <li key={p.id} class={p.online ? "" : "away"}>
-              <PlayerFlag flag={p.flag} size={34} />
-              <span class="name">{p.name}</span>
-              <span class="note">
-                {[
-                  p.id === you && "you",
-                  p.id === state.host && "host",
-                  p.bot && `${p.bot} bot`,
-                  !p.online && "reconnecting",
-                  p.wins > 0 && `${p.wins} ${p.wins === 1 ? "win" : "wins"}`,
-                ].filter(Boolean).join(", ")}
-              </span>
-              <CrewPicker name={p.name} crew={p.crew} editable={host || p.id === you} pick={(crew) => send({ t: "enlist", player: p.id, crew })} />
-              {host && p.id !== you && (
-                <button class="button small" onClick={() => send({ t: "remove", player: p.id })} aria-label={`Remove ${p.name}`}>
-                  Remove
-                </button>
-              )}
+          {crews.map((crew) => (
+            <li key={crew} class={isKnown(crew, state.players) ? `known ${crewColor(crew, state.players)}` : ""}>
+              {crew === you
+                ? <CrewNamer crew={crew} players={state.players} rename={(name) => send({ t: "name_crew", name })} />
+                : isKnown(crew, state.players) && <h3 class="crewname">{crewName(crew, state.players)}</h3>}
+              <ul>{membersOf(crew, state.players).map(member)}</ul>
             </li>
           ))}
         </ul>
-        <p>
-          Crewmates win or lose together, on their combined score. They keep their own words and curses, can build on each other's words, and share pirate tools.
-          {state.players.length > 1 && state.players.every((p) => p.crew && p.crew === state.players[0].crew) && <b> Everyone is in the same crew, so there's nobody to beat.</b>}
-        </p>
+        {state.players.length > 1 && crews.length === 1 && <p>Everyone is in the same crew, so there's nobody to beat.</p>}
         {host && !full && (
           <div class="bots">
             <span>Add a bot</span>
@@ -121,16 +130,6 @@ export function Lobby({ you, code, state, send, leave }: Table) {
 
       <Settings config={state.config} editable={host} change={(config) => send({ t: "config", config })} />
     </main>
-  );
-}
-
-function CrewPicker({ name, crew, editable, pick }: { name: string; crew: Crew | null; editable: boolean; pick(crew: Crew | null): void }) {
-  if (!editable) return crew && <span class={`crewtag ${crew}`}>{CREWS[crew]}</span>;
-  return (
-    <select class={`crewtag ${crew ?? ""}`} aria-label={`Crew for ${name}`} value={crew ?? ""} onChange={(e) => pick((e.currentTarget.value || null) as Crew | null)}>
-      <option value="">No crew</option>
-      {(Object.keys(CREWS) as Crew[]).map((c) => <option key={c} value={c}>{CREWS[c]}</option>)}
-    </select>
   );
 }
 
@@ -218,7 +217,7 @@ function PartySettings({ config, set, amount }: { config: Config; set(part: Part
         <input type="checkbox" checked={config.party} onChange={(e) => set({ party: e.currentTarget.checked })} />
         <span>
           <b>Party mode.</b> Some tiles are secretly cursed. The more curses you hold, the more restrictions you have on the plays you can make.
-          Every quarter of the game, whoever is last gets a pirate tool to help them catch up. A crew shares its tools.
+          Every quarter of the game, the crew in last place gets a pirate tool to help them catch up.
         </span>
       </label>
       {config.party && (

@@ -189,33 +189,70 @@ async fn the_host_role_moves_on() {
     bob.say(ClientMsg::Leave).await;
 }
 
+/// Which crew each player is in, by its captain.
+fn captains(s: &Value) -> Vec<u32> {
+    s["players"].as_array().unwrap().iter().map(|p| p["crew"].as_u64().unwrap() as u32).collect()
+}
+
 #[tokio::test(start_paused = true)]
 async fn crews_are_made_in_the_lobby() {
     let room = harbor().open().unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let bob = Client::join(&room, "Bob").await;
-    let enlist = |player, crew| ClientMsg::Enlist { player: PlayerId(player), crew };
-    let crews = |s: &Value| -> Vec<Value> { s["players"].as_array().unwrap().iter().map(|p| p["crew"].clone()).collect() };
+    let (a, b) = (ann.id(), bob.id());
+    let enlist = |player, captain| ClientMsg::Enlist { player: PlayerId(player), crew: Crew::under(PlayerId(captain)) };
+    let s = ann.until("bob joins", |s| s["players"].as_array().unwrap().len() == 2).await;
+    assert_eq!(captains(&s), [a, b], "everyone starts as a captain");
     // Only the host can sign up someone else, such as a bot.
-    bob.say(enlist(ann.id(), Some(Crew::Marlin))).await;
-    bob.say(enlist(bob.id(), Some(Crew::Kraken))).await;
-    let s = ann.until("bob signs up", |s| s["players"][1]["crew"] == "kraken").await;
-    assert_eq!(crews(&s), [Value::Null, json!("kraken")]);
+    bob.say(enlist(a, b)).await;
+    bob.say(ClientMsg::NameCrew { name: "  Bob's   Bandits ".into() }).await;
+    let s = ann.until("a name", |s| s["players"][1]["crew_name"] == "Bob's Bandits").await;
+    assert_eq!(captains(&s), [a, b]);
     ann.say(ClientMsg::AddBot { level: Level::Easy }).await;
     let s = ann.until("a bot", |s| s["players"].as_array().unwrap().len() == 3).await;
-    ann.say(enlist(s["players"][2]["id"].as_u64().unwrap() as u32, Some(Crew::Kraken))).await;
-    ann.until("the bot signs up", |s| s["players"][2]["crew"] == "kraken").await;
-    // Nobody changes sides during a game, and crews stay together for the next one.
+    let bot = s["players"][2]["id"].as_u64().unwrap() as u32;
+    ann.say(enlist(bot, b)).await;
+    ann.until("the bot signs up", |s| captains(s) == [a, b, b]).await;
+    // A lackey has no crew to join.
+    ann.say(enlist(a, bot)).await;
+    // Nobody changes crews during a game, and they stay together for the next one.
     ann.say(ClientMsg::Start).await;
-    bob.say(enlist(bob.id(), None)).await;
+    bob.say(enlist(b, a)).await;
     ann.say(ClientMsg::EndGame).await;
     let s = ann.until("over", |s| s["stage"] == "over").await;
-    assert_eq!(crews(&s), [Value::Null, json!("kraken"), json!("kraken")]);
+    assert_eq!(captains(&s), [a, b, b]);
     assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 2);
     ann.say(ClientMsg::ToLobby).await;
-    ann.until("lobby", |s| s["stage"] == "lobby").await;
-    bob.say(enlist(bob.id(), None)).await;
-    ann.until("bob leaves the crew", |s| s["players"][1]["crew"].is_null()).await;
+    ann.say(enlist(bot, bot)).await;
+    ann.until("the bot is its own captain again", |s| captains(s) == [a, b, bot]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lackey_takes_over_when_the_captain_goes() {
+    let room = harbor().open().unwrap();
+    let mut ann = Client::join(&room, "Ann").await;
+    let bob = Client::join(&room, "Bob").await;
+    let cat = Client::join(&room, "Cat").await;
+    let dan = Client::join(&room, "Dan").await;
+    let (a, b, c, d) = (ann.id(), bob.id(), cat.id(), dan.id());
+    let enlist = |player, captain| ClientMsg::Enlist { player: PlayerId(player), crew: Crew::under(PlayerId(captain)) };
+    bob.say(ClientMsg::NameCrew { name: "Bandits".into() }).await;
+    cat.say(enlist(c, b)).await;
+    dan.say(enlist(d, b)).await;
+    ann.until("a crew of three", |s| captains(s) == [a, b, b, b]).await;
+    // The captain joins another crew.
+    bob.say(enlist(b, a)).await;
+    let s = ann.until("cat takes over", |s| captains(s) == [a, a, c, c]).await;
+    assert_eq!(s["players"][2]["crew_name"], "Bandits");
+    // The captain leaves during a game. The crew stays as it is until that's over.
+    ann.say(ClientMsg::Start).await;
+    cat.say(ClientMsg::Leave).await;
+    let s = ann.until("cat left", |s| s["players"][2]["left"] == true).await;
+    assert_eq!((captains(&s), &s["players"][2]["crew_name"]), (vec![a, a, c, c], &json!("Bandits")));
+    ann.say(ClientMsg::EndGame).await;
+    ann.say(ClientMsg::ToLobby).await;
+    let s = ann.until("dan takes over", |s| captains(s) == [a, a, d]).await;
+    assert_eq!(s["players"][2]["crew_name"], "Bandits");
 }
 
 #[tokio::test(start_paused = true)]
@@ -394,7 +431,7 @@ impl Secrets {
 
         // Everyone sees the same announcement.
         if let Some(a) = Some(&g["pause"]).filter(|a| a["kind"] == "award") {
-            assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["side"]["alone"]));
+            assert!(holders.iter().any(|h| h["tool"] == a["tool"] && h["player"] == a["crew"]));
             assert!((1..=30_000).contains(&num(&a["ms_left"])));
             self.note("announced", 1);
         }
