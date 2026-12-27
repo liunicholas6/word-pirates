@@ -109,6 +109,8 @@ pub struct Tile {
 pub struct PastWord {
     pub word: String,
     pub owner: PlayerId,
+    /// The ids of its tiles, letter by letter.
+    pub tiles: Vec<u16>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -119,6 +121,12 @@ pub struct BoardWord {
     pub tiles: Vec<Tile>,
     /// Every word that was swallowed on the way to this one, oldest first.
     pub past: Vec<PastWord>,
+}
+
+impl BoardWord {
+    fn to_past(&self) -> PastWord {
+        PastWord { word: self.text.clone(), owner: self.owner, tiles: self.tiles.iter().map(|t| t.id).collect() }
+    }
 }
 
 /// Everything in play: loose tiles and the words people own.
@@ -346,6 +354,8 @@ pub struct Claim {
     pub player: PlayerId,
     pub word_id: WordId,
     pub word: String,
+    /// The ids of its tiles, letter by letter. The ones that aren't in `took` were loose.
+    pub tiles: Vec<u16>,
     /// The words this one took, with their owners at the time.
     pub took: Vec<PastWord>,
     pub from_pot: usize,
@@ -704,13 +714,14 @@ impl Game {
             .collect();
         debug_assert!(loose.is_empty());
 
-        let took: Vec<PastWord> = taken.iter().map(|w| PastWord { word: w.text.clone(), owner: w.owner }).collect();
+        let took: Vec<PastWord> = taken.iter().map(BoardWord::to_past).collect();
         let mut past: Vec<PastWord> = taken.into_iter().flat_map(|w| w.past).collect();
         past.extend(took.iter().cloned());
         let id = self.next_word;
         self.next_word += 1;
+        let tile_ids = tiles.iter().map(|t| t.id).collect();
         self.board.words.push(BoardWord { id, owner: player, text: word.clone(), tiles, past });
-        Claim { player, word_id: id, word, took, from_pot }
+        Claim { player, word_id: id, word, tiles: tile_ids, took, from_pot }
     }
 
     /// Most letters first. Ties go to the longest word, then to whoever made theirs first.

@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
@@ -46,6 +47,10 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const side = wide && (log || held > 0);
   const name = (id: number) => (id === you ? "You" : (state.players.find((p) => p.id === id)?.name ?? "Someone"));
 
+  const [heists, shown] = useHeists(state);
+  /** Words that are still on their way to their owner's hand. */
+  const landing = new Set(heists.map((h) => h.claim.word_id));
+
   const pause = game.pause;
   const pausedAt = useRef(0);
   useEffect(() => void (pausedAt.current = performance.now()), [!pause]);
@@ -58,7 +63,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   const add = (letters: string) => setDraft((d) => (d + letters).slice(0, 15));
   const call = () => {
-    if (!draft || pause || card) return;
+    if (!draft || pause || step?.kind === "card") return;
     send({ t: "claim", word: draft });
     last.current = draft;
     setDraft("");
@@ -67,7 +72,8 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const mayFish = !pause && (!step || step.kind === "fish");
   const fish = () => myTurn && mayFish && send({ t: "fish" });
   const next = () => send({ t: "next" });
-  const card = step?.kind === "card";
+  // What there is to read is often about the word that was just taken, so it waits until that has been shown.
+  const card = step?.kind === "card" && !heists.length;
   const cardAt = useRef(0);
   useEffect(() => void (cardAt.current = performance.now()), [card, step?.id, step?.curse, step?.tool]);
 
@@ -135,6 +141,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
     map: mark,
     bounties,
+    landing,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -171,7 +178,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <section class="table">
         <Fuse clock={clock} urgent={myTurn || game.phase === "last_call"} />
-        {coach && !card && <CoachLine coach={coach} you={you} players={state.players} game={game} />}
+        {coach && step?.kind !== "card" && <CoachLine coach={coach} you={you} players={state.players} game={game} />}
         <div class="pot" ref={pot}>
           <div aria-label="Loose tiles">
           {slots.map((t, i) =>
@@ -226,7 +233,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <Deck el={mine} {...deck(me)} marks={marks} mine />
       {coach && card && <CoachCard coach={coach} you={you} rival={others[0]?.name ?? "The bot"} game={game} left={game.tiles_left} next={next} />}
-      {pause && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+      {pause && !heists.length && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+
+      {heists[0] && <HeistShow key={heists[0].claim.word_id} heist={heists[0]} you={you} players={state.players} hurry={heists.length > 1} done={shown} />}
 
       <section class="call">
         {!wide && turn}
@@ -385,7 +394,7 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
+function Deck({ player, words, turn, tools, map, bounties, landing, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
@@ -393,6 +402,8 @@ function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
   map?: TreasureMap | null;
   /** What the Bounty License says about these words. */
   bounties?: Map<number, Bounty>;
+  /** Words that are still being shown on their way here. They keep their place. */
+  landing: Set<number>;
   marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
@@ -411,7 +422,7 @@ function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
           const bounty = bounties?.get(w.id);
           const treasure = map?.words.includes(w.id);
           return (
-            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
+            <span key={w.id} class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
               {w.tiles.map((t) => {
                 const curse = marks?.get(t.id);
                 return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
