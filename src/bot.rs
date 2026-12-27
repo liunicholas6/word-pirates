@@ -160,7 +160,7 @@ pub fn plays(dict: &Dictionary, sight: &Sight, player: PlayerId, vocabulary: u8,
     let planner = board.planner(player, dict, sight.forms);
     dict.between(&[0; 26], &all, min..=longest, vocabulary)
         .filter_map(|e| {
-            let plan = planner.plan(&e.text, &e.counts)?;
+            let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
                 word: e.text.to_string(),
                 swing: e.text.len() - plan.letters_from_self + plan.letters_from_opponents,
