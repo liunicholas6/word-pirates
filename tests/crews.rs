@@ -88,7 +88,7 @@ fn an_opponents_word_is_taken_before_a_crewmates() {
 }
 
 #[test]
-fn the_leader_is_whoever_has_the_best_side() {
+fn the_leader_is_whoever_has_the_best_crew() {
     // Cat has more than Ann or Bob, but not more than both.
     let mut g = game(Config::default());
     own(&mut g, CAT, "tie");
@@ -119,8 +119,8 @@ fn fog_never_hides_a_crewmates_words() {
     let cats = own(&mut g, CAT, "ring");
     g.curse(cursed, Curse::Fog);
     assert_eq!((g.fogged(ANN), g.fogged(BOB)), (vec![cats], vec![]));
-    assert!(g.sight(ANN).board.in_play.contains(&bobs));
-    assert_eq!(g.shared_sight(Crew::under(ANN)).board.in_play.len(), 3, "between them they see everything");
+    assert!(g.sight(ANN).words().any(|(id, _)| id == bobs));
+    assert_eq!(g.shared_sight(Crew::under(ANN)).words().count(), 3, "between them they see everything");
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn a_crewmates_word_wakes_you_from_rum() {
 }
 
 #[test]
-fn a_tool_goes_to_the_last_side_and_everyone_on_it() {
+fn a_tool_goes_to_the_last_crew_and_everyone_in_it() {
     // Ann has nothing, but her crew is ahead of Cat.
     for (bobs, winner) in [("zebras", Crew::under(CAT)), ("cat", Crew::under(ANN))] {
         let mut g = game(Config { party: true, curses: vec![], ..Config::default() });
@@ -143,7 +143,7 @@ fn a_tool_goes_to_the_last_side_and_everyone_on_it() {
             own(&mut g, CAT, "gazebos");
             own(&mut g, CAT, "pilfer");
         }
-        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline)));
+        let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline())));
         let got = got.flatten().find_map(|e| if let Event::Equipped { crew, tool } = e { Some((crew, tool)) } else { None });
         let (crew, tool) = got.unwrap();
         assert_eq!(crew, winner);

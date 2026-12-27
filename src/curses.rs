@@ -138,7 +138,8 @@ impl Game {
         }
     }
 
-    /// Free every tile from its curse, in the bag too.
+    /// Free every tile from its curse, in the bag too. For tests that place their own.
+    #[doc(hidden)]
     pub fn lift_curses(&mut self) {
         self.board.tiles.iter_mut().chain(self.bag.tiles_mut()).for_each(|t| t.curse = None);
     }

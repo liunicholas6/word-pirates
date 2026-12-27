@@ -137,7 +137,7 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
             fish_at = g.current().map_or(u64::MAX, |c| now + levels[c.0 as usize].fish_delay(&mut rng));
         }
         let next = ideas.iter().enumerate().filter_map(|(i, x)| x.as_ref().map(|x| (x.call_at, i))).min();
-        let end = fish_at.min(g.clock.deadline);
+        let end = fish_at.min(g.clock.deadline());
         match next {
             Some((at, i)) if at <= end => {
                 now = at;

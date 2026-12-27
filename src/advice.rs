@@ -1,6 +1,6 @@
 //! Pointing things out: the Treasure Map and the Bounty License.
 
-use crate::board::{Board, Word, WordId};
+use crate::board::{Word, WordId};
 use crate::bot::{plays, Play};
 use crate::crew::Crew;
 use crate::dict::{Dictionary, Entry};
@@ -79,24 +79,24 @@ impl Bounty {
         Self { word, answer: answer.into(), given: 0 }
     }
 
-    /// The loose letters that would do it, if the word is on this board.
-    pub fn letters(&self, board: &Board) -> Option<Counts> {
-        board.letters_added(&self.answer, self.word)
+    /// The loose letters that would do it, if the word is in sight.
+    pub fn letters(&self, sight: &Sight) -> Option<Counts> {
+        sight.letters_added(&self.answer, self.word)
     }
 
-    pub fn ready(&self, board: &Board) -> bool {
-        self.letters(board).is_some_and(|l| l.fits_in(&board.pot_counts()))
+    pub fn ready(&self, sight: &Sight) -> bool {
+        self.letters(sight).is_some_and(|l| l.fits_in(&sight.pot_counts()))
     }
 
     /// The letters are there, or may still turn up.
-    pub fn possible(&self, board: &Board, to_come: &Counts) -> bool {
-        self.letters(board).is_some_and(|l| l.fits_in(&(board.pot_counts() + *to_come)))
+    pub fn possible(&self, sight: &Sight, to_come: &Counts) -> bool {
+        self.letters(sight).is_some_and(|l| l.fits_in(&(sight.pot_counts() + *to_come)))
     }
 
-    /// The letters were all there, until somebody `used` some of them, which left this board.
-    pub fn missed(&self, used: &Counts, board: &Board) -> bool {
-        let pot = board.pot_counts();
-        self.letters(board).is_some_and(|l| l.fits_in(&(*used + pot)) && !l.fits_in(&pot))
+    /// The letters were all there, until somebody `used` some of them, which left what is in sight.
+    pub fn missed(&self, used: &Counts, sight: &Sight) -> bool {
+        let pot = sight.pot_counts();
+        self.letters(sight).is_some_and(|l| l.fits_in(&(*used + pot)) && !l.fits_in(&pot))
     }
 
     /// Give away one more letter.
@@ -143,7 +143,7 @@ struct Worth {
 
 /// Every well-known word that can take `target` with 1 or 2 loose letters, now or later.
 fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &Word) -> Vec<Taker<'a>> {
-    let (have, pot) = (Counts::of(&target.text), sight.board.pot_counts());
+    let (have, pot) = (Counts::of(&target.text), sight.pot_counts());
     let reach = have + pot + *to_come;
     let len = (target.text.len() + 1).max(sight.min_len as usize)..=target.text.len() + 2;
     dict.between(&have, &reach, len, KNOWN)
@@ -161,15 +161,14 @@ fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &Wo
 /// also keeps it from being stolen. The letters are either there already or still to come. A bounty
 /// that is already up stays for as long as it's true, unless another one could be used right away.
 pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty]) -> Vec<Bounty> {
-    let pot = sight.board.pot_counts();
+    let pot = sight.pot_counts();
     let appeal = |t: &Taker| Appeal {
         needs: t.needs,
         chance: chance(&t.letters, &pot, to_come),
         frequency: t.entry.frequency,
     };
     let mut found: Vec<(Worth, Bounty)> = sight
-        .board
-        .words_in_play()
+        .words()
         .filter_map(|(id, w)| {
             let takers = takers(dict, sight, to_come, w);
             let best = takers.iter().max_by_key(|t| appeal(t))?;

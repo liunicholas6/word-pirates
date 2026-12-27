@@ -13,6 +13,7 @@ use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
+use std::time::Duration;
 
 /// The game is split into this many parts. Each but the first brings one tool, until it's over.
 const PARTS: u16 = 4;
@@ -20,7 +21,7 @@ const PARTS: u16 = 4;
 const AWARD_GAP: usize = 5;
 /// The game stops to announce a tool until everybody has read about it. This is only so that someone
 /// who walked away doesn't hold it up forever.
-pub const AWARD_MS: u64 = 30_000;
+pub const AWARD_PAUSE: Duration = Duration::from_secs(30);
 /// How many treasures a map leads to.
 const TREASURES: u8 = 3;
 

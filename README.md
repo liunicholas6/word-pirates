@@ -180,7 +180,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 
 | Where | What |
 | --- | --- |
-| `src/game.rs` | The rules. No clocks or networking, so it's easy to test |
+| `src/game.rs` | The rules. The caller says what time it is, and there's no networking, so it's easy to test |
 | `src/config.rs` | The settings of a game |
 | `src/board.rs` | What's on the table: loose tiles, words and players |
 | `src/bag.rs` | The tiles that are still to be fished |
