@@ -192,6 +192,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .score { margin-left: auto; font: 800 1.45rem/1 var(--text); color: var(--bone); font-variant-numeric: tabular-nums; }
 .words { display: flex; flex-wrap: wrap; gap: .4rem .6rem; }
 .word { display: inline-flex; gap: 1px; }
+.measuring .word { overflow: clip; }
 .word.landing { visibility: hidden; }
 .deck.mine { background: var(--shallow); overflow: auto; scrollbar-width: thin; }
 .wide .mine { max-height: 30dvh; }
@@ -431,7 +432,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .word .ghosts .tile { background: none; box-shadow: none; outline: 1.5px dashed; outline-offset: -1.5px; color: inherit; }
 /* A letter's place in the new word, once the bounty has given it away. */
 .tile .order { position: absolute; right: calc(var(--s) * .06); bottom: calc(var(--s) * .12); color: #17409c; font: 800 max(.5rem, var(--s) * .3)/.8 var(--text); }
-.ghosts .tile .order { bottom: calc(var(--s) * .08); color: inherit; }
+/* Clear of the outline. */
+.ghosts .tile .order { right: calc(var(--s) * .13); bottom: calc(var(--s) * .13); color: inherit; }
 
 /* Everyone can see who has a tool. */
 .carried { flex: none; line-height: 0; animation: pulse .6s ease-in-out 4; }

@@ -56,9 +56,12 @@ export function useFit(ref: RefObject<HTMLElement | null>, fit: (el: HTMLElement
 export function useSmallerIfFull(ref: RefObject<HTMLElement | null>, small: boolean, changed: unknown[]) {
   useFit(ref, (el) => {
     const [most, least] = small ? [27, 14] : [30, 17];
+    // Tiles on their way here from elsewhere would count as words that don't fit.
+    el.classList.add("measuring");
     let size = most;
     do el.style.setProperty("--deck-tile", `${size}px`);
     while (el.scrollHeight > el.clientHeight + 1 && --size >= least);
+    el.classList.remove("measuring");
   }, changed);
 }
 
