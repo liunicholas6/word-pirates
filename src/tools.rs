@@ -6,7 +6,7 @@
 
 use crate::crew::Side;
 use crate::dict::{counts, fits, Counts, Dictionary};
-use crate::game::{sides, Config, Game, Phase, PlayerId, Reject, Tile, WordId};
+use crate::game::{Config, Game, Phase, PlayerId, Reject, Tile, WordId};
 use crate::party::subtract;
 use rand::{rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
@@ -114,7 +114,11 @@ impl Tools {
 impl Game {
     /// The tools `player` can use: their own, or their crew's.
     pub fn tools(&self, player: PlayerId) -> &[HeldTool] {
-        self.party.as_ref().and_then(|p| p.tools.held.get(&self.board.side(player))).map_or(&[], |t| t)
+        self.tools_of(self.board.side(player))
+    }
+
+    pub fn tools_of(&self, side: Side) -> &[HeldTool] {
+        self.party.as_ref().and_then(|p| p.tools.held.get(&side)).map_or(&[], |t| t)
     }
 
     pub fn has_tool(&self, player: PlayerId, tool: Tool) -> bool {
@@ -268,19 +272,27 @@ impl Game {
         tools.held.values_mut().for_each(|held| held.retain(|t| drawn < t.until));
         let student = tools.student;
         let due = tools.awards.iter().position(|(_, when)| when.contains(&drawn))?;
-        let scores: Vec<(Side, usize)> =
-            sides(&self.board, self.present()).into_iter().map(|side| (side, self.board.side_score(side))).collect();
-        let least = scores.iter().map(|s| s.1).min()?;
-        let most = scores.iter().map(|s| s.1).max()?;
-        let last: Vec<Side> = scores.iter().filter(|s| s.1 == least).map(|s| s.0).collect();
         let side = match student {
             Some(student) => self.board.side(student),
-            None if most < least + AWARD_GAP => return None,
-            None => *last.choose(&mut self.rng)?,
+            None => self.trailing_side()?,
         };
         let tools = &mut self.party.as_mut()?.tools;
         let (tool, when) = tools.awards.remove(due);
         tools.give(side, tool, when.end);
         Some((side, tool))
+    }
+
+    /// The side with the lowest score, if it's far enough behind the leader to get some help. One of them,
+    /// if several are level.
+    fn trailing_side(&mut self) -> Option<Side> {
+        let score = |side: &Side| self.board.side_score(*side);
+        let sides = self.board.sides(self.present());
+        let least = sides.iter().map(score).min()?;
+        let most = sides.iter().map(score).max()?;
+        let last: Vec<Side> = sides.into_iter().filter(|side| score(side) == least).collect();
+        if most < least + AWARD_GAP {
+            return None;
+        }
+        last.choose(&mut self.rng).copied()
     }
 }

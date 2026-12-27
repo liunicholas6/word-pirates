@@ -140,7 +140,6 @@ export interface Claim {
 
 export interface Standing {
   side: Side;
-  players: number[];
   score: number;
   longest: string;
   words: number;

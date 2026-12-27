@@ -77,7 +77,7 @@ fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
 mod tests {
     use super::*;
     use crate::crew::Crew;
-    use crate::game::BoardWord;
+    use crate::game::{BoardWord, Place};
 
     const ME: PlayerId = 1;
     const BESS: PlayerId = 2;
@@ -96,7 +96,7 @@ mod tests {
     }
 
     fn taking(steals: &[usize]) -> Plan {
-        Plan { steals: steals.to_vec(), from_pot: [0; 26], letters_from_opponents: 0, letters_from_crew: 0 }
+        Plan { steals: steals.to_vec(), from_pot: [0; 26], letters_from_opponents: 0, letters_from_own_side: 0 }
     }
 
     #[test]
@@ -129,9 +129,9 @@ mod tests {
     #[test]
     fn crewmates_count_as_one() {
         let mut b = board(&[(BESS, "tie"), (GUS, "tie")]);
-        b.crews = [(BESS, Crew::Kraken), (GUS, Crew::Kraken)].into_iter().collect();
+        b.places = [BESS, GUS].map(|p| Place::new(p, Some(Crew::Kraken))).into();
         assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false), "either way the same crew loses");
-        b.crews = [(ME, Crew::Kraken), (GUS, Crew::Kraken)].into_iter().collect();
+        b.places = [ME, GUS].map(|p| Place::new(p, Some(Crew::Kraken))).into();
         assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false), "nobody robs a crewmate if they can help it");
     }
 

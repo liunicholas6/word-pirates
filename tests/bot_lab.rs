@@ -7,7 +7,7 @@ use common::on_all_cores;
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::BTreeMap;
 use word_pirates::bot::{self, Bait, Level};
-use word_pirates::crew::{Crew, Crews};
+use word_pirates::crew::Crew;
 use word_pirates::dict::{fits, Counts, Dictionary};
 use word_pirates::game::*;
 
@@ -45,7 +45,8 @@ impl Tally {
 struct Setup<'a> {
     config: &'a Config,
     levels: &'a [Level],
-    crews: Crews,
+    /// The first this many are in a crew.
+    crew: usize,
     games: u64,
 }
 
@@ -72,12 +73,12 @@ fn run(dict: &Dictionary, setups: &[Setup]) -> Vec<Tally> {
 }
 
 fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u64) -> Tally {
-    let Setup { config, levels, crews, .. } = setup;
+    let Setup { config, levels, crew, .. } = setup;
     let n = levels.len();
     let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
     let mut rng = StdRng::seed_from_u64(seed);
-    let ids: Vec<PlayerId> = (0..n as u32).collect();
-    let mut g = Game::with_crews((*config).clone(), &ids, crews.clone(), seed, 0);
+    let places: Vec<Place> = (0..n).map(|i| Place::new(i as u32, (i < *crew).then_some(Crew::Kraken))).collect();
+    let mut g = Game::with_crews((*config).clone(), &places, seed, 0);
     let mut now = 0u64;
     let mut ideas: Vec<Option<(String, u64, u64)>> = vec![None; n];
     let mut fish_at;
@@ -123,11 +124,9 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
     }
     let table = g.standings();
     t.gap += table[0].score - table[table.len() - 1].score;
-    for s in table {
-        for p in s.players {
-            t.score[p as usize] += g.board.score(p);
-            t.wins[p as usize] += (s.rank == 1) as u32;
-        }
+    for p in 0..n {
+        t.score[p] += g.board.score(p as u32);
+        t.wins[p] += table.iter().any(|s| s.rank == 1 && s.side == g.board.side(p as u32)) as u32;
     }
     t.secs += now / 1000;
     t
@@ -157,7 +156,7 @@ fn lab() {
         ("easy, medium, hard", vec![Easy, Medium, Hard], 20),
     ];
     let config = Config::default();
-    let setups: Vec<_> = lineups.iter().map(|(_, levels, games)| Setup { config: &config, levels, crews: Crews::default(), games: *games }).collect();
+    let setups: Vec<_> = lineups.iter().map(|(_, levels, games)| Setup { config: &config, levels, crew: 0, games: *games }).collect();
     for ((name, _, games), t) in lineups.iter().zip(run(&dict, &setups)) {
         report(name, &t, *games);
     }
@@ -178,7 +177,7 @@ fn party_lab() {
     setups.push(("tools only", Config { curses: vec![], ..lots.clone() }));
     setups.push(("lots", lots));
     let all: Vec<_> = lineups.iter().flat_map(|l| setups.iter().map(move |(name, config)| (l, name, config))).collect();
-    let tallies = run(&dict, &all.iter().map(|(levels, _, config)| Setup { config, levels, crews: Crews::default(), games: GAMES }).collect::<Vec<_>>());
+    let tallies = run(&dict, &all.iter().map(|(levels, _, config)| Setup { config, levels, crew: 0, games: GAMES }).collect::<Vec<_>>());
     for ((levels, name, _), t) in all.iter().zip(tallies) {
         let avg: Vec<_> = t.score.iter().map(|s| s / GAMES as usize).collect();
         println!("{levels:?} {name}: wins {:?} of {GAMES}, average letters {avg:?}, {} s a game", t.wins, t.secs / GAMES);
@@ -196,16 +195,13 @@ fn crew_lab() {
     let configs = [("normal", Config::default()), ("party", party)];
     // The first two are the crew.
     let lineups = [vec![Easy, Medium, Medium], vec![Easy, Medium, Hard], vec![Easy, Medium, Easy, Hard]];
-    let crews = || -> [(&str, Crews); 2] {
-        [("alone", Crews::default()), ("crew", [(0, Crew::Kraken), (1, Crew::Kraken)].into_iter().collect())]
-    };
     let mut names = vec![];
     let mut setups = vec![];
     for levels in &lineups {
         for (mode, config) in &configs {
-            for (name, crews) in crews() {
+            for (name, crew) in [("alone", 0), ("crew", 2)] {
                 names.push(format!("{levels:?} {mode}, {name}"));
-                setups.push(Setup { config, levels, crews, games: GAMES });
+                setups.push(Setup { config, levels, crew, games: GAMES });
             }
         }
     }

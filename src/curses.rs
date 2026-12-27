@@ -161,7 +161,9 @@ impl Game {
 
     /// Words hidden from `player` by Fog: the oldest of the opponents', whoever holds them.
     pub fn fogged(&self, player: PlayerId) -> Vec<WordId> {
-        let mut others: Vec<WordId> = self.board.words.iter().filter(|w| self.board.side(w.owner) != self.board.side(player)).map(|w| w.id).collect();
+        let side = self.board.side(player);
+        let theirs = self.board.words.iter().filter(|w| self.board.side(w.owner) != side);
+        let mut others: Vec<WordId> = theirs.map(|w| w.id).collect();
         others.sort_unstable();
         others.truncate(fog_hides(self.stacks(player, Curse::Fog), others.len()));
         others

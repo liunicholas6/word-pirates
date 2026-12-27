@@ -1,10 +1,10 @@
 import { useState } from "preact/hooks";
-import { CREWS, sideName, together } from "./crew";
+import { CREWS, isOn, sideName, together } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
 import { CURSES } from "./party";
-import type { Claim, Curse, Player, Steal } from "./protocol";
+import type { Claim, Curse, Player, Side, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
 export function Results({ you, state, steals, send, leave }: Table) {
@@ -13,6 +13,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
   const who = (id: number) => state.players.find((p) => p.id === id);
   const name = (id: number) => (id === you ? "You" : (who(id)?.name ?? "Someone"));
   const standings = game.standings ?? [];
+  const members = (side: Side) => state.players.filter((p) => isOn(p, side));
   const winners = standings.filter((s) => s.rank === 1 && s.score > 0);
   const host = state.host === you;
   const marks = new Map(game.marks);
@@ -20,7 +21,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
   const stolen = (c: Claim) => c.took.filter((t) => !together(state.players, t.owner, c.player)).reduce((n, t) => n + t.word.length, 0);
   const heist = game.claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
   const thefts = (id: number) => game.claims.filter((c) => c.player === id && stolen(c) > 0).length;
-  const [thief] = standings.flatMap((s) => s.players).sort((a, b) => thefts(b) - thefts(a));
+  const [thief] = standings.flatMap((s) => members(s.side)).sort((a, b) => thefts(b.id) - thefts(a.id));
 
   const ask = (id: number) => {
     setAsked(asked === id ? null : id);
@@ -61,7 +62,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
 
   // You win, your crew wins, the Krakens win, Bess wins.
   const [winner] = winners;
-  const verb = winner && winner.players.includes(you) === "crew" in winner.side ? "wins" : "win";
+  const verb = winner && members(winner.side).some((p) => p.id === you) === "crew" in winner.side ? "wins" : "win";
   const title = !winners.length
     ? "Nobody called a word"
     : winners.length > 1
@@ -71,7 +72,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
   return (
     <main class="results">
       <header>
-        <div class="flags">{winners.flatMap((w) => w.players).map((id) => <PlayerFlag key={id} flag={who(id)?.flag ?? 0} size={72} />)}</div>
+        <div class="flags">{winners.flatMap((w) => members(w.side)).map((p) => <PlayerFlag key={p.id} flag={p.flag} size={72} />)}</div>
         <h1>{title}</h1>
         <div class="actions">
           {state.coach ? (
@@ -102,7 +103,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
                   <span class="score">{s.score}</span>
                 </div>
               )}
-              {s.players.map((id) => hand(who(id)!))}
+              {members(s.side).map(hand)}
             </li>
           ))}
         </ol>
@@ -120,10 +121,10 @@ export function Results({ you, state, steals, send, leave }: Table) {
             <Letters text={heist.word} />
           </div>
         )}
-        {thief !== undefined && thefts(thief) > 0 && (
+        {thief && thefts(thief.id) > 0 && (
           <div>
             <h2>Most steals</h2>
-            <p>{name(thief)}, with {thefts(thief)}.</p>
+            <p>{name(thief.id)}, with {thefts(thief.id)}.</p>
           </div>
         )}
         {game.missed.length > 0 && (

@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 use word_pirates::advice::treasure;
-use word_pirates::crew::{Crew, Crews, Side};
+use word_pirates::crew::{Crew, Side};
 use word_pirates::curses::Curse;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::*;
@@ -20,8 +20,8 @@ fn dict() -> &'static Dictionary {
 }
 
 fn game(config: Config) -> Game {
-    let crews: Crews = [(ANN, Crew::Kraken), (BOB, Crew::Kraken)].into_iter().collect();
-    let mut g = Game::with_crews(config, &[ANN, BOB, CAT], crews, 7, 0);
+    let places = [(ANN, Some(Crew::Kraken)), (BOB, Some(Crew::Kraken)), (CAT, None)].map(|(p, crew)| Place::new(p, crew));
+    let mut g = Game::with_crews(config, &places, 7, 0);
     if let Some(party) = &mut g.party {
         party.curses.tiles.clear();
     }
@@ -52,7 +52,7 @@ fn a_crew_wins_with_its_combined_score() {
     own(&mut g, BOB, "ring");
     own(&mut g, CAT, "zebra");
     let s = g.standings();
-    assert_eq!((s.len(), s[0].side, &s[0].players[..]), (2, KRAKEN, &[ANN, BOB][..]));
+    assert_eq!((s.len(), s[0].side), (2, KRAKEN));
     assert_eq!((s[0].score, s[0].words, &*s[0].longest, s[0].rank), (7, 2, "ring", 1));
     assert_eq!((s[1].side, s[1].score, s[1].rank), (Side::Alone(CAT), 5, 2));
     // Someone who leaves still counts, as their words stay on the table.

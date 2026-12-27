@@ -6,7 +6,6 @@
 
 use crate::game::PlayerId;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// The crews that players can sign up for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,18 +25,8 @@ pub enum Side {
     Alone(PlayerId),
 }
 
-/// Who is in which crew. Anyone else sails alone.
-#[derive(Clone, Debug, Default)]
-pub struct Crews(HashMap<PlayerId, Crew>);
-
-impl Crews {
-    pub fn side(&self, player: PlayerId) -> Side {
-        self.0.get(&player).map_or(Side::Alone(player), |&crew| Side::Crew(crew))
-    }
-}
-
-impl FromIterator<(PlayerId, Crew)> for Crews {
-    fn from_iter<I: IntoIterator<Item = (PlayerId, Crew)>>(members: I) -> Self {
-        Self(members.into_iter().collect())
+impl Side {
+    pub fn of(player: PlayerId, crew: Option<Crew>) -> Self {
+        crew.map_or(Side::Alone(player), Side::Crew)
     }
 }

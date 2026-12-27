@@ -70,7 +70,7 @@ impl Game {
         let pot = self.board.pot.iter().filter(|t| !down.contains(&t.id)).copied().collect();
         let min_len = players.iter().map(|&p| self.ballast(p).unwrap_or(self.config.min_len)).min();
         Sight {
-            board: Board { pot, words, crews: self.board.crews.clone() },
+            board: Board { pot, words, places: self.board.places.clone() },
             forms: self.config.form_rule,
             min_len: min_len.unwrap_or(self.config.min_len),
         }

@@ -3,13 +3,13 @@
 use crate::advice::{self, most_given, Bounty};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_MS};
-use crate::crew::{Crew, Crews, Side};
+use crate::crew::{Crew, Side};
 use crate::curses::Curse;
 use crate::dict::{counts, letters, Counts, Dictionary};
-use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, PlayerId, Reject, Tile, WordId};
+use crate::game::{BoardWord, Claim, Config, Event, Game, Phase, PlayerId, Reject, Place, Tile, WordId};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
-use crate::party::{how_known, subtract};
+use crate::party::{how_known, subtract, Sight};
 use crate::pause::PauseReason;
 use crate::protocol::*;
 use crate::tools::{HeldTool, Tool, WaitsFor};
@@ -80,6 +80,33 @@ impl Finds {
         let word = word.trim().to_ascii_lowercase();
         let bounty = self.bounties.iter().find(|b| counts(&b.answer) == counts(&word));
         bounty.is_some_and(|b| game.queue_steal(player, &word, b.word, dict).is_ok())
+    }
+}
+
+/// A look at the board for the tools that a side has.
+struct Search {
+    side: Side,
+    /// Somebody on that side.
+    player: PlayerId,
+    sight: Sight,
+    /// Letters that may still turn up.
+    to_come: Counts,
+    /// They have a Treasure Map.
+    map: bool,
+    /// They have a Bounty License.
+    license: bool,
+    /// What was found before. It stays up until the new finds are in.
+    was: Finds,
+}
+
+impl Search {
+    fn run(&self, dict: &Dictionary) -> Finds {
+        let Self { sight, was, .. } = self;
+        Finds {
+            map: self.map.then(|| advice::treasure(dict, sight, self.player, was.map.as_deref())).flatten(),
+            more: if self.map { was.more } else { 0 },
+            bounties: if self.license { advice::bounties(dict, sight, &self.to_come, &was.bounties) } else { vec![] },
+        }
     }
 }
 
@@ -520,15 +547,14 @@ impl Room {
     fn start(&mut self) {
         let now = self.now();
         self.players.retain(|p| !p.left);
-        let ids: Vec<PlayerId> = self.players.iter().map(|p| p.id).collect();
         self.game = Some(match &mut self.coach {
             Some(c) => {
                 *c = Coach::new(c.lesson, c.player, c.bot);
                 Game::lesson(c.lesson, c.player, c.bot, self.rng.gen(), now)
             }
             None => {
-                let crews: Crews = self.players.iter().filter_map(|p| Some((p.id, p.crew?))).collect();
-                Game::with_crews(self.config.clone(), &ids, crews, self.rng.gen(), now)
+                let places: Vec<_> = self.players.iter().map(|p| Place::new(p.id, p.crew)).collect();
+                Game::with_crews(self.config.clone(), &places, self.rng.gen(), now)
             }
         });
         self.missed.clear();
@@ -839,9 +865,8 @@ impl Room {
         if over {
             let game = self.game.as_ref().unwrap();
             self.missed = bot::missed(&self.dict, &game.board, &game.config);
-            let winners: Vec<PlayerId> =
-                game.standings().into_iter().filter(|s| s.rank == 1 && s.score > 0).flat_map(|s| s.players).collect();
-            self.players.iter_mut().filter(|p| winners.contains(&p.id)).for_each(|p| p.wins += 1);
+            let winners: Vec<Side> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.side).collect();
+            self.players.iter_mut().filter(|p| winners.contains(&game.board.side(p.id))).for_each(|p| p.wins += 1);
         }
         if let (Some(claim), Some(game)) = (&claim, &self.game) {
             let by = game.board.side(claim.player);
@@ -874,40 +899,35 @@ impl Room {
                 }
             }
         }
-        let mut watchers = vec![];
-        let has_tools = |side: Side| playing && game.members(side).any(|p| !game.tools(p).is_empty());
-        self.finds.retain(|&side, _| has_tools(side));
-        let mut sides = vec![];
-        for p in self.players.iter().filter(|p| playing && !p.left && p.bot.is_none()) {
-            let side = game.board.side(p.id);
-            let (map, license) = (game.has_tool(p.id, Tool::TreasureMap), game.has_tool(p.id, Tool::BountyLicense));
-            // Crewmates share what their tools find, so one of them is enough to look for.
-            if (map || license) && !sides.contains(&side) {
-                sides.push(side);
-                // What was found before stays up until the new finds are in.
-                let was = self.finds.get(&side).cloned().unwrap_or_default();
-                watchers.push((p.id, side, game.shared_sight(side), game.to_come(side), was, map, license));
-            }
-        }
-        if thinkers.is_empty() && watchers.is_empty() {
+        self.finds.retain(|&side, _| playing && !game.tools_of(side).is_empty());
+        let searches = if playing { self.searches(game) } else { vec![] };
+        if thinkers.is_empty() && searches.is_empty() {
             return;
         }
         let (dict, bait) = (self.dict.clone(), self.bait.clone());
         let (tx, version) = (self.tx.clone(), self.version);
         tokio::task::spawn_blocking(move || {
-            for (player, side, sight, to_come, was, map, license) in watchers {
-                let finds = Finds {
-                    map: map.then(|| advice::treasure(&dict, &sight, player, was.map.as_deref())).flatten(),
-                    more: if map { was.more } else { 0 },
-                    bounties: if license { advice::bounties(&dict, &sight, &to_come, &was.bounties) } else { vec![] },
-                };
-                let _ = tx.blocking_send(Cmd::Finds { side, version, finds });
+            for search in searches {
+                let _ = tx.blocking_send(Cmd::Finds { side: search.side, version, finds: search.run(&dict) });
             }
             for (player, level, sight) in thinkers {
                 let idea = bot::look(&dict, &bait, &sight, player, level, &mut rand::thread_rng());
                 let _ = tx.blocking_send(Cmd::BotIdea { player, version, idea });
             }
         });
+    }
+
+    /// What there is to find for the tools that people have. Crewmates share what theirs find.
+    fn searches(&self, game: &Game) -> Vec<Search> {
+        let people = self.players.iter().filter(|p| !p.left && p.bot.is_none()).map(|p| p.id);
+        let search = |side| {
+            let has = |tool| game.tools_of(side).iter().any(|t| t.tool == tool);
+            let (map, license) = (has(Tool::TreasureMap), has(Tool::BountyLicense));
+            let (sight, to_come) = (game.shared_sight(side), game.to_come(side));
+            let player = game.members(side).next().filter(|_| map || license)?;
+            Some(Search { side, player, sight, to_come, map, license, was: self.finds.get(&side).cloned().unwrap_or_default() })
+        };
+        game.board.sides(people).into_iter().filter_map(search).collect()
     }
 
     // ------------------------------------------------------------------ bots
