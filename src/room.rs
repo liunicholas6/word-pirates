@@ -19,6 +19,7 @@ use crate::protocol::*;
 use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
@@ -26,6 +27,9 @@ use tokio::time::Instant;
 
 pub const MAX_PLAYERS: usize = 8;
 const MAX_ROOMS: usize = 200;
+/// How many of those one visitor can have open. A household or a school often shares an address, so this
+/// leaves space for everyone there.
+const MAX_ROOMS_EACH: usize = 20;
 /// A disconnected player's turn is fished for them after this long.
 const ABSENT_FISH_MS: u64 = 2000;
 /// The host has this long to come back before someone else takes over.
@@ -106,10 +110,20 @@ pub struct RoomHandle {
 
 // ---------------------------------------------------------------------------- directory
 
+/// Where on the internet somebody is playing from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Visitor(pub IpAddr);
+
+struct OpenRoom {
+    handle: RoomHandle,
+    /// Not known on a home network.
+    opened_by: Option<Visitor>,
+}
+
 pub struct Harbor {
     dict: Arc<Dictionary>,
     bait: Arc<Bait>,
-    rooms: Mutex<HashMap<String, RoomHandle>>,
+    rooms: Mutex<HashMap<String, OpenRoom>>,
 }
 
 impl Harbor {
@@ -119,14 +133,15 @@ impl Harbor {
     }
 
     pub fn find(&self, code: &str) -> Option<RoomHandle> {
-        self.rooms.lock().unwrap().get(&code.trim().to_ascii_uppercase()).cloned()
+        self.rooms.lock().unwrap().get(&code.trim().to_ascii_uppercase()).map(|r| r.handle.clone())
     }
 
-    pub fn open(self: &Arc<Self>) -> Result<RoomHandle, ErrorKind> {
+    pub fn open(self: &Arc<Self>, visitor: Option<Visitor>) -> Result<RoomHandle, ErrorKind> {
         // Consonants only, so codes never spell anything.
         const LETTERS: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
         let mut rooms = self.rooms.lock().unwrap();
-        if rooms.len() >= MAX_ROOMS {
+        let theirs = rooms.values().filter(|r| visitor.is_some() && r.opened_by == visitor).count();
+        if rooms.len() >= MAX_ROOMS || theirs >= MAX_ROOMS_EACH {
             return Err(ErrorKind::TooManyRooms);
         }
         let mut rng = rand::thread_rng();
@@ -138,7 +153,7 @@ impl Harbor {
         };
         let (tx, rx) = mpsc::channel(256);
         let handle = RoomHandle { code: code.clone(), tx: tx.clone() };
-        rooms.insert(code.clone(), handle.clone());
+        rooms.insert(code.clone(), OpenRoom { handle: handle.clone(), opened_by: visitor });
         let harbor = self.clone();
         let room = Room::new(code.clone(), self.dict.clone(), self.bait.clone(), tx);
         tokio::spawn(async move {
