@@ -18,7 +18,7 @@ const PROBLEMS: Record<ErrorKind, string> = {
   no_such_room: "That room isn't open. Check the code with whoever started it.",
   room_full: "That room already has 8 players.",
   too_many_rooms: "The server is hosting as many rooms as it can. Try again in a while.",
-  too_many_rooms_each: "Too many rooms are open from your internet connection. Try again in a while.",
+  too_many_rooms_from_address: "Too many rooms are open from your internet connection. Try again in a while.",
   removed: "The host removed you from the room.",
   replaced: "You're playing in another tab or on another device.",
   bad_message: "",

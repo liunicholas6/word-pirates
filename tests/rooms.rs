@@ -165,11 +165,11 @@ async fn the_game_waits_while_everyone_is_gone() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn one_visitor_cannot_take_every_room() {
+async fn one_address_cannot_take_every_room() {
     let h = harbor();
-    let [greedy, other] = [1, 2].map(|n| Some(Visitor([203, 0, 113, n].into())));
+    let [greedy, other] = [1, 2].map(|n| Some(Address([203, 0, 113, n].into())));
     while h.open(greedy).is_ok() {}
-    assert_eq!(h.open(greedy).err(), Some(ErrorKind::TooManyRoomsEach));
+    assert_eq!(h.open(greedy).err(), Some(ErrorKind::TooManyRoomsFromAddress));
     assert!(h.open(other).is_ok());
     // On a home network, where nobody's address is known, only the total counts.
     for _ in 0..50 {
