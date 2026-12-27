@@ -152,6 +152,8 @@ export interface Offer {
   word: string;
   /** The words that each way takes. Best first: that one is taken if time runs out. */
   ways: number[][];
+  /** The letters in each of those words, in alphabetical order. Also for words lost in Fog. */
+  letters: Record<number, string>;
 }
 
 export interface Game {

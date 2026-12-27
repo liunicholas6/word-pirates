@@ -211,7 +211,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           </div>
           {!slots.length && <p>No loose tiles</p>}
         </div>
-        {choice && <ChoicePrompt by={name(choice.player)} picking={picking} words={game.words} ends={received + choice.ms_left} />}
+        {choice && <ChoicePrompt by={name(choice.player)} picking={picking} ends={received + choice.ms_left} />}
         {wide ? (
           <div class="turnline">
             {turn}
