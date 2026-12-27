@@ -396,12 +396,12 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
 }
 
-/// What a Bounty License shows A, as words and letters.
 /// The whole board, as if nothing were hidden.
 fn everything(g: &Game) -> Sight {
     Sight::plain(&g.board, &g.config)
 }
 
+/// What a Bounty License shows A, as words and letters.
 fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
     bounties(dict(), &g.sight(A), &g.to_come(Crew::under(A)), up)
 }
