@@ -5,7 +5,7 @@ use crate::bag::Bag;
 use crate::board::{Board, Place, PlayerId, Tile, TileId, Word, WordId};
 use crate::clock::{Clock, PauseReason};
 use crate::config::Config;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::curses::{curse_some, Sleep};
 use crate::dict::Dictionary;
 use crate::hindsight::{History, Moment};
@@ -60,19 +60,19 @@ pub enum Phase {
 pub enum Event {
     Fish { player: PlayerId, tile: TileId, timed_out: bool },
     Claim(WordId),
-    /// Party mode: whichever side is last got some help.
-    Equipped { side: Side, tool: Tool },
+    /// Party mode: whichever crew is last got some help.
+    Equipped { crew: Crew, tool: Tool },
     LastCall,
     Over,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Standing {
-    pub side: Side,
+    pub crew: Crew,
     pub score: usize,
     pub longest: String,
     pub words: usize,
-    /// Tied sides share a rank only if every tie-break is level too.
+    /// Tied crews share a rank only if every tie-break is level too.
     pub rank: usize,
 }
 
@@ -110,12 +110,12 @@ struct LastClaim {
 const TOO_LATE_MS: u64 = 4000;
 
 impl Game {
-    /// A game where everyone sails alone.
+    /// A game where everyone plays for themselves.
     pub fn new(config: Config, players: &[PlayerId], seed: u64, now: u64) -> Self {
-        Self::with_crews(config, &players.iter().map(|&p| Place::new(p, None)).collect::<Vec<_>>(), seed, now)
+        Self::with_crews(config, &players.iter().map(|&p| Place::new(p, Crew::under(p))).collect::<Vec<_>>(), seed, now)
     }
 
-    /// A game where some players may be in crews.
+    /// A game where players may share a crew.
     pub fn with_crews(config: Config, places: &[Place], seed: u64, now: u64) -> Self {
         let mut game = Self::set_up(config, places, seed, now);
         if game.config.party {
@@ -135,7 +135,7 @@ impl Game {
     /// A lesson for `player`, against `bot`. No tile is cursed until the player gets a curse (see
     /// `Game::curse`).
     pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
-        let mut game = Self::set_up(lesson.config(), &[player, bot].map(|p| Place::new(p, None)), seed, now);
+        let mut game = Self::set_up(lesson.config(), &[player, bot].map(|p| Place::new(p, Crew::under(p))), seed, now);
         game.rig(lesson.tiles());
         game.party = game.config.party.then(|| Party::for_lesson(player, game.config.tiles));
         game
@@ -205,9 +205,9 @@ impl Game {
         self.board.places.iter().filter(|s| s.present).map(|s| s.player)
     }
 
-    /// The players on `side` who are still in the game.
-    pub fn members(&self, side: Side) -> impl Iterator<Item = PlayerId> + '_ {
-        self.present().filter(move |&p| self.board.side(p) == side)
+    /// The players on `crew` who are still in the game.
+    pub fn members(&self, crew: Crew) -> impl Iterator<Item = PlayerId> + '_ {
+        self.present().filter(move |&p| self.board.crew_of(p) == crew)
     }
 
     /// Remember the board for the questions people ask afterwards.
@@ -215,11 +215,21 @@ impl Game {
         self.history.record(Moment { at: now, pot: self.board.pot_counts(), words: self.board.in_play.clone() });
     }
 
-    /// Sit a newcomer at the end of the turn order, or bring back someone who left.
-    pub fn add_player(&mut self, player: PlayerId) {
-        match self.board.places.iter_mut().find(|s| s.player == player) {
-            Some(s) => s.present = true,
-            None => self.board.places.push(Place::new(player, None)),
+    /// Whether `player` has a place at the table, even if they've left it.
+    pub fn has_place(&self, player: PlayerId) -> bool {
+        self.turn_order().any(|p| p == player)
+    }
+
+    /// Sit a newcomer at the end of the turn order.
+    pub fn add_player(&mut self, player: PlayerId, crew: Crew) {
+        debug_assert!(!self.has_place(player));
+        self.board.places.push(Place::new(player, crew));
+    }
+
+    /// Someone who left takes their place again, if they had one.
+    pub fn bring_back(&mut self, player: PlayerId) {
+        if let Some(place) = self.board.places.iter_mut().find(|s| s.player == player) {
+            place.present = true;
         }
     }
 
@@ -274,12 +284,12 @@ impl Game {
             events.push(Event::LastCall);
         }
         self.restart_clock(now);
-        if let Some((side, tool)) = self.tile_drawn() {
-            let e = Event::Equipped { side, tool };
+        if let Some((crew, tool)) = self.tile_drawn() {
+            let e = Event::Equipped { crew, tool };
             self.log.push(e.clone());
             events.push(e);
             if !self.party.as_ref().is_some_and(|p| p.tools.in_a_lesson()) {
-                self.clock.pause(PauseReason::Award { side, tool, ready: vec![] }, AWARD_PAUSE, now);
+                self.clock.pause(PauseReason::Award { crew, tool, ready: vec![] }, AWARD_PAUSE, now);
             }
         }
         self.record(now);
@@ -396,15 +406,15 @@ impl Game {
     pub fn standings(&self) -> Vec<Standing> {
         let mut rows: Vec<(Standing, Option<WordId>)> = self
             .board
-            .sides(self.turn_order())
+            .crews(self.turn_order())
             .into_iter()
-            .map(|side| {
-                let longest = self.board.words_of_side(side).max_by_key(|(id, w)| (w.text.len(), Reverse(*id)));
+            .map(|crew| {
+                let longest = self.board.words_of_crew(crew).max_by_key(|(id, w)| (w.text.len(), Reverse(*id)));
                 let row = Standing {
-                    side,
-                    score: self.board.side_score(side),
+                    crew,
+                    score: self.board.crew_score(crew),
                     longest: longest.map(|(_, w)| w.text.clone()).unwrap_or_default(),
-                    words: self.board.words_of_side(side).count(),
+                    words: self.board.words_of_crew(crew).count(),
                     rank: 0,
                 };
                 (row, longest.map(|(id, _)| id))

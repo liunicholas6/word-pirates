@@ -7,7 +7,7 @@ use word_pirates::advice::{bounties, treasure, Bounty};
 use word_pirates::board::*;
 use word_pirates::bot;
 use word_pirates::config::*;
-use word_pirates::crew::Side;
+use word_pirates::crew::Crew;
 use word_pirates::curses::*;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
@@ -279,7 +279,7 @@ fn bots_only_see_what_their_curses_allow() {
         g
     };
     let mut g = board();
-    let list = |s: &Sight| -> Vec<String> { bot::plays(dict(), s, A, 35, 8).into_iter().map(|p| p.word).collect() };
+    let list = |s: &Sight| -> Vec<String> { bot::plays(dict(), s, Crew::under(A), 35, 8).into_iter().map(|p| p.word).collect() };
     let (all, allowed) = (list(&everything(&g)), list(&g.sight(A)));
     assert!(allowed.len() > 10 && allowed.len() < all.len(), "{} of {}", allowed.len(), all.len());
     for w in &all {
@@ -290,7 +290,7 @@ fn bots_only_see_what_their_curses_allow() {
             assert!(matches!(e, Err(Reject::Ballast { .. })), "{w}: {e:?}");
         }
     }
-    let tip = treasure(dict(), &g.sight(A), A, None).unwrap();
+    let tip = treasure(dict(), &g.sight(A), Crew::under(A), None).unwrap();
     assert!(call(&mut g, A, &tip, 9000).is_ok(), "{tip}");
 }
 
@@ -314,16 +314,16 @@ fn building_on_a_cursed_word_doesnt_lift_the_curse() {
 // ---------------------------------------------------------------------------- tools
 
 /// Play on without anyone calling a word, and note when tools are given out and to whom.
-fn play_out(g: &mut Game) -> Vec<(u16, Side, Tool)> {
+fn play_out(g: &mut Game) -> Vec<(u16, Crew, Tool)> {
     let mut given = vec![];
     while g.phase == Phase::Fishing {
         for e in g.tick(g.clock.deadline()) {
-            if let Event::Equipped { side, tool } = e {
+            if let Event::Equipped { crew, tool } = e {
                 assert!(g.log.contains(&e), "everybody is told");
-                for player in g.members(side) {
+                for player in g.members(crew) {
                     assert_eq!(g.tools(player).iter().map(|t| t.tool).collect::<Vec<_>>(), [tool], "one at a time");
                 }
-                given.push((g.drawn(), side, tool));
+                given.push((g.drawn(), crew, tool));
             }
         }
     }
@@ -338,7 +338,7 @@ fn whoever_is_last_gets_a_tool_every_quarter_but_the_first() {
         own(&mut g, A, "zebra", None, 0);
         own(&mut g, B, "cat", None, 0);
         let given = play_out(&mut g);
-        assert_eq!(given.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), [36, 72, 108].map(|n| (n, Side::Alone(C))));
+        assert_eq!(given.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), [36, 72, 108].map(|n| (n, Crew::under(C))));
         assert_eq!(given.iter().map(|x| x.2).collect::<HashSet<_>>().len(), 3, "each kind once");
         assert_eq!(g.tools(C).len(), 1, "the last one stays through last call");
         first.insert(given[0].2);
@@ -346,7 +346,7 @@ fn whoever_is_last_gets_a_tool_every_quarter_but_the_first() {
     assert_eq!(first.len(), 3, "in any order");
     let mut g = Game::new(Config { party: true, tiles: 60, tools: vec![Tool::Spyglass], ..Config::default() }, &[A, B], 1, 0);
     own(&mut g, B, "zebra", None, 0);
-    assert_eq!(play_out(&mut g), [15, 30, 45].map(|n| (n, Side::Alone(A), Tool::Spyglass)));
+    assert_eq!(play_out(&mut g), [15, 30, 45].map(|n| (n, Crew::under(A), Tool::Spyglass)));
 }
 
 #[test]
@@ -385,13 +385,13 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     own(&mut g, B, "tea", None, 0);
     own(&mut g, B, "ring", None, 0);
     g.put_in_pot("dogs");
-    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), A, now).unwrap();
-    let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), A, 0, 15).iter().find(|p| p.word == w).unwrap().swing;
+    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), Crew::under(A), now).unwrap();
+    let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), Crew::under(A), 0, 15).iter().find(|p| p.word == w).unwrap().swing;
     let best = look(&g, None);
-    let most = bot::plays(dict(), &g.sight(A), A, 40, 9).iter().map(|p| p.swing).max().unwrap();
+    let most = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).iter().map(|p| p.swing).max().unwrap();
     assert!(worth(&g, &best) == most && most > worth(&g, "dog") + 3, "{best}");
     assert_eq!(look(&g, Some("dog")), best, "worth moving for");
-    let near = bot::plays(dict(), &g.sight(A), A, 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
+    let near = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
     assert_eq!(look(&g, Some(&near.word)), near.word, "not worth moving for");
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
 }
@@ -403,7 +403,7 @@ fn everything(g: &Game) -> Sight {
 
 /// What a Bounty License shows A, as words and letters.
 fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
-    bounties(dict(), &g.sight(A), &g.to_come(Side::Alone(A)), up)
+    bounties(dict(), &g.sight(A), &g.to_come(Crew::under(A)), up)
 }
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
@@ -428,7 +428,7 @@ fn a_bounty_license_is_about_the_three_best_words() {
         let mut g = party(&[A, B]);
         own(&mut g, if word == "stain" { A } else { B }, &word, None, 0);
         g.put_in_pot(&letters);
-        let found = bot::plays(dict(), &g.sight(A), A, 40, 6);
+        let found = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 6);
         assert!(found.iter().any(|x| x.took == [&*word] && x.word.len() == word.len() + 1), "{word} + {letters}");
     }
     let mut g = party(&[A, B]);
@@ -458,7 +458,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     let mut asked = vec![];
     while g.phase != Phase::Over {
         // Work out what is left the hard way: by playing on.
-        let to_come = g.to_come(Side::Alone(A));
+        let to_come = g.to_come(Crew::under(A));
         assert_eq!(to_come.total(), g.tiles_left() as usize);
         let up = look_up(&g, &[]);
         for p in &up {
@@ -485,10 +485,10 @@ fn face_down_tiles_are_still_to_come() {
     for t in tiles(&g, cat) {
         g.board.tiles[t].curse = Some(Curse::Rum);
     }
-    let before = g.to_come(Side::Alone(A));
+    let before = g.to_come(Crew::under(A));
     g.tick(g.clock.deadline());
-    assert_eq!((g.face_down(A).len(), g.to_come(Side::Alone(A))), (1, before));
-    assert_ne!(g.to_come(Side::Alone(B)), before);
+    assert_eq!((g.face_down(A).len(), g.to_come(Crew::under(A))), (1, before));
+    assert_ne!(g.to_come(Crew::under(B)), before);
 }
 
 #[test]
@@ -604,7 +604,7 @@ fn party_games_hold_together() {
                 let p = *players.choose(&mut rng).unwrap();
                 // Now and then, something a bot would see: always legal once awake.
                 let seen_by_bot = (i == 0 && g.asleep(p).is_none())
-                    .then(|| bot::plays(dict(), &g.sight(p), p, 45, 6))
+                    .then(|| bot::plays(dict(), &g.sight(p), Crew::under(p), 45, 6))
                     .and_then(|all| all.choose(&mut rng).map(|x| x.word.clone()));
                 let w = seen_by_bot.clone().unwrap_or_else(|| common.choose(&mut rng).unwrap().to_string());
                 match g.call(p, &w, now, dict()) {
@@ -623,10 +623,10 @@ fn party_games_hold_together() {
                     continue;
                 }
                 let t = std::time::Instant::now();
-                for bounty in bounties(dict(), &g.sight(p), &g.to_come(Side::Alone(p)), &[]) {
+                for bounty in bounties(dict(), &g.sight(p), &g.to_come(Crew::under(p)), &[]) {
                     assert!(g.board.in_play.contains(&bounty.word));
                 }
-                if let Some(w) = treasure(dict(), &g.sight(p), p, None).filter(|_| g.asleep(p).is_none()) {
+                if let Some(w) = treasure(dict(), &g.sight(p), Crew::under(p), None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());

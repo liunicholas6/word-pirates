@@ -21,9 +21,8 @@ export interface Config {
   tools: Tool[];
 }
 
-export type Crew = "kraken" | "siren" | "tempest" | "marlin";
-/** Whoever wins or loses as one. */
-export type Side = { crew: Crew } | { alone: number };
+/** A crew goes by the id of its captain (see `crewUnder`). */
+export type Crew = number & { readonly kind: "crew" };
 
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
@@ -90,7 +89,7 @@ export interface Steal {
 
 export type LogEntry =
   | ({ kind: "claim" } & Claim)
-  | { kind: "equipped"; side: Side; tool: Tool };
+  | { kind: "equipped"; crew: Crew; tool: Tool };
 
 export const BAG_SIZE = { bananagrams: 144, scrabble: 98 };
 
@@ -104,10 +103,14 @@ export interface Player {
   name: string;
   flag: number;
   bot: Level | null;
-  /** Without one they sail alone. */
-  crew: Crew | null;
+  /** Everyone is in one. Those who play for themselves are its captain and only member. */
+  crew: Crew;
+  /** What they named the crew they're the captain of. */
+  crew_name: string | null;
   online: boolean;
   left: boolean;
+  /** They joined during the game and still have to pick a crew. */
+  boarding: boolean;
   score: number;
   wins: number;
 }
@@ -139,7 +142,7 @@ export interface Claim {
 }
 
 export interface Standing {
-  side: Side;
+  crew: Crew;
   score: number;
   longest: string;
   words: number;
@@ -152,10 +155,10 @@ export type Pause = {
   ms_left: number;
 } & (Award | Choice);
 
-/** Everyone is told that `side` got a tool, and `ready` lists who is done reading. */
+/** Everyone is told that `crew` got a tool, and `ready` lists who is done reading. */
 export interface Award {
   kind: "award";
-  side: Side;
+  crew: Crew;
   tool: Tool;
   ready: number[];
 }
@@ -197,7 +200,7 @@ export interface Game {
   marks: [number, Curse][];
   /** The curses I have. */
   curses: HeldCurse[];
-  /** The tools that I or my crew have, and what they show. */
+  /** The tools that my crew has, and what they show. */
   tools: HeldTool[];
   /** Who can use which tools. A crew's are listed for each of its members. */
   holders: { player: number; tool: Tool; tiles: number }[];
@@ -263,7 +266,8 @@ export type ClientMsg =
   | { t: "config"; config: Config }
   | { t: "add_bot"; level: Level }
   | { t: "remove"; player: number }
-  | { t: "enlist"; player: number; crew: Crew | null };
+  | { t: "enlist"; player: number; crew: Crew }
+  | { t: "name_crew"; name: string };
 
 /** What can open a connection. */
 export type Hello = ClientMsg & { t: "create" | "join" | "learn" };

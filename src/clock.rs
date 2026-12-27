@@ -3,7 +3,7 @@
 
 use crate::board::PlayerId;
 use crate::choice::Choice;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::tools::Tool;
 use std::time::Duration;
 
@@ -22,9 +22,9 @@ pub struct Pause {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PauseReason {
-    /// Everyone is told that `side` got a tool.
+    /// Everyone is told that `crew` got a tool.
     Award {
-        side: Side,
+        crew: Crew,
         tool: Tool,
         /// Who is done reading.
         ready: Vec<PlayerId>,

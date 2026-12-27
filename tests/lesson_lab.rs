@@ -10,6 +10,7 @@ use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use word_pirates::board::PlayerId;
 use word_pirates::bot::{self, Bait, Level};
 use word_pirates::config::Config;
+use word_pirates::crew::Crew;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::{Event, Game, Phase};
 use word_pirates::lesson::{Lesson, Step};
@@ -89,7 +90,7 @@ fn lap(dict: &Dictionary, bait: &Bait, tiles: &str, lesson: Lesson, learner: Lev
             _ => {
                 now = fish;
                 // Look at what there is to do just before the next tile.
-                let found = bot::plays(dict, &g.sight(YOU), YOU, 45, 7);
+                let found = bot::plays(dict, &g.sight(YOU), Crew::under(YOU), 45, 7);
                 let easy = found.iter().any(|p| p.took.len() == 1 && p.swing > p.word.len() && p.word.len() == p.took[0].len() + 1);
                 l.easy_steal += easy as u8 as f64;
                 l.any += !found.is_empty() as u8 as f64;

@@ -1,12 +1,12 @@
 //! Pirate tools, the other half of party mode.
 //!
-//! Tools belong to a side, not to tiles. Every quarter of the game but the first starts with one for
-//! whichever side is last, and everybody is told. In a crew, everyone can use it. It lends a skill that
+//! Tools belong to a crew, not to tiles. Every quarter of the game but the first starts with one for
+//! whichever crew is last, and everybody is told. Everyone in the crew can use it. It lends a skill that
 //! good players have, until the quarter is over. What the Treasure Map and the Bounty License point out is in `advice.rs`.
 
 use crate::board::{PlayerId, WordId};
 use crate::config::Config;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::dict::Dictionary;
 use crate::game::{Game, Phase, Reject};
 use rand::{rngs::StdRng, seq::SliceRandom};
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 /// The game is split into this many parts. Each but the first brings one tool, until it's over.
 const PARTS: u16 = 4;
-/// It goes to whichever side is last, once they are at least this many letters behind the leader.
+/// It goes to whichever crew is last, once they are at least this many letters behind the leader.
 const AWARD_GAP: usize = 5;
 /// The game stops to announce a tool until everybody has read about it. This is only so that someone
 /// who walked away doesn't hold it up forever.
@@ -41,7 +41,7 @@ impl Tool {
     pub const ALL: [Tool; 3] = [Tool::Spyglass, Tool::BountyLicense, Tool::TreasureMap];
 }
 
-/// A tool that a side has.
+/// A tool that a crew has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldTool {
     pub tool: Tool,
@@ -75,7 +75,7 @@ pub struct Dropped {
 
 /// Who has which tools, and which are still to come.
 pub struct Tools {
-    held: HashMap<Side, Vec<HeldTool>>,
+    held: HashMap<Crew, Vec<HeldTool>>,
     /// Tools still to come, and when, in tiles drawn. In a close game one waits until somebody is
     /// far enough behind, or goes to nobody if its part of the game ends first.
     awards: Vec<(Tool, Range<u16>)>,
@@ -119,20 +119,20 @@ impl Tools {
         self.student.is_some()
     }
 
-    fn give(&mut self, side: Side, tool: Tool, until: u16) {
+    fn give(&mut self, crew: Crew, tool: Tool, until: u16) {
         let treasures = (tool == Tool::TreasureMap).then_some(TREASURES);
-        self.held.entry(side).or_default().push(HeldTool { tool, until, treasures });
+        self.held.entry(crew).or_default().push(HeldTool { tool, until, treasures });
     }
 }
 
 impl Game {
     /// The tools `player` can use: their own, or their crew's.
     pub fn tools(&self, player: PlayerId) -> &[HeldTool] {
-        self.tools_of(self.board.side(player))
+        self.tools_of(self.board.crew_of(player))
     }
 
-    pub fn tools_of(&self, side: Side) -> &[HeldTool] {
-        self.party.as_ref().and_then(|p| p.tools.held.get(&side)).map_or(&[], |t| t)
+    pub fn tools_of(&self, crew: Crew) -> &[HeldTool] {
+        self.party.as_ref().and_then(|p| p.tools.held.get(&crew)).map_or(&[], |t| t)
     }
 
     pub fn has_tool(&self, player: PlayerId, tool: Tool) -> bool {
@@ -141,16 +141,16 @@ impl Game {
 
     /// Give `player` a tool, along with their crew, until this many tiles have been drawn.
     pub fn give_tool(&mut self, player: PlayerId, tool: Tool, until: u16) {
-        let side = self.board.side(player);
+        let crew = self.board.crew_of(player);
         if let Some(party) = &mut self.party {
-            party.tools.give(side, tool, until);
+            party.tools.give(crew, tool, until);
         }
     }
 
     /// `player` took the word that their Treasure Map, or their crew's, led to. After a few of those it's used up.
     pub fn found_treasure(&mut self, player: PlayerId) {
-        let side = self.board.side(player);
-        if let Some(held) = self.party.as_mut().and_then(|p| p.tools.held.get_mut(&side)) {
+        let crew = self.board.crew_of(player);
+        if let Some(held) = self.party.as_mut().and_then(|p| p.tools.held.get_mut(&crew)) {
             held.iter_mut().filter_map(|t| t.treasures.as_mut()).for_each(|n| *n -= 1);
             held.retain(|t| t.treasures != Some(0));
         }
@@ -276,31 +276,31 @@ impl Game {
     }
 
     /// A tile was drawn: a tool may be used up, and it may be time for a new one. Returns who got it.
-    pub(crate) fn tile_drawn(&mut self) -> Option<(Side, Tool)> {
+    pub(crate) fn tile_drawn(&mut self) -> Option<(Crew, Tool)> {
         let drawn = self.drawn();
         // The last one stays through last call.
         let tools = &mut self.party.as_mut().filter(|_| self.phase == Phase::Fishing)?.tools;
         tools.held.values_mut().for_each(|held| held.retain(|t| drawn < t.until));
         let student = tools.student;
         let due = tools.awards.iter().position(|(_, when)| when.contains(&drawn))?;
-        let side = match student {
-            Some(student) => self.board.side(student),
-            None => self.trailing_side()?,
+        let crew = match student {
+            Some(student) => self.board.crew_of(student),
+            None => self.trailing_crew()?,
         };
         let tools = &mut self.party.as_mut()?.tools;
         let (tool, when) = tools.awards.remove(due);
-        tools.give(side, tool, when.end);
-        Some((side, tool))
+        tools.give(crew, tool, when.end);
+        Some((crew, tool))
     }
 
-    /// The side with the lowest score, if it's far enough behind the leader to get some help. One of them,
+    /// The crew with the lowest score, if it's far enough behind the leader to get some help. One of them,
     /// if several are level.
-    fn trailing_side(&mut self) -> Option<Side> {
-        let score = |side: &Side| self.board.side_score(*side);
-        let sides = self.board.sides(self.present());
-        let least = sides.iter().map(score).min()?;
-        let most = sides.iter().map(score).max()?;
-        let last: Vec<Side> = sides.into_iter().filter(|side| score(side) == least).collect();
+    fn trailing_crew(&mut self) -> Option<Crew> {
+        let score = |crew: &Crew| self.board.crew_score(*crew);
+        let crews = self.board.crews(self.present());
+        let least = crews.iter().map(score).min()?;
+        let most = crews.iter().map(score).max()?;
+        let last: Vec<Crew> = crews.into_iter().filter(|crew| score(crew) == least).collect();
         if most < least + AWARD_GAP {
             return None;
         }

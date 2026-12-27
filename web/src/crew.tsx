@@ -1,43 +1,83 @@
 // Pirate crews: players who win or lose together. The rules live in src/crew.rs.
-import type { Crew, Player, Side } from "./protocol";
+import { useState } from "preact/hooks";
+import type { Crew, Player } from "./protocol";
 
-export const CREWS: Record<Crew, string> = {
-  kraken: "Krakens",
-  siren: "Sirens",
-  tempest: "Tempests",
-  marlin: "Marlins",
-};
+/** The crew that this player is or would be the captain of. */
+export const crewUnder = (captain: number) => captain as Crew;
+const isCaptain = (p: Player) => p.crew === crewUnder(p.id);
 
-export const sideOf = (p: Player): Side => (p.crew ? { crew: p.crew } : { alone: p.id });
-const same = (a: Side, b: Side) => ("crew" in a ? "crew" in b && a.crew === b.crew : "alone" in b && a.alone === b.alone);
-export const isOn = (p: Player, side: Side) => same(sideOf(p), side);
+const captainOf = (crew: Crew, players: Player[]) => players.find((p) => crewUnder(p.id) === crew);
+export const membersOf = (crew: Crew, players: Player[]) => players.filter((p) => p.crew === crew);
 
-/** Whether these two win or lose together. Everyone is on their own side. */
-export function together(players: Player[], a: number, b: number) {
-  const [first, second] = [a, b].map((id) => players.find((p) => p.id === id));
-  return !!first && !!second && isOn(first, sideOf(second));
+/** Whether this player is in this crew. */
+export const isIn = (id: number, crew: Crew, players: Player[]) => membersOf(crew, players).some((p) => p.id === id);
+
+/** Whether these two win or lose together. */
+export const together = (players: Player[], a: number, b: number) =>
+  players.some((p) => p.id === a && isIn(b, p.crew, players));
+
+/** What it's called until its captain comes up with something. */
+const plainName = (crew: Crew, players: Player[]) => `${captainOf(crew, players)?.name ?? "Someone"}'s crew`;
+export const crewName = (crew: Crew, players: Player[]) => captainOf(crew, players)?.crew_name ?? plainName(crew, players);
+
+/** Whether to show it as a crew, with its name and color. A crew of one without a name looks like just its captain. */
+export const standsOut = (crew: Crew, players: Player[]) =>
+  membersOf(crew, players).length > 1 || !!captainOf(crew, players)?.crew_name;
+
+/** What to call a crew at the start of a sentence, as `you` would hear it. */
+export function callCrew(crew: Crew, you: number, players: Player[]) {
+  const mine = isIn(you, crew, players);
+  if (standsOut(crew, players)) return mine ? "Your crew" : crewName(crew, players);
+  return mine ? "You" : (captainOf(crew, players)?.name ?? "Someone");
 }
 
-/** What to call a side at the start of a sentence, as `you` would hear it. */
-export function sideName(side: Side, you: number, players: Player[]) {
-  const mine = players.some((p) => p.id === you && isOn(p, side));
-  if ("crew" in side) return mine ? "Your crew" : `The ${CREWS[side.crew]}`;
-  return mine ? "You" : (players.find((p) => p.id === side.alone)?.name ?? "Someone");
-}
+/** The news that a crew has won. */
+export const winLine = (crew: Crew, you: number, players: Player[]) =>
+  `${callCrew(crew, you, players)} ${isIn(you, crew, players) && !standsOut(crew, players) ? "win" : "wins"}`;
 
-/** The same players, with everyone's crewmates right behind them. */
-export function byCrew(players: Player[]) {
-  const sides = players.map(sideOf);
-  const first = (p: Player) => sides.findIndex((side) => isOn(p, side));
-  return [...players].sort((a, b) => first(a) - first(b));
-}
+/** All crews, in the order of their first players. */
+export const crewsOf = (players: Player[]) => [...new Set(players.map((p) => p.crew))];
+
+/** The class that gives a crew its color, which goes with its captain's flag. */
+export const crewColor = (crew: Crew, players: Player[]) => `crew${captainOf(crew, players)?.flag ?? 0}`;
+
+/** Their score together. This is what wins. */
+export const crewScore = (crew: Crew, players: Player[]) => membersOf(crew, players).reduce((sum, p) => sum + p.score, 0);
 
 /** The crew somebody is in, and the score that counts for it. */
 export function CrewTag({ crew, players }: { crew: Crew; players: Player[] }) {
-  const score = players.filter((p) => p.crew === crew).reduce((sum, p) => sum + p.score, 0);
+  const name = crewName(crew, players);
+  const score = crewScore(crew, players);
   return (
-    <span class={`crewtag ${crew}`} role="img" aria-label={`${CREWS[crew]}: ${score} letters together`} title="Their score together. This is what wins.">
-      <span>{CREWS[crew]}</span><b>{score}</b>
+    <span class={`crewtag ${crewColor(crew, players)}`} role="img" aria-label={`${name}: ${score} letters together`} title={`${name}. Their score together is what wins.`}>
+      <span>{name}</span><b>{score}</b>
     </span>
+  );
+}
+
+/** Where a captain names their crew. */
+export function CrewNamer({ crew, players, rename }: { crew: Crew; players: Player[]; rename(name: string): void }) {
+  // Until they're done typing. Other people's changes to the room shouldn't get in the way.
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      class="crewname" aria-label="Name of your crew" placeholder="Name your crew" maxLength={20} spellcheck={false}
+      value={draft ?? captainOf(crew, players)?.crew_name ?? ""}
+      onInput={(e) => setDraft(e.currentTarget.value)}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      onChange={(e) => (rename(e.currentTarget.value), setDraft(null))}
+    />
+  );
+}
+
+/** Whether a player is the captain of their own crew, or whose lackey they are. */
+export function RolePicker({ player, players, enlist }: { player: Player; players: Player[]; enlist(crew: Crew): void }) {
+  const captains = players.filter((p) => isCaptain(p) && p.id !== player.id);
+  if (!captains.length) return null;
+  return (
+    <select aria-label={`What ${player.name} is`} value={player.crew} onChange={(e) => enlist(crewUnder(+e.currentTarget.value))}>
+      <option value={player.id}>Captain</option>
+      {captains.map((c) => <option key={c.id} value={c.id}>Lackey of {c.name}</option>)}
+    </select>
   );
 }

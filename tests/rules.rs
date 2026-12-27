@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 use word_pirates::board::*;
 use word_pirates::config::*;
-use word_pirates::crew::Side;
+use word_pirates::crew::Crew;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
 use word_pirates::protocol::{ClaimView, TakenWord};
@@ -383,7 +383,7 @@ fn ties_go_to_the_longest_word_then_the_earliest() {
     own(&mut g, C, "stream");
     own(&mut g, B, "zoning");
     let s = g.standings();
-    assert_eq!(s.iter().map(|r| (r.side, r.score, r.rank)).collect::<Vec<_>>(), [(C, 1), (B, 2), (A, 3)].map(|(p, rank)| (Side::Alone(p), 6, rank)));
+    assert_eq!(s.iter().map(|r| (r.crew, r.score, r.rank)).collect::<Vec<_>>(), [(C, 1), (B, 2), (A, 3)].map(|(p, rank)| (Crew::under(p), 6, rank)));
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn rude_words_can_be_called_but_never_suggested() {
     assert!(d.contains("crap") && d.get("crap").unwrap().frequency < 28);
     let mut g = game(&[A]);
     g.put_in_pot("crap");
-    let found = word_pirates::bot::plays(d, &g.sight(A), A, 28, 15);
+    let found = word_pirates::bot::plays(d, &g.sight(A), Crew::under(A), 28, 15);
     assert!(found.iter().any(|p| p.word == "carp") && found.iter().all(|p| p.word != "crap"));
     assert!(g.call(A, "crap", 0, d).is_ok());
 }

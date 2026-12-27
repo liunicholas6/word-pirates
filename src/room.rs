@@ -7,7 +7,7 @@ use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_PAUSE};
 use crate::clock::{ms, PauseReason};
 use crate::config::Config;
-use crate::crew::{Crew, Side};
+use crate::crew::{Crew, Role};
 use crate::curses::Curse;
 use crate::dict::Dictionary;
 use crate::game::{Event, Game, Phase, Reject};
@@ -50,10 +50,10 @@ pub enum Cmd {
     Msg { seat: Seat, msg: ClientMsg },
     Gone { seat: Seat },
     BotIdea { player: PlayerId, version: u64, idea: Option<Idea> },
-    Finds { side: Side, version: u64, finds: Finds },
+    Finds { crew: Crew, version: u64, finds: Finds },
 }
 
-/// What a side's tools have found for them.
+/// What a crew's tools have found for them.
 #[derive(Clone, Default)]
 pub struct Finds {
     map: Map,
@@ -68,11 +68,9 @@ impl Finds {
     }
 }
 
-/// What a side's tools are given to work out new finds.
+/// What a crew's tools are given to work out new finds.
 struct Survey {
-    side: Side,
-    /// Somebody on that side.
-    player: PlayerId,
+    crew: Crew,
     sight: Sight,
     to_come: Counts,
     /// What was found before stays up until the new finds are in.
@@ -83,9 +81,9 @@ struct Survey {
 
 impl Survey {
     fn look(self, dict: &Dictionary) -> Finds {
-        let Self { player, sight, side: _, to_come, was, has_map, has_license } = self;
+        let Self { crew, sight, to_come, was, has_map, has_license } = self;
         let map = has_map.then(|| {
-            let treasure = advice::treasure(dict, &sight, player, was.map.treasure.as_deref());
+            let treasure = advice::treasure(dict, &sight, crew, was.map.treasure.as_deref());
             was.map.moved_to(treasure)
         });
         let bounties = has_license.then(|| advice::bounties(dict, &sight, &to_come, &was.bounties));
@@ -161,8 +159,8 @@ struct Player {
     flag: u8,
     conn: Option<(u64, Outbox)>,
     bot: Option<Bot>,
-    /// Without one they sail alone. Changes only in the lobby.
-    crew: Option<Crew>,
+    /// Settled once they have a place in a game, which keeps a copy of their crew in `Place`.
+    role: Role,
     left: bool,
     wins: u32,
 }
@@ -183,6 +181,20 @@ struct Plan {
 impl Player {
     fn online(&self) -> bool {
         self.bot.is_some() || self.conn.is_some()
+    }
+
+    fn crew(&self) -> Crew {
+        match self.role {
+            Role::Captain { .. } => Crew::under(self.id),
+            Role::Lackey { of } => of,
+        }
+    }
+
+    fn crew_name(&self) -> Option<&str> {
+        match &self.role {
+            Role::Captain { crew_name } => crew_name.as_deref(),
+            Role::Lackey { .. } => None,
+        }
     }
 }
 
@@ -208,7 +220,7 @@ struct Room {
     missed: Vec<Play>,
     /// Answers to "how could this have been stolen?", worked out once each.
     steals: HashMap<WordId, Vec<Steal>>,
-    finds: HashMap<Side, Finds>,
+    finds: HashMap<Crew, Finds>,
     /// This room is a lesson.
     coach: Option<Coach>,
     next_id: u64,
@@ -300,17 +312,12 @@ impl Room {
         let id = PlayerId(self.fresh_id() as u32);
         let token = new_token();
         let bot = bot.map(|level| Bot { level, idea: None, fish_at: NEVER });
-        self.players.push(Player { id, name, token, flag, conn: None, bot, crew: None, left: false, wins: 0 });
-        if let Some(g) = self.game.as_mut().filter(|g| g.phase != Phase::Over) {
-            g.add_player(id);
-        }
+        self.players.push(Player { id, name, token, flag, conn: None, bot, role: Role::Captain { crew_name: None }, left: false, wins: 0 });
         Some(id)
     }
 
     fn unique_name(&self, name: &str) -> String {
-        let clean: String = name.chars().filter(|c| !c.is_control()).collect();
-        let clean: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(16).collect();
-        let base = if clean.is_empty() { "Sailor".to_string() } else { clean };
+        let base = tidy_name(name, 16).unwrap_or_else(|| "Sailor".to_string());
         let taken = |n: &str| self.players.iter().any(|p| !p.left && p.name.eq_ignore_ascii_case(n));
         (1..)
             .map(|i| if i == 1 { base.clone() } else { format!("{base} {i}") })
@@ -333,7 +340,7 @@ impl Room {
                     send(&old, &ServerMsg::Error { error: ErrorKind::Replaced });
                 }
                 if let Some(g) = self.game.as_mut().filter(|g| g.phase != Phase::Over) {
-                    g.add_player(id);
+                    g.bring_back(id);
                 }
                 (id, PeopleKind::Returned)
             }
@@ -366,14 +373,14 @@ impl Room {
     fn vacate(&mut self, id: PlayerId) {
         let now = self.now();
         match self.game.as_mut() {
-            Some(g) if g.turn_order().any(|p| p == id) => {
+            Some(g) if g.has_place(id) => {
                 g.remove_player(id, now);
                 if let Some(p) = self.player(id) {
                     p.left = true;
                     p.conn = None;
                 }
             }
-            _ => self.players.retain(|p| p.id != id),
+            _ => self.forget(|p| p.id == id),
         }
         self.events.push(RoomEvent::People { kind: PeopleKind::Left, player: id });
         self.dirty = true;
@@ -386,6 +393,65 @@ impl Room {
         if self.host == id {
             self.pass_host();
         }
+    }
+
+    /// These players are gone for good, and don't have words on the table.
+    fn forget(&mut self, gone: impl Fn(&Player) -> bool) {
+        let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.players).into_iter().partition(gone);
+        self.players = stay;
+        for p in gone {
+            if let Role::Captain { crew_name } = p.role {
+                self.pass_command(p.id, crew_name);
+            }
+        }
+    }
+
+    /// A captain has left their crew. The first of their lackeys takes over, and the crew keeps its name.
+    fn pass_command(&mut self, captain: PlayerId, crew_name: Option<String>) {
+        let old = Crew::under(captain);
+        let mut lackeys = self.players.iter_mut().filter(|p| p.role == Role::Lackey { of: old });
+        let Some(heir) = lackeys.next() else { return };
+        heir.role = Role::Captain { crew_name };
+        let of = Crew::under(heir.id);
+        lackeys.for_each(|p| p.role = Role::Lackey { of });
+    }
+
+    /// `player` joins this crew. If it's their own, they leave the one they were in.
+    fn enlist(&mut self, player: PlayerId, crew: Crew) {
+        let exists = player == crew.captain() || self.players.iter().any(|p| p.crew() == crew);
+        let Some(p) = self.player(player).filter(|p| exists && p.crew() != crew) else { return };
+        let role = match crew.captain() == player {
+            true => Role::Captain { crew_name: None },
+            false => Role::Lackey { of: crew },
+        };
+        if let Role::Captain { crew_name } = std::mem::replace(&mut p.role, role) {
+            self.pass_command(player, crew_name);
+        }
+        self.dirty = true;
+    }
+
+    /// Whether this player joined during the game and still has to pick a crew. Until then they only watch.
+    fn is_boarding(&self, player: PlayerId) -> bool {
+        self.game.as_ref().is_some_and(|g| g.phase != Phase::Over && !g.has_place(player))
+    }
+
+    /// Somebody who is boarding picks their own crew, or one that still has players, and joins the game.
+    fn come_aboard(&mut self, player: PlayerId, crew: Crew) {
+        let Some(game) = &self.game else { return };
+        if crew.captain() != player && game.members(crew).next().is_none() {
+            return;
+        }
+        self.enlist(player, crew);
+        self.take_place(player);
+    }
+
+    /// Sit a newcomer at the table, with the crew they're in.
+    fn take_place(&mut self, player: PlayerId) {
+        let Some(crew) = self.player(player).map(|p| p.crew()) else { return };
+        if let Some(game) = &mut self.game {
+            game.add_player(player, crew);
+        }
+        self.board_changed();
     }
 
     fn pass_host(&mut self) {
@@ -435,9 +501,9 @@ impl Room {
             Cmd::Msg { seat, msg } if self.is_live(seat) => self.message(seat.player, msg),
             Cmd::Msg { .. } => {}
             Cmd::BotIdea { player, version, idea } => self.bot_idea(player, version, idea),
-            Cmd::Finds { side, version, finds } => {
+            Cmd::Finds { crew, version, finds } => {
                 if version == self.version {
-                    self.finds.insert(side, finds);
+                    self.finds.insert(crew, finds);
                     self.dirty = true;
                 }
             }
@@ -484,8 +550,12 @@ impl Room {
             ClientMsg::Leave => self.vacate(id),
             ClientMsg::Steals { word } => self.explain(id, word),
             ClientMsg::Enlist { player, crew } if (is_host || player == id) && self.game.is_none() => {
-                if let Some(p) = self.player(player) {
-                    p.crew = crew;
+                self.enlist(player, crew);
+            }
+            ClientMsg::Enlist { player, crew } if player == id && self.is_boarding(id) => self.come_aboard(id, crew),
+            ClientMsg::NameCrew { name } if self.game.is_none() => {
+                if let Some(Player { role: Role::Captain { crew_name }, .. }) = self.player(id) {
+                    *crew_name = tidy_name(&name, 20);
                     self.dirty = true;
                 }
             }
@@ -505,7 +575,7 @@ impl Room {
                     self.events.push(RoomEvent::People { kind: PeopleKind::Joined, player });
                     self.dirty = true;
                     if playing {
-                        self.board_changed();
+                        self.take_place(player);
                     }
                 }
             }
@@ -526,7 +596,7 @@ impl Room {
             }
             ClientMsg::ToLobby if is_host && self.game.is_some() && !playing => {
                 self.game = None;
-                self.players.retain(|p| !p.left);
+                self.forget(|p| p.left);
                 self.dirty = true;
             }
             _ => {}
@@ -535,14 +605,14 @@ impl Room {
 
     fn start(&mut self) {
         let now = self.now();
-        self.players.retain(|p| !p.left);
+        self.forget(|p| p.left);
         self.game = Some(match &mut self.coach {
             Some(c) => {
                 *c = Coach::new(c.lesson, c.player, c.bot);
                 Game::lesson(c.lesson, c.player, c.bot, self.rng.gen(), now)
             }
             None => {
-                let places: Vec<_> = self.players.iter().map(|p| Place::new(p.id, p.crew)).collect();
+                let places: Vec<_> = self.players.iter().map(|p| Place::new(p.id, p.crew())).collect();
                 Game::with_crews(self.config.clone(), &places, self.rng.gen(), now)
             }
         });
@@ -687,7 +757,7 @@ impl Room {
     /// says why the next tile won't.
     fn queue(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
-        let bounty = self.finds.get(&game.board.side(id)).and_then(|f| f.bounty_for(word));
+        let bounty = self.finds.get(&game.board.crew_of(id)).and_then(|f| f.bounty_for(word));
         game.queue(id, word, &self.dict)
             .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))?;
         self.dirty = true;
@@ -734,15 +804,15 @@ impl Room {
     /// `id` made `word`, which led to these events.
     fn took(&mut self, id: PlayerId, word: &str, events: Vec<Event>) {
         let Some(game) = &mut self.game else { return };
-        let side = game.board.side(id);
+        let crew = game.board.crew_of(id);
         // Any word made of the marked letters will do. Bots don't look at the map, so if there's nobody
         // else to read it, all of their words count.
-        let only_bots = !self.players.iter().any(|p| p.bot.is_none() && !p.left && game.board.side(p.id) == side);
-        let map = self.finds.get(&side).and_then(|f| f.map.treasure.as_ref());
+        let only_bots = !self.players.iter().any(|p| p.bot.is_none() && !p.left && game.board.crew_of(p.id) == crew);
+        let map = self.finds.get(&crew).and_then(|f| f.map.treasure.as_ref());
         if only_bots || map.is_some_and(|m| Counts::of(m) == Counts::of(&word.to_ascii_lowercase())) {
             game.found_treasure(id);
             // The next treasure starts over.
-            if let Some(finds) = self.finds.get_mut(&side) {
+            if let Some(finds) = self.finds.get_mut(&crew) {
                 finds.map = Map::default();
             }
         }
@@ -784,7 +854,7 @@ impl Room {
     fn resume_if_all_ready(&mut self) {
         let pause = self.game.as_ref().and_then(|g| g.clock.current_pause());
         let Some(PauseReason::Award { ready, .. }) = pause.map(|p| &p.why) else { return };
-        let mut here = self.players.iter().filter(|p| p.conn.is_some()).peekable();
+        let mut here = self.players.iter().filter(|p| p.conn.is_some() && !self.is_boarding(p.id)).peekable();
         if here.peek().is_some() && here.all(|p| ready.contains(&p.id)) {
             self.resume();
         }
@@ -854,16 +924,16 @@ impl Room {
         if over {
             let game = self.game.as_ref().unwrap();
             self.missed = bot::missed(&self.dict, &game.board, &game.config);
-            let winners: Vec<Side> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.side).collect();
-            self.players.iter_mut().filter(|p| winners.contains(&game.board.side(p.id))).for_each(|p| p.wins += 1);
+            let winners: Vec<Crew> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.crew).collect();
+            self.players.iter_mut().filter(|p| winners.contains(&game.board.crew_of(p.id))).for_each(|p| p.wins += 1);
         }
         let caller = claim.zip(self.game.as_ref()).map(|(word, g)| g.board.words[word].owner);
         if let (Some(word), Some(player), Some(game)) = (claim, caller, &self.game) {
             self.finds.values_mut().for_each(|f| f.map.reveal());
             let used = game.board.loose_letters(word);
-            let by = game.board.side(player);
-            for (&side, finds) in self.finds.iter_mut().filter(|(&side, _)| side != by) {
-                let sight = game.shared_sight(side);
+            let by = game.board.crew_of(player);
+            for (&crew, finds) in self.finds.iter_mut().filter(|(&crew, _)| crew != by) {
+                let sight = game.shared_sight(crew);
                 finds.bounties.iter_mut().filter(|b| b.missed(&used, &sight)).for_each(Bounty::reveal);
             }
         }
@@ -892,7 +962,7 @@ impl Room {
                 }
             }
         }
-        self.finds.retain(|&side, _| playing && !game.tools_of(side).is_empty());
+        self.finds.retain(|&crew, _| playing && !game.tools_of(crew).is_empty());
         let surveys = if playing { self.surveys(game) } else { vec![] };
         if thinkers.is_empty() && surveys.is_empty() {
             return;
@@ -901,8 +971,8 @@ impl Room {
         let (tx, version) = (self.tx.clone(), self.version);
         tokio::task::spawn_blocking(move || {
             for survey in surveys {
-                let (side, finds) = (survey.side, survey.look(&dict));
-                let _ = tx.blocking_send(Cmd::Finds { side, version, finds });
+                let (crew, finds) = (survey.crew, survey.look(&dict));
+                let _ = tx.blocking_send(Cmd::Finds { crew, version, finds });
             }
             for (player, level, sight) in thinkers {
                 let idea = bot::look(&dict, &bait, &sight, player, level, &mut rand::thread_rng());
@@ -911,17 +981,17 @@ impl Room {
         });
     }
 
-    /// One for each side that has people on it and a tool to give them advice.
+    /// One for each crew that has people on it and a tool to give them advice.
     fn surveys(&self, game: &Game) -> Vec<Survey> {
         let people = self.players.iter().filter(|p| !p.left && p.bot.is_none()).map(|p| p.id);
-        let survey = |side| {
-            let has = |tool| game.tools_of(side).iter().any(|t| t.tool == tool);
+        let survey = |crew| {
+            let has = |tool| game.tools_of(crew).iter().any(|t| t.tool == tool);
             let (has_map, has_license) = (has(Tool::TreasureMap), has(Tool::BountyLicense));
-            let player = game.members(side).next().filter(|_| has_map || has_license)?;
-            let was = self.finds.get(&side).cloned().unwrap_or_default();
-            Some(Survey { side, player, sight: game.shared_sight(side), to_come: game.to_come(side), was, has_map, has_license })
+            let was = self.finds.get(&crew).cloned().unwrap_or_default();
+            let survey = || Survey { crew, sight: game.shared_sight(crew), to_come: game.to_come(crew), was, has_map, has_license };
+            (has_map || has_license).then(survey)
         };
-        game.board.sides(people).into_iter().filter_map(survey).collect()
+        game.board.crews(people).into_iter().filter_map(survey).collect()
     }
 
     // ------------------------------------------------------------------ bots
@@ -1095,7 +1165,7 @@ impl Room {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.fish_secs };
             let mark = |&t: &TileId| Some((t, g.board.tiles[t].curse?));
-            let ours = |w: &&Word| viewer.is_some_and(|v| g.board.side(w.owner) == g.board.side(v));
+            let ours = |w: &&Word| viewer.is_some_and(|v| g.board.crew_of(w.owner) == g.board.crew_of(v));
             let known = g.board.words_in_play().map(|(_, w)| w).filter(|w| over || ours(w)).flat_map(|w| &w.tiles);
             let loose = g.board.pot.iter().filter(|_| over);
             GameView {
@@ -1154,9 +1224,11 @@ impl Room {
                     name: &p.name,
                     flag: p.flag,
                     bot: p.bot.as_ref().map(|b| b.level),
-                    crew: p.crew,
+                    crew: p.crew(),
+                    crew_name: p.crew_name(),
                     online: p.online(),
                     left: p.left,
+                    boarding: self.is_boarding(p.id),
                     score: self.game.as_ref().map_or(0, |g| g.board.score(p.id)),
                     wins: p.wins,
                 })
@@ -1194,8 +1266,8 @@ impl Room {
 
     /// The tools `player` can use, and what those show them.
     fn tools(&self, g: &Game, player: PlayerId) -> Vec<ToolView> {
-        let side = g.board.side(player);
-        let found = self.finds.get(&side);
+        let crew = g.board.crew_of(player);
+        let found = self.finds.get(&crew);
         let queued = |waits: fn(&WaitsFor) -> bool| {
             let q = g.queued(player).filter(|q| waits(&q.waits_for))?;
             let letters = match q.waits_for {
@@ -1213,13 +1285,13 @@ impl Room {
                 },
                 Tool::BountyLicense => {
                     Shows::BountyLicense {
-                        bounties: found.map_or(vec![], |f| bounties(g, side, &f.bounties)),
+                        bounties: found.map_or(vec![], |f| bounties(g, crew, &f.bounties)),
                         queued: queued(|w| matches!(w, WaitsFor::LettersFor(_))),
                     }
                 }
                 Tool::TreasureMap => Shows::TreasureMap {
                     left: t.treasures.unwrap_or(0),
-                    map: found.and_then(|f| self.map(g, player, &f.map)),
+                    map: found.and_then(|f| self.map(g, crew, &f.map)),
                 },
             },
         };
@@ -1227,10 +1299,10 @@ impl Room {
     }
 
     /// Mark the treasure on the map, if it can still be made.
-    fn map(&self, g: &Game, player: PlayerId, map: &Map) -> Option<MapView> {
+    fn map(&self, g: &Game, crew: Crew, map: &Map) -> Option<MapView> {
         let word = map.treasure.as_deref()?;
-        let sight = g.shared_sight(g.board.side(player));
-        let plan = sight.planner(player, &self.dict).plan(word, &Counts::of(word)).ok()?;
+        let sight = g.shared_sight(crew);
+        let plan = sight.planner(crew, &self.dict).plan(word, &Counts::of(word)).ok()?;
         let mut need = plan.from_pot;
         let tiles = &g.board.tiles;
         let loose: Vec<TileId> = sight.pot().iter().filter(|&&t| need.take(tiles[t].letter)).copied().collect();
@@ -1264,10 +1336,17 @@ fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
     Curse::ALL.into_iter().map(view).filter(|c| c.stacks > 0).collect()
 }
 
-/// The bounties that still hold: about a word this side can see, and letters that may still turn up.
-fn bounties(g: &Game, side: Side, found: &[Bounty]) -> Vec<BountyView> {
-    let sight = g.shared_sight(side);
-    let to_come = g.to_come(side);
+/// A name that people typed, without odd characters and cut to size, if there's anything left of it.
+fn tidy_name(name: &str, longest: usize) -> Option<String> {
+    let clean: String = name.chars().filter(|c| !c.is_control()).collect();
+    let clean: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(longest).collect();
+    (!clean.is_empty()).then_some(clean)
+}
+
+/// The bounties that still hold: about a word this crew can see, and letters that may still turn up.
+fn bounties(g: &Game, crew: Crew, found: &[Bounty]) -> Vec<BountyView> {
+    let sight = g.shared_sight(crew);
+    let to_come = g.to_come(crew);
     let view = |b: &Bounty| {
         Some(BountyView {
             word: b.word,
@@ -1287,7 +1366,7 @@ fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
             EventView::Fish { player, tile: TileView::new(tile, &g.board, down.contains(&tile)), timed_out }
         }
         &Event::Claim(word) => EventView::Claim(ClaimView::new(word, &g.board)),
-        &Event::Equipped { side, tool } => EventView::Equipped { side, tool },
+        &Event::Equipped { crew, tool } => EventView::Equipped { crew, tool },
         Event::LastCall => EventView::LastCall,
         Event::Over => EventView::Over,
     }
@@ -1320,7 +1399,7 @@ pub fn send(out: &Outbox, msg: &ServerMsg) {
 /// Why the game stands still, as far as `viewer` may know.
 fn pause_view<'a>(why: &'a PauseReason, game: &Game, viewer: Option<PlayerId>) -> PauseWhy<'a> {
     match why {
-        PauseReason::Award { side, tool, ready } => PauseWhy::Award { side: *side, tool: *tool, ready },
+        PauseReason::Award { crew, tool, ready } => PauseWhy::Award { crew: *crew, tool: *tool, ready },
         PauseReason::Choice(choice) => PauseWhy::Choice {
             player: choice.player,
             offer: (viewer == Some(choice.player)).then(|| offer_view(choice, game)),
@@ -1471,7 +1550,7 @@ mod tests {
             room.config = Config { party: true, curses: vec![], ..Config::default() };
             room.start();
             let now = room.now();
-            let why = PauseReason::Award { side: Side::Alone(ann.player), tool: Tool::Spyglass, ready: vec![] };
+            let why = PauseReason::Award { crew: Crew::under(ann.player), tool: Tool::Spyglass, ready: vec![] };
             room.game.as_mut().unwrap().clock.pause(why, Duration::from_secs(30), now);
             room.ready(ann.player);
             Self { room, bob, to_ann, _to_bob, _ideas }
@@ -1823,7 +1902,7 @@ mod tests {
         t.room.claim(bob, "care").unwrap();
         let word = t.game().board.in_play[0];
         let bounty = Bounty::new(word, "scare");
-        t.room.finds.insert(Side::Alone(ann), Finds { bounties: vec![bounty], ..Finds::default() });
+        t.room.finds.insert(Crew::under(ann), Finds { bounties: vec![bounty], ..Finds::default() });
         t
     }
 
@@ -1886,7 +1965,7 @@ mod tests {
     async fn a_bounty_gives_away_a_letter_when_a_rival_uses_its_letters() {
         let mut t = bounty_on_care("vvs", "dogsunsitbus");
         let (ann, bob) = (t.ann, t.bob);
-        let shown = |t: &Lookout| t.room.finds[&Side::Alone(ann)].bounties[0].opening().to_string();
+        let shown = |t: &Lookout| t.room.finds[&Crew::under(ann)].bounties[0].opening().to_string();
         t.room.claim(bob, "dog").unwrap();
         assert_eq!(shown(&t), "", "the S is still there");
         t.room.claim(bob, "sun").unwrap();
@@ -1909,7 +1988,7 @@ mod tests {
         let mut t = Lookout::new("vv", "staredogpigsunfoxd");
         let (ann, bob) = (t.ann, t.bob);
         t.game().give_tool(ann, Tool::TreasureMap, 5);
-        let lead_to = |t: &mut Lookout, word: &str| t.room.finds.entry(Side::Alone(ann)).or_default().map.treasure = Some(word.into());
+        let lead_to = |t: &mut Lookout, word: &str| t.room.finds.entry(Crew::under(ann)).or_default().map.treasure = Some(word.into());
         let shown = |t: &Lookout| {
             let tools = serde_json::to_value(t.room.state(Some(ann)).game.unwrap().tools).unwrap();
             let map = tools.as_array().unwrap().iter().find(|t| t["tool"] == "treasure_map").unwrap();
@@ -1945,7 +2024,7 @@ mod tests {
             room.join(name, None, out).unwrap().player
         });
         for p in [ann, bob] {
-            room.message(p, ClientMsg::Enlist { player: p, crew: Some(Crew::Siren) });
+            room.message(p, ClientMsg::Enlist { player: p, crew: Crew::under(ann) });
         }
         room.config = Config { party: true, ..Config::default() };
         room.start();
@@ -1957,9 +2036,9 @@ mod tests {
         g.curse(dog, Curse::Ballast);
         g.give_tool(ann, Tool::TreasureMap, 36);
         room.board_changed();
-        let Cmd::Finds { side, version, finds } = ideas.recv().await.unwrap() else { panic!("no finds") };
-        assert_eq!(side, Side::Crew(Crew::Siren));
-        room.handle(Cmd::Finds { side, version, finds });
+        let Cmd::Finds { crew, version, finds } = ideas.recv().await.unwrap() else { panic!("no finds") };
+        assert_eq!(crew, Crew::under(ann));
+        room.handle(Cmd::Finds { crew, version, finds });
 
         let view = |room: &Room, p| serde_json::to_value(room.state(Some(p)).game.unwrap()).unwrap();
         let [anns, bobs, cats] = [ann, bob, cat].map(|p| view(&room, p));
@@ -1971,7 +2050,7 @@ mod tests {
         assert_eq!(cats["holders"].as_array().unwrap().len(), 2);
 
         // Bob digs up the treasure for both of them.
-        let word = room.finds[&side].map.treasure.clone().unwrap();
+        let word = room.finds[&crew].map.treasure.clone().unwrap();
         room.took(bob, &word, vec![]);
         assert_eq!(room.game.as_ref().unwrap().tools(ann)[0].treasures, Some(2));
         // A crew wins together.
@@ -1992,14 +2071,14 @@ mod tests {
         g.lift_curses();
         g.give_tool(ann, Tool::TreasureMap, 36);
         g.put_in_pot("staredogsaint");
-        room.finds.insert(Side::Alone(ann), Finds { map: Map::default().moved_to(Some("rates".into())), ..Finds::default() });
+        room.finds.insert(Crew::under(ann), Finds { map: Map::default().moved_to(Some("rates".into())), ..Finds::default() });
         room.claim(ann, "dog").unwrap();
         let left = |room: &Room| room.game.as_ref().unwrap().tools(ann).first().and_then(|t| t.treasures);
         assert_eq!(left(&room), Some(3), "not on the map");
         room.claim(ann, "stare").unwrap();
         assert_eq!(left(&room), Some(2));
         for left_after in [Some(1), None] {
-            room.finds.insert(Side::Alone(ann), Finds { map: Map::default().moved_to(Some("saint".into())), ..Finds::default() });
+            room.finds.insert(Crew::under(ann), Finds { map: Map::default().moved_to(Some("saint".into())), ..Finds::default() });
             room.game.as_mut().unwrap().put_in_pot("saint");
             room.claim(ann, "stain").unwrap();
             assert_eq!(left(&room), left_after);

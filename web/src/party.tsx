@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useSeconds } from "./clock";
-import { isOn, sideName } from "./crew";
+import { callCrew, isIn, membersOf } from "./crew";
 import { CurseIcon, ToolIcon } from "./icons";
 import { useFit } from "./layout";
 import { local } from "./net";
@@ -149,11 +149,11 @@ export function AwardScreen({ award, you, players, ends, done }: {
 }) {
   const secs = useSeconds(ends);
   const { mine, theirs } = TOOLS[award.tool];
-  const forMe = players.some((p) => p.id === you && isOn(p, award.side));
+  const forMe = isIn(you, award.crew, players);
   const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
   return (
-    <ToolScreen tool={award.tool} who={sideName(award.side, you, players)}>
-      <p>{forMe ? mine : theirs}{forMe && "crew" in award.side && " Everyone in your crew has it."}</p>
+    <ToolScreen tool={award.tool} who={callCrew(award.crew, you, players)}>
+      <p>{forMe ? mine : theirs}{forMe && membersOf(award.crew, players).length > 1 && " Everyone in your crew has it."}</p>
       {award.ready.includes(you)
         ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
         : <button class="button main" onClick={done}>Got it</button>}
@@ -214,7 +214,7 @@ const toolItem = (t: HeldTool, crewed: boolean): Item => ({
   more: t.tool === "treasure_map" && t.map && <p class="known" style={hue(t.map.known)}>{familiarity(t.map.known)}</p>,
   about: (
     <>
-      <em>Pirate tools</em> go to whoever is last, and everyone can see who has one.{" "}
+      <em>Pirate tools</em> go to the crew in last place, and everyone can see who has one.{" "}
       This one is {crewed ? "your crew's" : "yours"} {t.tiles ? `for ${t.tiles} more ${t.tiles === 1 ? "tile" : "tiles"}` : "until the end"}.
     </>
   ),
@@ -224,7 +224,7 @@ const toolItem = (t: HeldTool, crewed: boolean): Item => ({
 export function Holdings({ curses, tools, crewed, fresh, learned, learn }: {
   curses: HeldCurse[];
   tools: HeldTool[];
-  /** I'm in a crew, which shares the tools. */
+  /** I have crewmates, who share the tools. */
   crewed: boolean;
   fresh: Id[];
 } & ReturnType<typeof useLearned>) {

@@ -3,7 +3,7 @@
 
 use crate::board::{Board, PlayerId};
 use crate::clock::PauseReason;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::dict::Dictionary;
 use crate::game::{Event, Game};
 use crate::letters::Counts;
@@ -31,7 +31,7 @@ impl Game {
             return false;
         }
         let Ok(word) = self.may_call(player, word, dict) else { return false };
-        let planner = self.board.planner(player, dict, self.config.form_rule);
+        let planner = self.board.planner(self.board.crew_of(player), dict, self.config.form_rule);
         let mut plans = planner.plans(&word, &Counts::of(&word));
         plans.sort_by_key(|plan| Reverse(planner.rank(plan)));
 
@@ -54,7 +54,7 @@ impl Game {
 ///
 /// With curses about, any two ways can differ: a word may hold one. Without them only the scores
 /// matter, so there is nothing to ask if the best plan is as good as every other one against each
-/// side.
+/// crew.
 pub fn worth_asking(plans: &[Plan], board: &Board, player: PlayerId, curses: bool) -> bool {
     let [best, others @ ..] = plans else { return false };
     if curses {
@@ -63,18 +63,18 @@ pub fn worth_asking(plans: &[Plan], board: &Board, player: PlayerId, curses: boo
     !others.iter().all(|other| as_good(best, other, board, player))
 }
 
-/// Whether `plan` takes at least as much from every other side as `other` does, and no more from
+/// Whether `plan` takes at least as much from every other crew as `other` does, and no more from
 /// `player`'s.
 fn as_good(plan: &Plan, other: &Plan, board: &Board, player: PlayerId) -> bool {
-    board.words_in_play().map(|(_, w)| board.side(w.owner)).all(|side| {
-        let (this, that) = (letters_from(plan, board, side), letters_from(other, board, side));
-        if side == board.side(player) { this <= that } else { this >= that }
+    board.words_in_play().map(|(_, w)| board.crew_of(w.owner)).all(|crew| {
+        let (this, that) = (letters_from(plan, board, crew), letters_from(other, board, crew));
+        if crew == board.crew_of(player) { this <= that } else { this >= that }
     })
 }
 
-/// How many letters `plan` takes from `side`.
-fn letters_from(plan: &Plan, board: &Board, side: Side) -> usize {
-    plan.taken(board).filter(|w| board.side(w.owner) == side).map(|w| w.text.len()).sum()
+/// How many letters `plan` takes from `crew`.
+fn letters_from(plan: &Plan, board: &Board, crew: Crew) -> usize {
+    plan.taken(board).filter(|w| board.crew_of(w.owner) == crew).map(|w| w.text.len()).sum()
 }
 
 #[cfg(test)]
@@ -97,7 +97,7 @@ mod tests {
 
     fn taking(steals: &[u32]) -> Plan {
         let steals = steals.iter().copied().map(WordId).collect();
-        Plan { steals, from_pot: Counts::NONE, letters_from_opponents: 0, letters_from_own_side: 0 }
+        Plan { steals, from_pot: Counts::NONE, letters_from_opponents: 0, letters_from_own_crew: 0 }
     }
 
     #[test]
@@ -130,9 +130,9 @@ mod tests {
     #[test]
     fn crewmates_count_as_one() {
         let mut b = board(&[(BESS, "tie"), (GUS, "tie")]);
-        b.places = [BESS, GUS].map(|p| Place::new(p, Some(Crew::Kraken))).into();
+        b.places = [BESS, GUS].map(|p| Place::new(p, Crew::under(GUS))).into();
         assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false), "either way the same crew loses");
-        b.places = [ME, GUS].map(|p| Place::new(p, Some(Crew::Kraken))).into();
+        b.places = [ME, GUS].map(|p| Place::new(p, Crew::under(GUS))).into();
         assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false), "nobody robs a crewmate if they can help it");
     }
 

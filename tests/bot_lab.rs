@@ -107,7 +107,8 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
     let n = levels.len();
     let mut t = Tally { wins: vec![0; n], score: vec![0; n], lengths: BTreeMap::new(), calls: vec![0; n], steals: 0, handed_over: 0, intact: 0, pot: vec![], secs: 0, gap: 0, easy_left: 0 };
     let mut rng = StdRng::seed_from_u64(seed);
-    let places: Vec<Place> = (0..n).map(|i| Place::new(PlayerId(i as u32), (i < 2 && *pair != Pair::Strangers).then_some(Crew::Kraken))).collect();
+    let captain = |i: usize| Crew::under(PlayerId(if i < 2 && *pair != Pair::Strangers { 0 } else { i as u32 }));
+    let places: Vec<Place> = (0..n).map(|i| Place::new(PlayerId(i as u32), captain(i))).collect();
     let mut g = Game::with_crews((*config).clone(), &places, seed, 0);
     let mut now = 0u64;
     let mut ideas: Vec<Option<Idea>> = (0..n).map(|_| None).collect();
@@ -163,17 +164,17 @@ fn play(dict: &Dictionary, bait: &Bait, easy: &[Counts], setup: &Setup, seed: u6
     t.gap += table[0].score - table[table.len() - 1].score;
     for p in 0..n {
         t.score[p] += g.board.score(PlayerId(p as u32));
-        t.wins[p] += table.iter().any(|s| s.rank == 1 && s.side == g.board.side(PlayerId(p as u32))) as u32;
+        t.wins[p] += table.iter().any(|s| s.rank == 1 && s.crew == g.board.crew_of(PlayerId(p as u32))) as u32;
     }
     t.secs += now / 1000;
     t
 }
 
-/// Whether `player` would make this word from a cursed word that their own side holds.
+/// Whether `player` would make this word from a cursed word that their own crew holds.
 fn rebuilds_cursed(g: &Game, player: PlayerId, word: &str, dict: &Dictionary) -> bool {
     let Ok(plan) = g.board.plan(word, player, dict, g.config.form_rule) else { return false };
     let mut took = plan.taken(&g.board);
-    took.any(|w| g.board.side(w.owner) == g.board.side(player) && g.curses(w.owner).any(|(t, _)| w.tiles.contains(&t)))
+    took.any(|w| g.board.crew_of(w.owner) == g.board.crew_of(player) && g.curses(w.owner).any(|(t, _)| w.tiles.contains(&t)))
 }
 
 fn report(name: &str, t: &Tally, games: u64) {

@@ -1,7 +1,7 @@
 //! How a word can be made from what's on the board.
 
 use crate::board::{Board, PlayerId, Word, WordId};
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::dict::{Dictionary, FormRule};
 use crate::game::Reject;
 use crate::letters::Counts;
@@ -14,7 +14,7 @@ pub struct Plan {
     pub from_pot: Counts,
     pub letters_from_opponents: usize,
     /// From the player's own words and those of their crewmates.
-    pub letters_from_own_side: usize,
+    pub letters_from_own_crew: usize,
 }
 
 impl Plan {
@@ -32,24 +32,24 @@ impl Board {
     /// the one that takes the most letters from opponents, then the one that uses fewest of the
     /// player's own and their crewmates', then the one that hurts the leader most.
     pub fn plan(&self, word: &str, player: PlayerId, dict: &Dictionary, rule: FormRule) -> Result<Plan, Reject> {
-        self.planner(player, dict, rule).plan(word, &Counts::of(word))
+        self.planner(self.crew_of(player), dict, rule).plan(word, &Counts::of(word))
     }
 
     /// For planning many words on the same board.
-    pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
+    pub fn planner<'a>(&'a self, crew: Crew, dict: &'a Dictionary, rule: FormRule) -> Planner<'a> {
         let words = self.words_in_play().map(|(id, w)| (id, Counts::of(&w.text))).collect();
-        Planner { board: self, pot: self.pot_counts(), words, side: self.side(player), dict, rule }
+        Planner { board: self, pot: self.pot_counts(), words, crew, dict, rule }
     }
 }
 
-/// Plans words on one board for one player. Counts the letters on the board only once.
+/// Plans words on one board for one crew. Counts the letters on the board only once.
 pub struct Planner<'a> {
     board: &'a Board,
     pot: Counts,
     /// The words in play, and their letters.
     words: Vec<(WordId, Counts)>,
     /// Who it's for.
-    side: Side,
+    crew: Crew,
     dict: &'a Dictionary,
     rule: FormRule,
 }
@@ -90,11 +90,11 @@ impl<'a> Planner<'a> {
 
     /// How good a plan is. Highest wins.
     pub fn rank(&self, plan: &Plan) -> Rank {
-        let victims = plan.steals.iter().map(|&id| self.owned_by(id)).filter(|&side| side != self.side);
+        let victims = plan.steals.iter().map(|&id| self.owned_by(id)).filter(|&crew| crew != self.crew);
         Rank {
             from_opponents: plan.letters_from_opponents,
-            from_own_side: Reverse(plan.letters_from_own_side),
-            top_victim: victims.map(|side| self.board.side_score(side)).max().unwrap_or(0),
+            from_own_crew: Reverse(plan.letters_from_own_crew),
+            top_victim: victims.map(|crew| self.board.crew_score(crew)).max().unwrap_or(0),
             words: Reverse(plan.steals.len()),
         }
     }
@@ -104,8 +104,8 @@ impl<'a> Planner<'a> {
         plans.min_by_key(|plan| Reverse(self.rank(plan)))
     }
 
-    fn owned_by(&self, id: WordId) -> Side {
-        self.board.side(self.board.words[id].owner)
+    fn owned_by(&self, id: WordId) -> Crew {
+        self.board.crew_of(self.board.words[id].owner)
     }
 
     /// The letters are all on the board, though perhaps not in words that can be taken whole.
@@ -130,9 +130,9 @@ impl<'a> Planner<'a> {
         Ways { usable, pot: &self.pot, todo: vec![start] }.map(|way| {
             let (mut theirs, mut ours) = (0, 0);
             for &id in &way.steals {
-                *(if self.owned_by(id) == self.side { &mut ours } else { &mut theirs }) += self.board.words[id].text.len();
+                *(if self.owned_by(id) == self.crew { &mut ours } else { &mut theirs }) += self.board.words[id].text.len();
             }
-            Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_own_side: ours }
+            Plan { steals: way.steals, from_pot: way.left, letters_from_opponents: theirs, letters_from_own_crew: ours }
         })
     }
 }
@@ -141,8 +141,8 @@ impl<'a> Planner<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rank {
     from_opponents: usize,
-    from_own_side: Reverse<usize>,
-    /// The score of the leading side it takes from.
+    from_own_crew: Reverse<usize>,
+    /// The score of the leading crew it takes from.
     top_victim: usize,
     words: Reverse<usize>,
 }

@@ -4,19 +4,18 @@ use std::sync::OnceLock;
 use word_pirates::advice::treasure;
 use word_pirates::board::*;
 use word_pirates::config::*;
-use word_pirates::crew::{Crew, Side};
+use word_pirates::crew::Crew;
 use word_pirates::curses::Curse;
 use word_pirates::dict::Dictionary;
 use word_pirates::game::*;
 use word_pirates::protocol::ClaimView;
 use word_pirates::tools::Tool;
 
-/// Ann and Bob are in a crew. Cat sails alone.
+/// Bob is a lackey in Ann's crew. Cat is the captain of a crew of one.
 const ANN: PlayerId = PlayerId(1);
 const BOB: PlayerId = PlayerId(2);
 const CAT: PlayerId = PlayerId(3);
 const DAN: PlayerId = PlayerId(4);
-const KRAKEN: Side = Side::Crew(Crew::Kraken);
 
 fn dict() -> &'static Dictionary {
     static D: OnceLock<Dictionary> = OnceLock::new();
@@ -24,7 +23,7 @@ fn dict() -> &'static Dictionary {
 }
 
 fn game(config: Config) -> Game {
-    let places = [(ANN, Some(Crew::Kraken)), (BOB, Some(Crew::Kraken)), (CAT, None)].map(|(p, crew)| Place::new(p, crew));
+    let places = [(ANN, ANN), (BOB, ANN), (CAT, CAT)].map(|(p, captain)| Place::new(p, Crew::under(captain)));
     let mut g = Game::with_crews(config, &places, 7, 0);
     g.lift_curses();
     g
@@ -54,9 +53,9 @@ fn a_crew_wins_with_its_combined_score() {
     own(&mut g, BOB, "ring");
     own(&mut g, CAT, "zebra");
     let s = g.standings();
-    assert_eq!((s.len(), s[0].side), (2, KRAKEN));
+    assert_eq!((s.len(), s[0].crew), (2, Crew::under(ANN)));
     assert_eq!((s[0].score, s[0].words, &*s[0].longest, s[0].rank), (7, 2, "ring", 1));
-    assert_eq!((s[1].side, s[1].score, s[1].rank), (Side::Alone(CAT), 5, 2));
+    assert_eq!((s[1].crew, s[1].score, s[1].rank), (Crew::under(CAT), 5, 2));
     // Someone who leaves still counts, as their words stay on the table.
     g.remove_player(BOB, 0);
     assert_eq!(g.standings()[0].score, 7);
@@ -69,7 +68,7 @@ fn crewmates_build_on_each_others_words() {
     g.put_in_pot("s");
     assert_eq!(g.call(ANN, "cares", 0, dict()), Err(Reject::BlockedForm { word: "care".into() }), "the form rule still counts");
     call(&mut g, ANN, "scare");
-    assert_eq!((g.board.score(ANN), g.board.score(BOB), g.board.side_score(KRAKEN)), (5, 0, 5));
+    assert_eq!((g.board.score(ANN), g.board.score(BOB), g.board.crew_score(Crew::under(ANN))), (5, 0, 5));
 }
 
 #[test]
@@ -89,14 +88,14 @@ fn an_opponents_word_is_taken_before_a_crewmates() {
 }
 
 #[test]
-fn the_leader_is_whoever_has_the_best_side() {
+fn the_leader_is_whoever_has_the_best_crew() {
     // Cat has more than Ann or Bob, but not more than both.
     let mut g = game(Config::default());
     own(&mut g, CAT, "tie");
     own(&mut g, CAT, "dog");
     own(&mut g, ANN, "tie");
     own(&mut g, BOB, "zebra");
-    g.add_player(DAN);
+    g.add_player(DAN, Crew::under(DAN));
     g.put_in_pot("wh");
     assert_eq!(call(&mut g, DAN, "white").took[0].owner, ANN);
 }
@@ -121,7 +120,7 @@ fn fog_never_hides_a_crewmates_words() {
     g.curse(cursed, Curse::Fog);
     assert_eq!((g.fogged(ANN), g.fogged(BOB)), (vec![cats], vec![]));
     assert!(g.sight(ANN).words().any(|(id, _)| id == bobs));
-    assert_eq!(g.shared_sight(KRAKEN).words().count(), 3, "between them they see everything");
+    assert_eq!(g.shared_sight(Crew::under(ANN)).words().count(), 3, "between them they see everything");
 }
 
 #[test]
@@ -135,23 +134,23 @@ fn a_crewmates_word_wakes_you_from_rum() {
 }
 
 #[test]
-fn a_tool_goes_to_the_last_side_and_everyone_on_it() {
+fn a_tool_goes_to_the_last_crew_and_everyone_in_it() {
     // Ann has nothing, but her crew is ahead of Cat.
-    for (bobs, winner) in [("zebras", Side::Alone(CAT)), ("cat", KRAKEN)] {
+    for (bobs, winner) in [("zebras", Crew::under(CAT)), ("cat", Crew::under(ANN))] {
         let mut g = game(Config { party: true, curses: vec![], ..Config::default() });
         own(&mut g, BOB, bobs);
-        if winner == KRAKEN {
+        if winner == Crew::under(ANN) {
             own(&mut g, CAT, "gazebos");
             own(&mut g, CAT, "pilfer");
         }
         let got = std::iter::from_fn(|| (g.phase == Phase::Fishing).then(|| g.tick(g.clock.deadline())));
-        let got = got.flatten().find_map(|e| if let Event::Equipped { side, tool } = e { Some((side, tool)) } else { None });
-        let (side, tool) = got.unwrap();
-        assert_eq!(side, winner);
-        let last = g.tools(if winner == KRAKEN { ANN } else { CAT });
+        let got = got.flatten().find_map(|e| if let Event::Equipped { crew, tool } = e { Some((crew, tool)) } else { None });
+        let (crew, tool) = got.unwrap();
+        assert_eq!(crew, winner);
+        let last = g.tools(if winner == Crew::under(ANN) { ANN } else { CAT });
         assert!(!last.is_empty(), "{tool:?} and those after it all go there");
         assert_eq!(g.tools(ANN), g.tools(BOB));
-        assert_eq!(g.tools(ANN).is_empty(), winner != KRAKEN);
+        assert_eq!(g.tools(ANN).is_empty(), winner != Crew::under(ANN));
     }
 }
 
@@ -171,8 +170,8 @@ fn one_crewmates_curse_doesnt_spoil_the_crews_tools() {
     let dog = own(&mut g, ANN, "dog");
     (0..3).for_each(|_| g.curse(dog, Curse::Ballast));
     g.put_in_pot("tea");
-    assert_eq!((g.sight(ANN).min_len, g.shared_sight(KRAKEN).min_len), (6, 3));
-    let tip = |sight| treasure(dict(), &sight, ANN, None);
+    assert_eq!((g.sight(ANN).min_len, g.shared_sight(Crew::under(ANN)).min_len), (6, 3));
+    let tip = |sight| treasure(dict(), &sight, Crew::under(ANN), None);
     assert_eq!(tip(g.sight(ANN)), None);
-    assert!(tip(g.shared_sight(KRAKEN)).is_some(), "Bob can still call it");
+    assert!(tip(g.shared_sight(Crew::under(ANN))).is_some(), "Bob can still call it");
 }

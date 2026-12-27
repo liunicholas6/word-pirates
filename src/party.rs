@@ -4,7 +4,7 @@
 
 use crate::board::{Board, PlayerId, TileId, Word, WordId};
 use crate::config::Config;
-use crate::crew::Side;
+use crate::crew::Crew;
 use crate::curses::Naps;
 use crate::dict::{Dictionary, FormRule};
 use crate::game::Game;
@@ -82,8 +82,12 @@ impl Sight {
         self.board.letters_added(word, target)
     }
 
-    pub fn planner<'a>(&'a self, player: PlayerId, dict: &'a Dictionary) -> Planner<'a> {
-        self.board.planner(player, dict, self.forms)
+    pub fn crew_of(&self, player: PlayerId) -> Crew {
+        self.board.crew_of(player)
+    }
+
+    pub fn planner<'a>(&'a self, crew: Crew, dict: &'a Dictionary) -> Planner<'a> {
+        self.board.planner(crew, dict, self.forms)
     }
 
     /// The words that a plan made here takes.
@@ -98,10 +102,10 @@ impl Game {
         self.sight_of(&[player])
     }
 
-    /// What `side` knows and may do between them, for tools that give advice. A curse that only one
+    /// What `crew` knows and may do between them, for tools that give advice. A curse that only one
     /// crewmate has doesn't get in the way.
-    pub fn shared_sight(&self, side: Side) -> Sight {
-        self.sight_of(&self.members(side).collect::<Vec<_>>())
+    pub fn shared_sight(&self, crew: Crew) -> Sight {
+        self.sight_of(&self.members(crew).collect::<Vec<_>>())
     }
 
     fn sight_of(&self, players: &[PlayerId]) -> Sight {
@@ -128,10 +132,10 @@ impl Game {
         down
     }
 
-    /// Letters that may still turn up for `side`: tiles that are yet to be fished, and those that
+    /// Letters that may still turn up for `crew`: tiles that are yet to be fished, and those that
     /// are face down until someone wakes.
-    pub fn to_come(&self, side: Side) -> Counts {
-        let down = self.face_down_for(&self.members(side).collect::<Vec<_>>());
+    pub fn to_come(&self, crew: Crew) -> Counts {
+        let down = self.face_down_for(&self.members(crew).collect::<Vec<_>>());
         let face_down: Counts = self.board.tiles.spell(&down).collect();
         self.undrawn() + face_down
     }

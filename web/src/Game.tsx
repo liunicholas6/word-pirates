@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ChoicePrompt, type Picking, usePicking } from "./choice";
 import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
-import { byCrew, CrewTag, sideName, together } from "./crew";
+import { callCrew, CrewTag, crewsOf, standsOut, membersOf, together } from "./crew";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
@@ -47,7 +47,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const holdings = [...game.curses, ...game.tools];
   const held = holdings.length;
   const side = wide && (log || held > 0);
-  const name = (id: number) => (id === you ? "You" : (state.players.find((p) => p.id === id)?.name ?? "Someone"));
+  // Those who are still picking a crew are only watching.
+  const players = state.players.filter((p) => !p.boarding);
+  const name = (id: number) => (id === you ? "You" : (players.find((p) => p.id === id)?.name ?? "Someone"));
 
   const pause = game.pause;
   const pausedAt = useRef(0);
@@ -138,11 +140,12 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   }, [draft, game.pot]);
 
   // Everyone else, in the order they'll play after me, except that crews stay together. Mine comes first.
-  const at = state.players.findIndex((p) => p.id === you);
-  const [me, ...others] = byCrew([...state.players.slice(at), ...state.players.slice(0, at)]);
+  const at = players.findIndex((p) => p.id === you);
+  const seated = [...players.slice(at), ...players.slice(0, at)];
+  const [me, ...others] = crewsOf(seated).flatMap((crew) => membersOf(crew, seated));
   const deck = (p: Player) => ({
     player: p,
-    players: state.players,
+    players,
     words: game.words.filter((w) => w.owner === p.id),
     turn: game.current === p.id,
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
@@ -150,7 +153,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     bounties,
     picking,
     landing,
-    marks: together(state.players, p.id, you) ? marks : undefined,
+    marks: together(players, p.id, you) ? marks : undefined,
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -162,7 +165,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   const toggleHoldings = () => (setHoldingsOpen(!holdingsOpen), local.set("holdings", !holdingsOpen));
   const unread = holdings.some((h) => !memory.learned.includes(idOf(h)));
-  const panel = held > 0 && holdingsOpen && <Holdings curses={game.curses} tools={game.tools} crewed={!!me.crew} fresh={fresh} {...memory} />;
+  const panel = held > 0 && holdingsOpen && <Holdings curses={game.curses} tools={game.tools} crewed={membersOf(me.crew, players).length > 1} fresh={fresh} {...memory} />;
   const turn = <Turn myTurn={myTurn} game={game} clock={clock} name={name} fish={fish} full={wide} mayFish={mayFish} />;
 
   return (
@@ -187,7 +190,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <section class="table">
         <Fuse clock={clock} urgent={myTurn || game.phase === "last_call"} />
-        {coach && step?.kind !== "card" && <CoachLine coach={coach} you={you} players={state.players} game={game} />}
+        {coach && step?.kind !== "card" && <CoachLine coach={coach} you={you} players={players} game={game} />}
         <div class="pot" ref={pot}>
           <div aria-label="Loose tiles">
           {slots.map((t, i) =>
@@ -243,9 +246,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <Deck el={mine} {...deck(me)} mine />
       {coach && card && <CoachCard coach={coach} you={you} rival={others[0]?.name ?? "The bot"} game={game} left={game.tiles_left} next={next} />}
-      {pause?.kind === "award" && !heists.length && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+      {pause?.kind === "award" && !heists.length && <AwardScreen award={pause} you={you} players={players} ends={received + pause.ms_left} done={done} />}
 
-      {heists[0] && <HeistShow key={heists[0].claim.word_id} heist={heists[0]} you={you} players={state.players} hurry={heists.length > 1} done={shown} />}
+      {heists[0] && <HeistShow key={heists[0].claim.word_id} heist={heists[0]} you={you} players={players} hurry={heists.length > 1} done={shown} />}
 
       <section class="call">
         {!wide && turn}
@@ -271,7 +274,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
               {panel}
             </section>
           )}
-          {log && <Feed log={game.log} you={you} players={state.players} name={name} />}
+          {log && <Feed log={game.log} you={you} players={players} name={name} />}
         </aside>
       )}
 
@@ -282,7 +285,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
               <h2>Log</h2>
               <button class="button small" onClick={(e) => (e.currentTarget.blur(), setReading(false))}>Close</button>
             </header>
-            <Feed log={game.log} you={you} players={state.players} name={name} />
+            <Feed log={game.log} you={you} players={players} name={name} />
           </section>
         </div>
       )}
@@ -435,7 +438,7 @@ function Deck({ player, players, words, turn, tools, map, bounties, picking, lan
         <h2>{player.name}</h2>
         {tools.map((t) => <span key={t} class="carried" role="img" aria-label={`Has a ${TOOLS[t].name}`} title={`${TOOLS[t].name}: ${TOOLS[t].about}`}><ToolIcon tool={t} /></span>)}
         {(player.left || !player.online) && <span class="note">{player.left ? "left" : "reconnecting"}</span>}
-        {player.crew && <CrewTag crew={player.crew} players={players} />}
+        {standsOut(player.crew, players) && <CrewTag crew={player.crew} players={players} />}
         <span class="score" aria-label={`${player.score} letters`}>{player.score}</span>
       </header>
       <div class="words">
@@ -520,7 +523,7 @@ function Feed({ log, you, players, name }: { log: LogEntry[]; you: number; playe
         if (!e.took.length) return <>{name(e.player)} called <b>{e.word}</b></>;
         return <>{name(e.player)} turned {e.took.map((t, i) => <>{i > 0 && " and "}{of(t.owner, e.player)} <b>{t.word}</b></>)} into <b>{e.word}</b></>;
       case "equipped":
-        return <>{sideName(e.side, you, players)} got a <em>{TOOLS[e.tool].name}</em></>;
+        return <>{callCrew(e.crew, you, players)} got a <em>{TOOLS[e.tool].name}</em></>;
     }
   };
   const hurt = (e: LogEntry) => e.kind === "claim" && !together(players, e.player, you) && e.took.some((t) => t.owner === you);
