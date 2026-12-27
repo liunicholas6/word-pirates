@@ -13,7 +13,7 @@ import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, toWake, useFresh, u
 import type { Bounty, Curse, FormRule, LogEntry, Player, Queued, Sleep, Tile, Tool, TreasureMap, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, setMuted } from "./sound";
-import { TileFace, trailAt, TrailMark } from "./tiles";
+import { Ghosts, placesIn, TileFace, trailAt, TrailMark } from "./tiles";
 import { NextTile } from "./water";
 
 export function Game({ you, code, state, deadline, received, refusal, send, leave }: Table) {
@@ -441,6 +441,7 @@ function Deck({ player, players, words, turn, tools, map, bounties, picking, lan
       <div class="words">
         {words.map((w) => {
           const bounty = bounties?.get(w.id);
+          const places = bounty && placesIn(w.tiles, bounty);
           const treasure = map?.words.includes(w.id);
           // Words I could steal right now can be clicked.
           const offered = picking?.offered.has(w.id);
@@ -455,11 +456,11 @@ function Deck({ player, players, words, turn, tools, map, bounties, picking, lan
               onPointerLeave={offered ? () => picking?.point(null) : undefined}
               class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
             >
-              {w.tiles.map((t) => {
+              {w.tiles.map((t, i) => {
                 const curse = marks?.get(t.id);
-                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
+                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} place={places?.own[i]} />;
               })}
-              {bounty && <span class="need" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.opening && `, for a word that starts with ${bounty.opening.toUpperCase()}`}${bounty.ready ? ", ready" : ""}`}>+{bounty.letters.map((c, i) => <b key={i} aria-hidden="true">{c}</b>)}{bounty.opening && <i aria-hidden="true">{bounty.opening}…</i>}</span>}
+              {bounty && <Ghosts bounty={bounty} places={places!.added} />}
             </Word>
           );
         })}
