@@ -3,7 +3,6 @@
 
 use crate::board::{Board, PlayerId};
 use crate::clock::PauseReason;
-use crate::crew::Crew;
 use crate::dict::Dictionary;
 use crate::game::{Event, Game};
 use crate::letters::Counts;
@@ -36,7 +35,7 @@ impl Game {
         plans.sort_by_key(|plan| Reverse(planner.rank(plan)));
 
         let curses = self.config.party && !self.config.curses.is_empty();
-        let asks = worth_asking(&plans, &self.board, player, curses);
+        let asks = worth_asking(&plans, &self.board, curses);
         if asks {
             self.clock.pause(PauseReason::Choice(Choice { player, word, plans }), CHOICE_PAUSE, now);
         }
@@ -50,31 +49,25 @@ impl Game {
     }
 }
 
-/// Whether `player` has a real choice between `plans`, which are sorted from best to worst.
+/// Whether the player who called the word should choose between these `plans`. They should whenever it
+/// could matter which one is used, even if one looks worse: using your own word can keep it safe from
+/// the others.
 ///
-/// With curses about, any two ways can differ: a word may hold one. Without them only the scores
-/// matter, so there is nothing to ask if the best plan is as good as every other one against each
-/// crew.
-pub fn worth_asking(plans: &[Plan], board: &Board, player: PlayerId, curses: bool) -> bool {
-    let [best, others @ ..] = plans else { return false };
+/// The one thing that never matters is which of two equal words a player loses. With curses about, not
+/// even those are the same: either may hold one.
+pub fn worth_asking(plans: &[Plan], board: &Board, curses: bool) -> bool {
+    let [first, others @ ..] = plans else { return false };
     if curses {
         return !others.is_empty();
     }
-    !others.iter().all(|other| as_good(best, other, board, player))
+    others.iter().any(|other| losses(other, board) != losses(first, board))
 }
 
-/// Whether `plan` takes at least as much from every other crew as `other` does, and no more from
-/// `player`'s.
-fn as_good(plan: &Plan, other: &Plan, board: &Board, player: PlayerId) -> bool {
-    board.words_in_play().map(|(_, w)| board.crew_of(w.owner)).all(|crew| {
-        let (this, that) = (letters_from(plan, board, crew), letters_from(other, board, crew));
-        if crew == board.crew_of(player) { this <= that } else { this >= that }
-    })
-}
-
-/// How many letters `plan` takes from `crew`.
-fn letters_from(plan: &Plan, board: &Board, crew: Crew) -> usize {
-    plan.taken(board).filter(|w| board.crew_of(w.owner) == crew).map(|w| w.text.len()).sum()
+/// Who loses which words to `plan`, in a fixed order.
+fn losses<'a>(plan: &'a Plan, board: &'a Board) -> Vec<(PlayerId, &'a str)> {
+    let mut losses: Vec<_> = plan.taken(board).map(|w| (w.owner, w.text.as_str())).collect();
+    losses.sort_unstable();
+    losses
 }
 
 #[cfg(test)]
@@ -103,42 +96,38 @@ mod tests {
     #[test]
     fn one_way_is_no_choice() {
         let b = board(&[(BESS, "tie")]);
-        assert!(!worth_asking(&[], &b, ME, true));
-        assert!(!worth_asking(&[taking(&[0])], &b, ME, true));
+        assert!(!worth_asking(&[], &b, true));
+        assert!(!worth_asking(&[taking(&[0])], &b, true));
     }
 
     #[test]
     fn who_to_rob_is_a_choice() {
         let b = board(&[(BESS, "tie"), (GUS, "tie")]);
-        assert!(worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false));
+        assert!(worth_asking(&[taking(&[0]), taking(&[1])], &b, false));
     }
 
     #[test]
-    fn a_plan_that_is_better_against_everyone_needs_no_asking() {
-        let b = board(&[(BESS, "tea"), (GUS, "ring"), (ME, "tan")]);
-        let plans = [taking(&[0, 1]), taking(&[1]), taking(&[0]), taking(&[2]), taking(&[])];
-        assert!(!worth_asking(&plans, &b, ME, false));
-        assert!(worth_asking(&plans, &b, ME, true), "unless one of the words may be cursed");
-    }
-
-    #[test]
-    fn using_up_my_own_word_counts_against_a_plan() {
+    fn a_way_that_looks_worse_is_still_a_choice() {
         let b = board(&[(BESS, "tea"), (ME, "ring")]);
-        assert!(worth_asking(&[taking(&[0, 1]), taking(&[])], &b, ME, false));
+        assert!(worth_asking(&[taking(&[0]), taking(&[])], &b, false), "Bess may not be the one to beat");
+        assert!(worth_asking(&[taking(&[]), taking(&[1])], &b, false), "using RING keeps it from being stolen");
+        assert!(worth_asking(&[taking(&[0, 1]), taking(&[0])], &b, false));
     }
 
     #[test]
-    fn crewmates_count_as_one() {
+    fn which_crewmate_to_rob_is_a_choice() {
         let mut b = board(&[(BESS, "tie"), (GUS, "tie")]);
         b.places = [BESS, GUS].map(|p| Place::new(p, Crew::under(GUS))).into();
-        assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false), "either way the same crew loses");
-        b.places = [ME, GUS].map(|p| Place::new(p, Crew::under(GUS))).into();
-        assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false), "nobody robs a crewmate if they can help it");
+        assert!(worth_asking(&[taking(&[0]), taking(&[1])], &b, false));
     }
 
     #[test]
-    fn the_same_scores_either_way_need_no_asking() {
-        let b = board(&[(BESS, "tie"), (BESS, "hew")]);
-        assert!(!worth_asking(&[taking(&[0]), taking(&[1])], &b, ME, false));
+    fn which_word_a_player_loses_is_a_choice_unless_they_are_equal() {
+        let b = board(&[(BESS, "tie"), (BESS, "hew"), (BESS, "tie"), (GUS, "ring")]);
+        assert!(worth_asking(&[taking(&[0]), taking(&[1])], &b, false));
+        assert!(!worth_asking(&[taking(&[0]), taking(&[2])], &b, false));
+        assert!(!worth_asking(&[taking(&[0, 3]), taking(&[2, 3])], &b, false));
+        assert!(worth_asking(&[taking(&[0]), taking(&[2]), taking(&[1])], &b, false));
+        assert!(worth_asking(&[taking(&[0]), taking(&[2])], &b, true), "either may be cursed");
     }
 }
