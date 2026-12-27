@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use word_pirates::advice::{bounties, treasure, Bounty};
 use word_pirates::bot;
 use word_pirates::curses::*;
-use word_pirates::dict::{counts, fits, Dictionary};
+use word_pirates::dict::{counts, fits, Dictionary, FormRule};
 use word_pirates::game::*;
 use word_pirates::hindsight::steals;
 use word_pirates::party::*;
@@ -229,7 +229,7 @@ fn refusals_name_the_curse_only_if_it_is_to_blame() {
     assert_eq!(call(&mut g, A, "teams", 9000), Err(Reject::MissingLetters), "nothing to do with curses");
     own(&mut g, A, "care", None, 9000);
     g.put_in_pot("s");
-    assert_eq!(call(&mut g, A, "cares", 9000), Err(Reject::SameRoot { word: "care".into() }));
+    assert_eq!(call(&mut g, A, "cares", 9000), Err(Reject::BlockedForm { word: "care".into() }));
 }
 
 #[test]
@@ -527,6 +527,18 @@ fn hindsight_finds_steals_from_any_moment_in_the_game() {
     assert!(s.iter().all(|x| x.word != "teas"), "forms of the word don't count");
     let f = |w: &str| dict().get(w).unwrap().frequency;
     assert!(s.windows(2).all(|p| f(&p[0].word) >= f(&p[1].word)), "best known first");
+}
+
+#[test]
+fn hindsight_follows_the_form_rule_but_lists_each_root_once() {
+    let config = Config { form_rule: FormRule::Unrestricted, ..Config::default() };
+    let mut g = Game::new(config, &[A, B], 1, 0);
+    g.put_in_pot("bakesrd");
+    call(&mut g, A, "bake", 0).unwrap();
+    let bake = g.board.words[0].id;
+    g.finish(20_000);
+    let forms = steals(&g, dict(), bake, 50).into_iter().filter(|s| dict().same_root(&s.word, "bake")).count();
+    assert_eq!(forms, 1);
 }
 
 /// Random party games: no tile is lost, nothing panics, and every event is legal.

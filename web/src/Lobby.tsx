@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
 import { CURSES, TOOLS } from "./party";
-import { BAG_SIZE, type Config, type Curse, type Level, type Tool } from "./protocol";
+import { BAG_SIZE, type Config, type Curse, type FormRule, type Level, type Tool } from "./protocol";
 
 const LEVELS: Record<Level, string> = { easy: "Easy", medium: "Medium", hard: "Hard", tutor: "Tutor" };
 
@@ -118,6 +118,13 @@ export function Lobby({ you, code, state, send, leave }: Table) {
   );
 }
 
+const FORM_RULES: Record<FormRule, string> = {
+  root: "BAKE can't become BAKED, BAKES or BAKER.",
+  inflections: "BAKE can't become BAKED or BAKES, but it can become BAKER.",
+  s_hook: "BAKE can't become BAKES, but it can become BAKED or BAKER.",
+  unrestricted: "BAKE can become BAKED, BAKES or BAKER.",
+};
+
 function Settings({ config, editable, change }: { config: Config; editable: boolean; change(c: Config): void }) {
   const set = (part: Partial<Config>) => change({ ...config, ...part });
   const most = config.replacement ? 300 : BAG_SIZE[config.tile_set];
@@ -161,12 +168,13 @@ function Settings({ config, editable, change }: { config: Config; editable: bool
       {number("Time to fish", "fish_secs", 2, 60, "seconds")}
       {number("Last call", "last_call_secs", 3, 60, "seconds")}
       {number("Shortest word", "min_len", 3, 6, "letters")}
-      {choice("A steal can't be", "form_rule", [["root", "Any word with the same root"], ["inflections", "A plural, tense or comparison"]])}
-      <p class="hint">
-        {config.form_rule === "root"
-          ? "BAKE can't become BAKED, BAKES or BAKER."
-          : "BAKE can't become BAKED or BAKES, but it can become BAKER."}
-      </p>
+      {choice("Steals not allowed", "form_rule", [
+        ["root", "Any word with the same root"],
+        ["inflections", "A plural, tense or comparison"],
+        ["s_hook", "The same word plus an S"],
+        ["unrestricted", "None, anything goes"],
+      ])}
+      <p class="hint">{FORM_RULES[config.form_rule]}</p>
       <PartySettings config={config} set={set} amount={config.party && choice("Cursed tiles", "party_amount", [["few", "A few"], ["some", "Some"], ["many", "Lots"]])} />
     </fieldset>
   );

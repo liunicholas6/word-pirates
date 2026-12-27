@@ -65,7 +65,7 @@ pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty
             let options: Vec<(Bounty, u8)> = dict
                 .between(&have, &reach, len, KNOWN)
                 .map(|e| (e, Bounty { word: w.id, letters: subtract(&e.counts, &have) }))
-                .filter(|(e, _)| !dict.is_form_of(&e.text, &w.text, sight.forms))
+                .filter(|(e, _)| !dict.is_blocked(&e.text, &w.text, sight.forms))
                 .map(|(e, b)| (b, e.frequency))
                 .collect();
             let easy = options.iter().any(|(b, _)| b.size() == 1);
