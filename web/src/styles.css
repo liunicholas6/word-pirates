@@ -482,28 +482,53 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .held { display: flex; flex-wrap: wrap; gap: .3rem .5rem; margin-bottom: .6rem; font-size: .88rem; }
 .held span { border: 1.5px solid var(--curse); border-radius: 5px; padding: 0 .45rem; }
 
-/* A new tool is announced: everything stops, and nobody can miss it. */
-.award { position: fixed; z-index: 15; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh); display: grid; place-items: center; padding: .6rem; background: rgb(6 30 34 / .82); }
-.scroll { position: relative; overflow: hidden; width: min(100%, 38rem); max-height: 100%; display: flex; align-items: center; gap: 2rem; padding: 2rem 2.2rem 2.3rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); animation: unveil .45s cubic-bezier(.2, 1.5, .4, 1); }
+/* Everything stops, and nobody can miss it. A solid one hides the game as well. */
+.overlay { position: fixed; z-index: 15; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh); display: grid; place-items: center; padding: .6rem; background: rgb(6 30 34 / .82); overflow: hidden; }
+.overlay.solid { background: var(--ink); animation: surface .2s ease-out; }
+@keyframes surface { from { opacity: 0; } }
 @keyframes unveil { from { transform: scale(.6) rotate(-4deg); opacity: 0; } }
+
+/* A new tool, in the middle of its own screen. */
+.announcement { display: grid; justify-items: center; gap: 1.5rem; max-height: 100%; animation: unveil .45s cubic-bezier(.2, 1.5, .4, 1); }
+.announcement > div { position: relative; display: grid; gap: .8rem; justify-items: center; text-align: center; max-width: 36rem; padding: 0 .6rem; }
+.announcement h2 { font: 800 clamp(3rem, 12vw, 6rem)/1 var(--stencil); color: var(--yellow); }
+.announcement .who { font-size: 1.5rem; font-weight: 750; color: var(--bone); }
+.announcement p { font-size: 1.25rem; line-height: 1.4; }
+.announcement .button, .announcement .waiting { min-height: 3rem; min-width: 9rem; margin-top: .4rem; }
+.announcement .waiting { display: grid; align-items: center; }
+.announcement .aside { font-size: 1rem; opacity: .8; }
+.announcement .prize .icon { width: 11rem; height: 11.6rem; }
+.announcement .prize::before { content: ""; position: absolute; inset: -80vmax; background: repeating-conic-gradient(transparent, var(--yellow) .3deg 7.7deg, transparent 8deg 24deg); -webkit-mask: radial-gradient(closest-side, #0006, transparent); mask: radial-gradient(closest-side, #0006, transparent); animation: shine 60s linear infinite; }
+@keyframes shine { to { transform: rotate(1turn); } }
+.small .announcement { gap: 1rem; }
+.small .announcement > div { gap: .6rem; }
+.small .announcement p { font-size: 1.1rem; line-height: 1.3; }
+.small .announcement .prize .icon { width: min(7rem, 16vh); height: min(7.4rem, 17vh); }
+/* Next to each other where there's no height for more. */
+@media (max-height: 700px) and (min-width: 600px) { .announcement { grid-auto-flow: column; align-items: center; } }
+.keyboard .announcement { grid-auto-flow: column; align-items: center; gap: .6rem; }
+.keyboard .announcement > div { gap: .3rem; }
+.keyboard .announcement h2 { font-size: 2rem; }
+.keyboard .announcement p { font-size: .98rem; line-height: 1.25; }
+.keyboard .announcement .aside { font-size: .85rem; }
+.keyboard .announcement .prize .icon { width: 4rem; height: 4.2rem; }
+.keyboard .announcement .button, .keyboard .announcement .waiting { min-height: 2.3rem; margin-top: .1rem; }
+
+.scroll { position: relative; overflow: hidden; width: min(100%, 38rem); max-height: 100%; display: flex; align-items: center; gap: 2rem; padding: 2rem 2.2rem 2.3rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); animation: unveil .45s cubic-bezier(.2, 1.5, .4, 1); }
 .scroll > div { position: relative; display: grid; gap: .5rem; justify-items: start; }
 .scroll h2 { font: 800 clamp(2.4rem, 8vw, 3.6rem)/1.05 var(--stencil); color: var(--yellow); }
 .scroll .who { font-size: 1.25rem; font-weight: 750; color: var(--bone); }
 .scroll p { font-size: 1.1rem; line-height: 1.35; }
-.scroll .button, .scroll .waiting { margin-top: .4rem; min-height: 2.6rem; }
-.scroll .waiting { display: grid; align-items: center; opacity: .8; }
+.scroll .button { margin-top: .4rem; min-height: 2.6rem; }
 .prize { position: relative; flex: none; line-height: 0; }
 .prize .icon { position: relative; width: 7.5rem; height: 7.9rem; }
-.prize::before { content: ""; position: absolute; inset: -14rem; background: repeating-conic-gradient(var(--yellow) 0 8deg, transparent 8deg 24deg); -webkit-mask: radial-gradient(#0005, transparent 65%); mask: radial-gradient(#0005, transparent 65%); animation: shine 40s linear infinite; }
-@keyframes shine { to { transform: rotate(1turn); } }
-.sand { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--yellow); animation: burn linear forwards; }
 .small .scroll { gap: 1rem; padding: 1rem 1rem 1.2rem; }
 .small .scroll p { font-size: 1rem; line-height: 1.25; }
 .small .prize .icon { width: 4.6rem; height: 4.85rem; }
 .keyboard .scroll { padding: .7rem .8rem .9rem; }
 .keyboard .scroll h2 { font-size: 1.9rem; }
 .keyboard .scroll > div { gap: .25rem; }
-.keyboard .scroll .button, .keyboard .scroll .waiting { min-height: 2.3rem; margin-top: .2rem; }
+.keyboard .scroll .button { min-height: 2.3rem; margin-top: .2rem; }
 
 /* ------------------------------------------------------------ lessons */
 
@@ -522,13 +547,10 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 .coach .scroll { border-color: var(--bone); overflow: auto; }
 .coach .of-curse { border-color: var(--red); }
-.coach .of-tool { border-color: var(--yellow); }
 .coach .of-curse h2 { color: var(--curse); }
 /* The rays are painted on the card itself, because anything sticking out would make it scroll. */
-.coach .prize::before { display: none; }
 .coach .of-curse { --ray: #6b1d18; }
-.coach .of-tool { --ray: #57501f; }
-.coach :is(.of-curse, .of-tool) { background: radial-gradient(circle at 5rem 50%, transparent, var(--ink) 17rem), repeating-conic-gradient(at 5rem 50%, var(--ray) 0 8deg, var(--ink) 8.500deg 23.500deg, var(--ray) 24deg); }
+.coach .of-curse { background: radial-gradient(circle at 5rem 50%, transparent, var(--ink) 17rem), repeating-conic-gradient(at 5rem 50%, var(--ray) 0 8deg, var(--ink) 8.500deg 23.500deg, var(--ray) 24deg); }
 .coach .scroll > div { flex: 1; }
 .coach .scroll ul { display: grid; gap: .45rem; padding-left: 1.1rem; list-style: disc; font-size: 1.1rem; line-height: 1.35; }
 .coach .aside { opacity: .8; }
@@ -548,6 +570,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .need, .scroll, .prize::before, .coachline { animation: none; }
+  .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .need, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
   .fresh .face, .buttons .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }

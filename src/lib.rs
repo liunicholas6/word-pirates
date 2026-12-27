@@ -7,6 +7,7 @@ pub mod game;
 pub mod hindsight;
 pub mod lesson;
 pub mod party;
+pub mod pause;
 pub mod protocol;
 pub mod room;
 pub mod tools;

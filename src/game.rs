@@ -6,6 +6,7 @@ use crate::dict::{counts, fits, Counts, Dictionary, FormRule};
 use crate::hindsight::Moment;
 use crate::lesson::Lesson;
 use crate::party::{known, Party};
+use crate::pause::{Pause, PauseReason};
 use crate::tools::{Tool, AWARD_MS};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
@@ -147,7 +148,7 @@ pub enum Reject {
     Asleep { tiles: u16 },
     /// Too short to call.
     Ballast { min: u8 },
-    /// The game has stopped to announce a tool.
+    /// The game is standing still.
     Paused,
 }
 
@@ -390,8 +391,8 @@ pub struct Game {
     pub board: Board,
     pub phase: Phase,
     pub deadline: u64,
-    /// Nobody can do anything until then, while a tool is announced.
-    resume_at: u64,
+    /// What everything is standing still for.
+    pub(crate) pause: Option<Pause>,
     pub claims: Vec<Claim>,
     /// Claims and party events, in order.
     pub log: Vec<Event>,
@@ -435,7 +436,7 @@ impl Game {
         let party = Party::new(&config, &mut rng);
         let mut game = Self {
             deadline: now + config.fish_secs as u64 * 1000,
-            resume_at: 0,
+            pause: None,
             board: Board::default(),
             phase: Phase::Fishing,
             claims: vec![],
@@ -571,6 +572,7 @@ impl Game {
             return vec![];
         }
         self.phase = Phase::Over;
+        self.pause = None;
         self.deadline = u64::MAX;
         self.over_at = now;
         vec![Event::Over]
@@ -579,20 +581,9 @@ impl Game {
     /// Push the deadline back, for example while everyone is disconnected.
     pub fn extend(&mut self, ms: u64) {
         self.deadline = self.deadline.saturating_add(ms);
-        self.resume_at += ms;
-    }
-
-    /// How much longer everything stands still.
-    pub fn paused_for(&self, now: u64) -> u64 {
-        if self.phase == Phase::Over { 0 } else { self.resume_at.saturating_sub(now) }
-    }
-
-    /// Cut a pause short. Returns by how much.
-    pub fn resume(&mut self, now: u64) -> u64 {
-        let rest = self.paused_for(now);
-        self.resume_at -= rest;
-        self.deadline -= rest;
-        rest
+        if let Some(p) = &mut self.pause {
+            p.until += ms;
+        }
     }
 
     fn draw(&mut self, now: u64, timed_out: bool) -> Vec<Event> {
@@ -609,14 +600,15 @@ impl Game {
         } else {
             self.next = self.pick();
         }
-        if let Some(e) = self.tile_drawn() {
+        self.restart_clock(now);
+        if let Some((player, tool)) = self.tile_drawn() {
+            let e = Event::Equipped { player, tool };
             self.log.push(e.clone());
             events.push(e);
             if !self.quiet {
-                self.resume_at = now + AWARD_MS;
+                self.pause(PauseReason::Award { player, tool, ready: vec![] }, AWARD_MS, now);
             }
         }
-        self.restart_clock(now);
         self.record(now);
         events
     }
@@ -638,7 +630,7 @@ impl Game {
             Phase::LastCall => self.config.last_call_secs,
             Phase::Over => return,
         };
-        self.deadline = now.max(self.resume_at) + secs as u64 * 1000;
+        self.deadline = now + self.paused_for(now) + secs as u64 * 1000;
     }
 
     /// `player` calls out `word`. On success they own it and fish the next tile.
@@ -649,7 +641,7 @@ impl Game {
         self.take(player, word, now, dict)
     }
 
-    /// Like `call`, but even while a tool is announced.
+    /// Like `call`, but even during a pause.
     pub(crate) fn take(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
         let (seat, word) = self.may_call(player, word, dict)?;
         let plan = self.plan_for(player, &word, now, dict)?;
