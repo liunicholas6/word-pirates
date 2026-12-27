@@ -140,9 +140,12 @@ impl Harbor {
         // Consonants only, so codes never spell anything.
         const LETTERS: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
         let mut rooms = self.rooms.lock().unwrap();
-        let theirs = rooms.values().filter(|r| visitor.is_some() && r.opened_by == visitor).count();
-        if rooms.len() >= MAX_ROOMS || theirs >= MAX_ROOMS_EACH {
+        if rooms.len() >= MAX_ROOMS {
             return Err(ErrorKind::TooManyRooms);
+        }
+        let theirs = rooms.values().filter(|r| visitor.is_some() && r.opened_by == visitor).count();
+        if theirs >= MAX_ROOMS_EACH {
+            return Err(ErrorKind::TooManyRoomsEach);
         }
         let mut rng = rand::thread_rng();
         let code = loop {

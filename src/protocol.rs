@@ -66,6 +66,8 @@ pub enum ErrorKind {
     NoSuchRoom,
     RoomFull,
     TooManyRooms,
+    /// This visitor has as many rooms open as one may.
+    TooManyRoomsEach,
     BadMessage,
     /// The host removed this player.
     Removed,

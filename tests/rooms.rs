@@ -169,7 +169,7 @@ async fn one_visitor_cannot_take_every_room() {
     let h = harbor();
     let [greedy, other] = [1, 2].map(|n| Some(Visitor([203, 0, 113, n].into())));
     while h.open(greedy).is_ok() {}
-    assert_eq!(h.open(greedy).err(), Some(ErrorKind::TooManyRooms));
+    assert_eq!(h.open(greedy).err(), Some(ErrorKind::TooManyRoomsEach));
     assert!(h.open(other).is_ok());
     // On a home network, where nobody's address is known, only the total counts.
     for _ in 0..50 {
