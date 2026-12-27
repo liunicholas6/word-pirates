@@ -6,6 +6,7 @@ use crate::game::Game;
 use crate::letters::Counts;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// How the board changed over the whole game.
 #[derive(Default)]
@@ -23,10 +24,10 @@ impl History {
         self.over_at = Some(now);
     }
 
-    /// Every moment, and how many milliseconds it lasted.
-    fn spans(&self) -> impl Iterator<Item = (&Moment, u64)> {
+    /// Every moment, and how long it lasted.
+    fn spans(&self) -> impl Iterator<Item = (&Moment, Duration)> {
         let ends = self.moments.iter().skip(1).map(|m| m.at).chain(self.over_at);
-        self.moments.iter().zip(ends).map(|(m, end)| (m, end.saturating_sub(m.at)))
+        self.moments.iter().zip(ends).map(|(m, end)| (m, Duration::from_millis(end.saturating_sub(m.at))))
     }
 }
 
@@ -56,7 +57,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
     let letters: HashMap<WordId, Counts> = words.ids().map(|id| (id, Counts::of(&words[id].text))).collect();
     let have = letters[&id];
     let rule = game.config.form_rule;
-    let moments: Vec<_> = game.history.spans().filter(|(m, ms)| *ms > 0 && m.words.contains(&id)).collect();
+    let moments: Vec<_> = game.history.spans().filter(|(m, length)| !length.is_zero() && m.words.contains(&id)).collect();
 
     // Everything that was ever in reach, to rule most words out at once.
     let mut reach = have;
@@ -72,8 +73,8 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
         }
         let need = e.counts - have;
         let mut found: Option<Steal> = None;
-        let mut total = 0;
-        for (m, ms) in &moments {
+        let mut total = Duration::ZERO;
+        for (m, length) in &moments {
             let how = if need.fits_in(&m.pot) {
                 Some((need, vec![]))
             } else {
@@ -85,7 +86,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
                 })
             };
             if let Some((loose, with)) = how {
-                total += ms;
+                total += *length;
                 // Explain it the simplest way it was ever possible.
                 if found.as_ref().map_or(true, |f| f.with.len() > with.len()) {
                     found = Some(Steal { word: e.text.to_string(), letters: loose.letters().collect(), with, secs: 0 });
@@ -93,7 +94,7 @@ pub fn steals(game: &Game, dict: &Dictionary, id: WordId, most: usize) -> Vec<St
             }
         }
         if let Some(mut s) = found {
-            s.secs = total.div_ceil(1000);
+            s.secs = total.as_millis().div_ceil(1000) as u64;
             out.push(s);
             if out.len() == most {
                 break;

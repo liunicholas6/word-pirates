@@ -135,8 +135,7 @@ impl Game {
     /// A lesson for `player`, against `bot`. No tile is cursed until the player gets a curse (see
     /// `Game::curse`).
     pub fn lesson(lesson: Lesson, player: PlayerId, bot: PlayerId, seed: u64, now: u64) -> Self {
-        let config = Config { tiles: lesson.tiles().len() as u16, ..lesson.config() };
-        let mut game = Self::set_up(config, &[player, bot].map(|p| Place::new(p, None)), seed, now);
+        let mut game = Self::set_up(lesson.config(), &[player, bot].map(|p| Place::new(p, None)), seed, now);
         game.rig(lesson.tiles());
         game.party = game.config.party.then(|| Party::for_lesson(player, game.config.tiles));
         game
