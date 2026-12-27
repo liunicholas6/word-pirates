@@ -1,6 +1,49 @@
-//! When a word can be made in several ways, whether its caller should get to choose.
+//! When a word can be made in several ways, its caller gets to choose one. The game stands still
+//! until they have.
 
-use crate::game::{Board, Plan, PlayerId};
+use crate::dict::{counts, Dictionary};
+use crate::game::{Board, Event, Game, Plan, PlayerId};
+use crate::pause::PauseReason;
+use std::cmp::Reverse;
+
+/// How long a player has to choose. After that they get the best plan.
+pub const CHOICE_MS: u64 = 10_000;
+
+/// A word that `player` has called, but not made yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub player: PlayerId,
+    pub word: String,
+    /// Best first. The board can't change during a pause, so they stay possible.
+    pub plans: Vec<Plan>,
+}
+
+impl Game {
+    /// `player` calls `word`. If they have a real choice of how to make it, stop the game to let
+    /// them choose. Returns whether it did.
+    pub(crate) fn ask(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> bool {
+        if self.paused_for(now) > 0 {
+            return false;
+        }
+        let Ok(word) = self.may_call(player, word, dict) else { return false };
+        let planner = self.board.planner(player, dict, self.config.form_rule);
+        let mut plans = planner.plans(&word, &counts(&word));
+        plans.sort_by_key(|plan| Reverse(planner.rank(plan)));
+
+        let curses = self.config.party && !self.config.curses.is_empty();
+        let asks = worth_asking(&plans, &self.board, player, curses);
+        if asks {
+            self.pause(PauseReason::Choice(Choice { player, word, plans }), CHOICE_MS, now);
+        }
+        asks
+    }
+
+    /// Make the word in the chosen way. The pause for it must be over.
+    pub(crate) fn settle(&mut self, choice: Choice, way: usize, now: u64) -> Vec<Event> {
+        let Choice { player, word, mut plans } = choice;
+        self.make(player, word, plans.swap_remove(way), now)
+    }
+}
 
 /// Whether `player` has a real choice between `plans`, which are sorted from best to worst.
 ///

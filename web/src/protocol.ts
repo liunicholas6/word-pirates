@@ -123,7 +123,7 @@ export interface Standing {
 export type Pause = {
   /** Until play goes on by itself. */
   ms_left: number;
-} & Award;
+} & (Award | Choice);
 
 /** Everyone is told that `player` got a tool, and `ready` lists who is done reading. */
 export interface Award {
@@ -131,6 +131,27 @@ export interface Award {
   player: number;
   tool: Tool;
   ready: number[];
+}
+
+/** `player` is choosing how to make a word. Only they are told more. */
+export interface Choice {
+  kind: "choice";
+  player: number;
+  offer: Offer | null;
+}
+
+export interface Offer {
+  word: string;
+  /** Best first. The first one is taken if time runs out. */
+  ways: Way[];
+}
+
+/** One way to make a word. */
+export interface Way {
+  /** The words it takes. */
+  words: number[];
+  /** The loose letters it uses. Question marks if they would give away a word lost in Fog. */
+  loose: string[];
 }
 
 export interface Game {
@@ -210,6 +231,7 @@ export type ClientMsg =
   | { t: "join"; code: string; name: string; token?: string }
   | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
   | { t: "claim"; word: string }
+  | { t: "choose"; way: number }
   | { t: "steals"; word: number }
   | { t: "config"; config: Config }
   | { t: "add_bot"; level: Level }

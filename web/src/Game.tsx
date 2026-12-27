@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ChoicePanel } from "./choice";
 import { type Clock, useSeconds } from "./clock";
 import { PlayerFlag } from "./flags";
 import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
@@ -51,6 +52,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   useEffect(() => void (pausedAt.current = performance.now()), [!pause]);
   const clock: Clock = { ends: deadline, total: game.ms_total, stopped: step || pause ? game.ms_left : null };
   const done = () => send({ t: "ready" });
+  /** The ways I can choose from to make my word. */
+  const ways = pause?.kind === "choice" ? (pause.offer?.ways ?? []) : [];
+  const choose = (way: number) => send({ t: "choose", way });
   useEffect(() => {
     // Called a moment after the game stopped. Keep it for when play goes on.
     if (refusal?.reason.why === "paused") setDraft((d) => d || refusal.word);
@@ -80,7 +84,14 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     const inBox = e.target instanceof HTMLInputElement;
     if (inBox && (/^[a-z]$/i.test(e.key) || e.key === "Backspace")) return;
     const onButton = e.target instanceof HTMLButtonElement;
-    if (pause && (e.key === "Enter" || e.key === " ")) {
+    if (ways.length) {
+      // Enter is left alone: it's what called the word, and might be pressed twice.
+      if (onButton) return;
+      const way = Number(e.key) - 1;
+      if (way in ways) choose(way);
+      return e.preventDefault();
+    }
+    if (pause?.kind === "award" && (e.key === "Enter" || e.key === " ")) {
       // Not at once: whoever was busy typing would miss it.
       if (performance.now() - pausedAt.current > 2500) done();
       return e.preventDefault();
@@ -135,6 +146,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
     tools: game.holders.filter((h) => h.player === p.id).map((h) => h.tool),
     map: mark,
     bounties,
+    offered: ways.flatMap((w) => w.words),
   });
   const newest = game.pot.reduce((n, t) => Math.max(n, t.id), -1);
   const decks = useRef<HTMLDivElement>(null);
@@ -151,7 +163,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
   return (
     <main
-      class={`game ${wide ? "wide" : "narrow"} ${small ? "small" : ""} ${keyboard ? "keyboard" : ""} ${side ? "sided" : ""} ${coach ? "learning" : ""}`}
+      class={`game ${pause?.kind === "choice" ? "deciding" : ""} ${wide ? "wide" : "narrow"} ${small ? "small" : ""} ${keyboard ? "keyboard" : ""} ${side ? "sided" : ""} ${coach ? "learning" : ""}`}
       style={{ "--others": Math.min(others.length ** 0.7, 2.5) }}
       onMouseDown={keepKeyboard}
       {...taps}
@@ -197,6 +209,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           </div>
           {!slots.length && <p>No loose tiles</p>}
         </div>
+        {pause?.kind === "choice" && <ChoicePanel choice={pause} you={you} players={state.players} words={game.words} ends={received + pause.ms_left} choose={choose} />}
         {wide ? (
           <div class="turnline">
             {turn}
@@ -226,7 +239,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
 
       <Deck el={mine} {...deck(me)} marks={marks} mine />
       {coach && card && <CoachCard coach={coach} you={you} rival={others[0]?.name ?? "The bot"} game={game} left={game.tiles_left} next={next} />}
-      {pause && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
+      {pause?.kind === "award" && <AwardScreen award={pause} you={you} players={state.players} ends={received + pause.ms_left} done={done} />}
 
       <section class="call">
         {!wide && turn}
@@ -385,7 +398,7 @@ function Prompt({ asleep }: { asleep: number }) {
   return <span class="prompt">{asleep ? `Asleep for ${asleep} more ${asleep === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
-function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
+function Deck({ player, words, turn, tools, map, bounties, offered, marks, mine, el }: {
   player: Player;
   words: Word[];
   turn: boolean;
@@ -393,6 +406,8 @@ function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
   map?: TreasureMap | null;
   /** What the Bounty License says about these words. */
   bounties?: Map<number, Bounty>;
+  /** Words I'm choosing between. */
+  offered: number[];
   marks?: Map<number, Curse>;
   mine?: boolean;
   el?: RefObject<HTMLElement | null>;
@@ -411,7 +426,7 @@ function Deck({ player, words, turn, tools, map, bounties, marks, mine, el }: {
           const bounty = bounties?.get(w.id);
           const treasure = map?.words.includes(w.id);
           return (
-            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""}`}>
+            <span key={w.id} class={`word ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered.includes(w.id) ? "offered" : ""}`}>
               {w.tiles.map((t) => {
                 const curse = marks?.get(t.id);
                 return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} trail={treasure ? trailAt(map!, t.id) : undefined} />;
@@ -508,7 +523,7 @@ function Notice({ refusal, name, typing, lesson }: { refusal: Refusal | null; na
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
     asleep: () => `You're asleep until ${(r as { tiles: number }).tiles} more ${(r as { tiles: number }).tiles === 1 ? "tile is" : "tiles are"} fished up.`,
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
-    paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, everyone's reading."),
+    paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),
     same_root: () => `${w} is a form of ${(r as { word: string }).word.toUpperCase()}, so it can't steal it.`,
   }[r.why]();
   return <p key={shown.at} class={`notice shown ${typing ? "typing" : "shake"}`} role="status">{shown.queued && `${w} is off. `}{text}</p>;

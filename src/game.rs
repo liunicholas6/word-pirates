@@ -643,28 +643,34 @@ impl Game {
 
     /// Like `call`, but even during a pause.
     pub(crate) fn take(&mut self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Vec<Event>, Reject> {
-        let (seat, word) = self.may_call(player, word, dict)?;
+        let word = self.may_call(player, word, dict)?;
         let plan = self.plan_for(player, &word, now, dict)?;
+        Ok(self.make(player, word, plan, now))
+    }
 
+    /// `player` makes `word` like this, and fishes the next tile.
+    pub(crate) fn make(&mut self, player: PlayerId, word: String, plan: Plan, now: u64) -> Vec<Event> {
         self.before = Some((self.board.clone(), player, now));
         let claim = self.apply(player, word, plan);
         if self.queued(player) == Some(&claim.word) {
             self.unqueue(player);
         }
         self.claims.push(claim.clone());
-        self.turn = seat;
+        if let Some(seat) = self.seats.iter().position(|s| s.player == player) {
+            self.turn = seat;
+        }
         self.restart_clock(now);
         self.took_word(player);
         self.record(now);
         let events = vec![Event::Claim(claim)];
         self.log.extend(events.iter().cloned());
-        Ok(events)
+        events
     }
 
     /// Everything that can be wrong with a call, except where its letters come from. Returns the
-    /// player's seat and the word in lower case.
-    pub(crate) fn may_call(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(usize, String), Reject> {
-        let seat = self.seat(player)?;
+    /// word in lower case.
+    pub(crate) fn may_call(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<String, Reject> {
+        self.check_seated(player)?;
         let word = word.trim().to_ascii_lowercase();
         if word.chars().count() < self.config.min_len as usize {
             return Err(Reject::TooShort { min: self.config.min_len });
@@ -678,12 +684,12 @@ impl Game {
         if let Some(min) = self.ballast(player).filter(|&min| word.len() < min as usize) {
             return Err(Reject::Ballast { min });
         }
-        Ok((seat, word))
+        Ok(word)
     }
 
-    fn seat(&self, player: PlayerId) -> Result<usize, Reject> {
-        let seat = self.seats.iter().position(|s| s.player == player && s.present);
-        seat.filter(|_| self.phase != Phase::Over).ok_or(Reject::NotPlaying)
+    fn check_seated(&self, player: PlayerId) -> Result<(), Reject> {
+        let playing = self.phase != Phase::Over && self.present().any(|p| p == player);
+        playing.then_some(()).ok_or(Reject::NotPlaying)
     }
 
     fn plan_for(&self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Plan, Reject> {

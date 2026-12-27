@@ -6,7 +6,6 @@ use crate::curses::Curse;
 use crate::game::{Claim, Config, Event, Phase, PlayerId, Reject, Standing, Tile, WordId};
 use crate::hindsight::Steal;
 use crate::lesson::Lesson;
-use crate::pause::PauseReason;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -24,6 +23,8 @@ pub enum ClientMsg {
     Claim { word: String },
     /// Forget the word that is waiting for the next tile.
     Unqueue,
+    /// Make the word in this one of the ways that were offered.
+    Choose { way: usize },
     /// Done reading about a tool.
     Ready,
     /// In a lesson: done reading.
@@ -247,7 +248,31 @@ pub struct PauseView<'a> {
     /// Until play goes on by itself.
     pub ms_left: u64,
     #[serde(flatten)]
-    pub why: &'a PauseReason,
+    pub why: PauseWhy<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PauseWhy<'a> {
+    Award { player: PlayerId, tool: Tool, ready: &'a [PlayerId] },
+    /// `player` is choosing how to make a word. Only they are told which word, and how.
+    Choice { player: PlayerId, offer: Option<OfferView<'a>> },
+}
+
+#[derive(Debug, Serialize)]
+pub struct OfferView<'a> {
+    pub word: &'a str,
+    /// Best first. The first one is taken if time runs out.
+    pub ways: Vec<WayView>,
+}
+
+/// One way to make a word.
+#[derive(Debug, Serialize)]
+pub struct WayView {
+    /// The words it takes.
+    pub words: Vec<WordId>,
+    /// The loose letters it uses. Question marks if they would give away a word lost in Fog.
+    pub loose: Vec<char>,
 }
 
 #[derive(Clone, Debug, Serialize)]

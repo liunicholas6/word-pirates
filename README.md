@@ -58,7 +58,9 @@ and nothing on your router changes. The link and QR code in the room switch to i
   at least one loose tile. Joining two or more needs none: TEA + RING makes GRANITE.
 - You can extend and join your own words too.
 - A steal can't be another form of a word it takes. CARE can become SCARE, but not CARES or CAREFUL.
-- If a word can be made in several ways, the game takes the most letters it can from opponents.
+- If a word can be made in several ways, whoever called it chooses, and the game stands still until they
+  have. After 10 seconds it takes the most letters it can from opponents. It doesn't ask if one way is at
+  least as good as the others against every player, unless there are curses about.
 - When the bag is empty, a 10-second last call starts. Every new word restarts it.
 - Most letters wins. Ties go to the longest word, then to whoever made theirs first.
 
@@ -154,6 +156,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/curses.rs` | The curses |
 | `src/tools.rs` | The pirate tools, and who gets them |
 | `src/pause.rs` | What the game can stand still for |
+| `src/choice.rs` | Letting players choose what to steal |
 | `src/advice.rs` | What the Treasure Map and the Bounty License show |
 | `src/lesson.rs` | The lessons: their steps and tiles. The words are in `web/src/lesson.tsx` |
 | `src/hindsight.rs` | How a word could have been stolen, for the results screen |
