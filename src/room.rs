@@ -99,7 +99,7 @@ impl Survey {
     fn look(self, dict: &Dictionary) -> Finds {
         let Self { crew, sight, to_come, was, has_map, has_license } = self;
         let map = has_map.then(|| {
-            let treasure = advice::treasure(dict, &sight, crew, was.map.treasure.as_deref());
+            let treasure = advice::treasure(dict, &sight, &to_come, crew, was.map.treasure.as_deref());
             was.map.moved_to(treasure)
         });
         let bounties = has_license.then(|| advice::bounties(dict, &sight, &to_come, &was.bounties));

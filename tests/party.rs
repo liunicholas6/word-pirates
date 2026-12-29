@@ -255,7 +255,7 @@ fn bots_only_see_what_their_curses_allow() {
             assert!(matches!(e, Err(Reject::Ballast { .. })), "{w}: {e:?}");
         }
     }
-    let tip = treasure(dict(), &g.sight(A), Crew::under(A), None).unwrap();
+    let tip = treasure(dict(), &g.sight(A), &g.undrawn(), Crew::under(A), None).unwrap();
     assert!(call(&mut g, A, &tip, 9000).is_ok(), "{tip}");
 }
 
@@ -350,7 +350,7 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     own(&mut g, B, "tea", None, 0);
     own(&mut g, B, "ring", None, 0);
     g.put_in_pot("dogs");
-    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), Crew::under(A), now).unwrap();
+    let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), &g.undrawn(), Crew::under(A), now).unwrap();
     let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), Crew::under(A), 0, 15).iter().find(|p| p.word == w).unwrap().swing;
     let best = look(&g, None);
     let most = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).iter().map(|p| p.swing).max().unwrap();
@@ -359,6 +359,15 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     let near = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
     assert_eq!(look(&g, Some(&near.word)), near.word, "not worth moving for");
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
+}
+
+#[test]
+fn of_two_equal_treasures_a_map_leads_to_the_one_that_is_harder_to_steal() {
+    let mut g = party(&[A, B]);
+    g.put_in_pot("carelp");
+    let look = |to_come: &str| treasure(dict(), &g.sight(A), &Counts::of(to_come), Crew::under(A), None).unwrap();
+    assert_eq!(look(""), "place", "nothing takes PLACE or CLEAR, and PLACE is better known");
+    assert_eq!(look("h"), "clear", "CHAPEL could take PLACE");
 }
 
 /// The whole board, as if nothing were hidden.
@@ -578,7 +587,7 @@ fn party_games_hold_together() {
                 for bounty in bounties(dict(), &g.sight(p), &g.undrawn(), &[]) {
                     assert!(g.board.in_play.contains(&bounty.word));
                 }
-                if let Some(w) = treasure(dict(), &g.sight(p), Crew::under(p), None).filter(|_| g.asleep(p).is_none()) {
+                if let Some(w) = treasure(dict(), &g.sight(p), &g.undrawn(), Crew::under(p), None).filter(|_| g.asleep(p).is_none()) {
                     assert!(g.board.plan(&w, p, dict(), g.config.form_rule).is_ok(), "{w}");
                 }
                 advice = advice.max(t.elapsed());

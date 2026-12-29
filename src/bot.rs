@@ -152,6 +152,13 @@ pub struct Play {
     pub took: Vec<String>,
 }
 
+impl Play {
+    /// The loose letters it uses.
+    pub fn loose_letters(&self) -> Counts {
+        self.took.iter().fold(Counts::of(&self.word), |left, old| left - Counts::of(old))
+    }
+}
+
 /// Every word `crew` could make right now, limited to words at least this common.
 pub fn plays(dict: &Dictionary, sight: &Sight, crew: Crew, vocabulary: u8, longest: usize) -> Vec<Play> {
     let all = sight.words().fold(sight.pot_counts(), |all, (_, w)| all + Counts::of(&w.text));
@@ -223,9 +230,8 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
     let weigh = |p: &Play| {
         let common = dict.get(&p.word).map_or(0, |e| e.frequency).saturating_sub(h.vocabulary) as f64;
         let common = 0.2 + 0.8 * (common / 15.0).min(1.0);
-        let loose = p.word.len() - p.took.iter().map(String::len).sum::<usize>();
         let free = if p.took.is_empty() { 3 } else { 1 };
-        let length = h.per_letter.powi(loose.saturating_sub(free) as i32);
+        let length = h.per_letter.powi(p.loose_letters().total().saturating_sub(free) as i32);
         let steals = h.scrambled.powf(p.took.iter().map(|old| 1.0 - similarity(old, &p.word)).sum());
         // Eyes go to the tile that was just fished.
         let fresh = if newest.is_some_and(|l| p.word.contains(char::from(l))) { 1.5 } else { 1.0 };

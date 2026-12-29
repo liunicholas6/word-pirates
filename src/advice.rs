@@ -1,6 +1,6 @@
 //! Pointing things out: the Treasure Map and the Bounty License.
 
-use crate::board::{Word, WordId};
+use crate::board::WordId;
 use crate::bot::{plays, Play};
 use crate::crew::Crew;
 use crate::dict::{Dictionary, Entry};
@@ -61,17 +61,38 @@ impl Map {
     }
 }
 
+/// Which of the words that would change the scores most to lead to. Later is better.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Appraisal<'a> {
+    risk: Reverse<u64>,
+    frequency: u8,
+    word: Reverse<&'a str>,
+}
+
+/// How easily somebody could take `play` once it's made: the chances of every well-known word that
+/// takes it with 1 or 2 loose letters, added up.
+fn risk(dict: &Dictionary, sight: &Sight, to_come: &Counts, play: &Play) -> u64 {
+    let left = Supply { pot: sight.pot_counts() - play.loose_letters(), to_come: *to_come };
+    takers(dict, sight, &left, &play.word).iter().map(|t| left.chance(&t.letters)).sum()
+}
+
 /// The well-known word that would change the scores most, or the one the map shows `now` if that's
-/// still about as good.
-pub fn treasure(dict: &Dictionary, sight: &Sight, crew: Crew, now: Option<&str>) -> Option<String> {
+/// still about as good. If several would change them as much, the one that's hardest to steal afterwards.
+pub fn treasure(dict: &Dictionary, sight: &Sight, to_come: &Counts, crew: Crew, now: Option<&str>) -> Option<String> {
     let mut found = plays(dict, sight, crew, KNOWN, 9);
     if found.is_empty() {
         found = plays(dict, sight, crew, 30, 9);
     }
-    let known = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
-    let best = found.iter().max_by_key(|p| (p.swing, known(p), Reverse(&p.word)))?;
-    let same = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > best.swing);
-    Some(same.unwrap_or(best).word.clone())
+    let most = found.iter().map(|p| p.swing).max()?;
+    if let Some(same) = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > most) {
+        return Some(same.word.clone());
+    }
+    let best = found.iter().filter(|p| p.swing == most).max_by_key(|p| Appraisal {
+        risk: Reverse(risk(dict, sight, to_come, p)),
+        frequency: dict.get(&p.word).map_or(0, |e| e.frequency),
+        word: Reverse(&p.word),
+    })?;
+    Some(best.word.clone())
 }
 
 /// A word worth stealing, or extending if the player or a crewmate has it, and what it would become.
@@ -119,7 +140,26 @@ impl Bounty {
     }
 }
 
-/// A well-known word that would take one on the board, and the loose letters it needs.
+/// The loose letters that there are, and the ones still to be fished.
+struct Supply {
+    pot: Counts,
+    to_come: Counts,
+}
+
+impl Supply {
+    /// How likely the letters that aren't there yet are to turn up, on no particular scale. `need` has to be
+    /// covered by what's there and what's still to come.
+    fn chance(&self, need: &Counts) -> u64 {
+        // With nothing left to fish, everything that's needed is there, and that's still worth something.
+        let total = self.to_come.total().max(1) as u64;
+        let missing = need.missing_from(&self.pot);
+        // The first E to turn up leaves one fewer for the second.
+        let left = Letter::all().flat_map(|l| (0..missing.at(l)).map(move |n| (self.to_come.at(l) - n) as u64));
+        left.fold(total * total, |odds, n| odds * n / total)
+    }
+}
+
+/// A well-known word that would take another, and the loose letters it needs.
 struct Taker<'a> {
     entry: &'a Entry,
     letters: Counts,
@@ -151,15 +191,15 @@ struct Worth {
 }
 
 /// Every well-known word that can take `target` with 1 or 2 loose letters, now or later.
-fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &Word) -> Vec<Taker<'a>> {
-    let (have, pot) = (Counts::of(&target.text), sight.pot_counts());
-    let reach = have + pot + *to_come;
-    let len = (target.text.len() + 1).max(sight.min_len as usize)..=target.text.len() + 2;
+fn takers<'a>(dict: &'a Dictionary, sight: &Sight, supply: &Supply, target: &str) -> Vec<Taker<'a>> {
+    let have = Counts::of(target);
+    let reach = have + supply.pot + supply.to_come;
+    let len = (target.len() + 1).max(sight.min_len as usize)..=target.len() + 2;
     dict.between(&have, &reach, len, KNOWN)
-        .filter(|e| !dict.is_blocked(&e.text, &target.text, sight.forms))
+        .filter(|e| !dict.is_blocked(&e.text, target, sight.forms))
         .map(|entry| {
             let letters = entry.counts - have;
-            let needs = Needs { ready: letters.fits_in(&pot), one_letter: entry.text.len() == target.text.len() + 1 };
+            let needs = Needs { ready: letters.fits_in(&supply.pot), one_letter: entry.text.len() == target.len() + 1 };
             Taker { entry, letters, needs }
         })
         .collect()
@@ -170,16 +210,16 @@ fn takers<'a>(dict: &'a Dictionary, sight: &Sight, to_come: &Counts, target: &Wo
 /// also keeps it from being stolen. The letters are either there already or still to come. A bounty
 /// that is already up stays for as long as it's true, unless another one could be used right away.
 pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty]) -> Vec<Bounty> {
-    let pot = sight.pot_counts();
+    let supply = Supply { pot: sight.pot_counts(), to_come: *to_come };
     let appeal = |t: &Taker| Appeal {
         needs: t.needs,
-        chance: chance(&t.letters, &pot, to_come),
+        chance: supply.chance(&t.letters),
         frequency: t.entry.frequency,
     };
     let mut found: Vec<(Worth, Bounty)> = sight
         .words()
         .filter_map(|(id, w)| {
-            let takers = takers(dict, sight, to_come, w);
+            let takers = takers(dict, sight, &supply, &w.text);
             let best = takers.iter().max_by_key(|t| appeal(t))?;
             let as_good = |b: &&Bounty| takers.iter().any(|t| *t.entry.text == *b.answer && t.needs == best.needs);
             let same = up.iter().filter(|b| b.word == id).find(as_good).cloned();
@@ -190,13 +230,4 @@ pub fn bounties(dict: &Dictionary, sight: &Sight, to_come: &Counts, up: &[Bounty
         .collect();
     found.sort_by_key(|(worth, _)| Reverse(*worth));
     found.into_iter().take(BOUNTIES).map(|(_, b)| b).collect()
-}
-
-/// How likely the missing letters are to turn up, on no particular scale.
-fn chance(need: &Counts, pot: &Counts, to_come: &Counts) -> u64 {
-    let total = to_come.total() as u64;
-    let missing = need.missing_from(pot);
-    // The first E to turn up leaves one fewer for the second.
-    let left = Letter::all().flat_map(|l| (0..missing.at(l)).map(move |n| (to_come.at(l) - n) as u64));
-    left.fold(total * total, |odds, n| odds * n / total)
 }
