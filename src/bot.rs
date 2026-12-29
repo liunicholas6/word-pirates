@@ -154,7 +154,7 @@ pub struct Play {
 
 impl Play {
     /// The loose letters it uses.
-    pub fn loose(&self) -> Counts {
+    pub fn loose_letters(&self) -> Counts {
         self.took.iter().fold(Counts::of(&self.word), |left, old| left - Counts::of(old))
     }
 }
@@ -231,7 +231,7 @@ pub fn look(dict: &Dictionary, bait: &Bait, sight: &Sight, player: PlayerId, lev
         let common = dict.get(&p.word).map_or(0, |e| e.frequency).saturating_sub(h.vocabulary) as f64;
         let common = 0.2 + 0.8 * (common / 15.0).min(1.0);
         let free = if p.took.is_empty() { 3 } else { 1 };
-        let length = h.per_letter.powi(p.loose().total().saturating_sub(free) as i32);
+        let length = h.per_letter.powi(p.loose_letters().total().saturating_sub(free) as i32);
         let steals = h.scrambled.powf(p.took.iter().map(|old| 1.0 - similarity(old, &p.word)).sum());
         // Eyes go to the tile that was just fished.
         let fresh = if newest.is_some_and(|l| p.word.contains(char::from(l))) { 1.5 } else { 1.0 };

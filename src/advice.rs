@@ -72,7 +72,7 @@ struct Appraisal<'a> {
 /// How easily somebody could take `play` once it's made: the chances of every well-known word that
 /// takes it with 1 or 2 loose letters, added up.
 fn risk(dict: &Dictionary, sight: &Sight, to_come: &Counts, play: &Play) -> u64 {
-    let left = Supply { pot: sight.pot_counts() - play.loose(), to_come: *to_come };
+    let left = Supply { pot: sight.pot_counts() - play.loose_letters(), to_come: *to_come };
     takers(dict, sight, &left, &play.word).iter().map(|t| left.chance(&t.letters)).sum()
 }
 
