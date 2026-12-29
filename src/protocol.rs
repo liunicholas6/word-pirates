@@ -133,8 +133,6 @@ pub struct GameView<'a> {
     pub words: Vec<WordView>,
     /// What happened lately.
     pub log: Vec<EventView>,
-    /// Every play, once the game is over.
-    pub claims: Vec<ClaimView>,
     /// Cursed tiles this player knows about: their own and their crewmates', or all of them once the
     /// game is over.
     pub marks: Vec<(TileId, Curse)>,
@@ -147,9 +145,19 @@ pub struct GameView<'a> {
     pub holders: Vec<HolderView>,
     /// What the game is standing still for.
     pub pause: Option<PauseView<'a>>,
-    /// Everyone who played, as they were when the game ended. The room moves on, but the results don't.
+    /// Once the game is over.
+    pub aftermath: Option<AftermathView<'a>>,
+}
+
+/// How a game went.
+#[derive(Debug, Serialize)]
+pub struct AftermathView<'a> {
+    /// Everyone who played, as they were when it ended. The room moves on, but the results don't.
     pub cast: &'a [SailorView],
-    pub standings: Option<Vec<Standing>>,
+    pub standings: Vec<Standing>,
+    /// Every play.
+    pub claims: Vec<ClaimView>,
+    /// Words that nobody spotted.
     pub missed: &'a [Play],
 }
 

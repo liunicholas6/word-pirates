@@ -177,7 +177,8 @@ struct Player {
     flag: u8,
     conn: Option<(u64, Outbox)>,
     bot: Option<Bot>,
-    /// Settled once they have a place in a game, which keeps a copy of their crew in `Place`.
+    /// Settled while they have a place in a game that's being played, which keeps a copy of their crew in
+    /// `Place`. After that it's for the next game, and `Place` still has the crew they played in.
     role: Role,
     left: bool,
     wins: u32,
@@ -421,7 +422,8 @@ impl Room {
         }
     }
 
-    /// These players are gone for good, and don't have words on the table.
+    /// These players are gone for good, and no game being played has a place for them. The results of the last
+    /// one have their own list of who played.
     fn forget(&mut self, gone: impl Fn(&Player) -> bool) {
         let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.players).into_iter().partition(gone);
         self.players = stay;
@@ -957,17 +959,26 @@ impl Room {
         self.board_changed();
     }
 
-    /// The game has just ended. Keep what the results show, and get the room ready for the next one.
+    /// The game has just ended. Get the room ready for the next one.
     fn wrap_up(&mut self) {
-        let Some(game) = &self.game else { return };
-        self.aftermath = Some(Aftermath {
+        // While everyone who played is still here.
+        self.aftermath = self.game.as_ref().map(|g| self.look_back(g));
+        self.credit_winners();
+        self.forget(|p| p.left);
+    }
+
+    fn look_back(&self, game: &Game) -> Aftermath {
+        Aftermath {
             cast: self.players.iter().filter(|p| game.has_place(p.id)).map(|p| self.sailor(p)).collect(),
             missed: bot::missed(&self.dict, &game.board, &game.config),
             steals: HashMap::new(),
-        });
+        }
+    }
+
+    fn credit_winners(&mut self) {
+        let Some(game) = &self.game else { return };
         let winners: Vec<Crew> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.crew).collect();
         self.players.iter_mut().filter(|p| winners.contains(&game.board.crew_of(p.id))).for_each(|p| p.wins += 1);
-        self.forget(|p| p.left);
     }
 
     /// Tiles moved: tell everyone and let the bots take another look.
@@ -1218,7 +1229,6 @@ impl Room {
                     })
                     .collect(),
                 log: g.log[g.log.len().saturating_sub(LOG_ENTRIES)..].iter().map(|e| logged(e, g, &fog)).collect(),
-                claims: g.board.words.ids().filter(|_| over).map(|id| ClaimView::new(id, &g.board)).collect(),
                 marks: known.chain(loose).filter_map(mark).collect(),
                 curses: viewer.map_or(vec![], |v| curses(g, v)),
                 tools: viewer.map_or(vec![], |v| self.tools(g, v)),
@@ -1228,9 +1238,12 @@ impl Room {
                     .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn() })
                     .collect(),
                 pause: g.clock.current_pause().map(|p| PauseView { ms_left: ms(g.clock.paused_for(now)), why: pause_view(&p.why, g, viewer) }),
-                standings: over.then(|| g.standings()),
-                cast: self.aftermath.as_ref().map_or(&[], |a| &a.cast),
-                missed: self.aftermath.as_ref().map_or(&[], |a| &a.missed),
+                aftermath: self.aftermath.as_ref().map(|a| AftermathView {
+                    cast: &a.cast,
+                    standings: g.standings(),
+                    claims: g.board.words.ids().map(|id| ClaimView::new(id, &g.board)).collect(),
+                    missed: &a.missed,
+                }),
             }
         });
         let seen = |e: &RoomEvent| match e {

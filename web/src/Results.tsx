@@ -13,16 +13,15 @@ import { Letters, TileFace } from "./tiles";
 export function Results({ you, code, state, steals, send, leave }: Table) {
   const game = state.game!;
   const [asked, setAsked] = useState<number | null>(null);
-  const cast = game.cast;
+  const { cast, standings, claims, missed } = game.aftermath!;
   const name = (id: number) => (id === you ? "You" : (cast.find((p) => p.id === id)?.name ?? "Someone"));
-  const standings = game.standings ?? [];
   const winners = standings.filter((s) => s.rank === 1 && s.score > 0);
   const host = state.players.find((p) => p.id === state.host);
   const marks = new Map(game.marks);
 
   const stolen = (c: Claim) => c.took.filter((t) => !together(cast, t.owner, c.player)).reduce((n, t) => n + t.word.length, 0);
-  const heist = game.claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
-  const thefts = (id: number) => game.claims.filter((c) => c.player === id && stolen(c) > 0).length;
+  const heist = claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
+  const thefts = (id: number) => claims.filter((c) => c.player === id && stolen(c) > 0).length;
   const [thief] = [...cast].sort((a, b) => thefts(b.id) - thefts(a.id));
 
   const ask = (id: number) => {
@@ -133,11 +132,11 @@ export function Results({ you, code, state, steals, send, leave }: Table) {
             <p>{name(thief.id)}, with {thefts(thief.id)}.</p>
           </div>
         )}
-        {game.missed.length > 0 && (
+        {missed.length > 0 && (
           <div>
             <h2>Still on the table</h2>
             <p>Nobody spotted these at the end:</p>
-            {game.missed.map((m) => (
+            {missed.map((m) => (
               <p class="missed" key={m.word}>
                 <Letters text={m.word} />
                 <span>

@@ -236,19 +236,19 @@ async fn crews_are_made_in_the_lobby() {
     ann.say(ClientMsg::EndGame).await;
     let s = ann.until("over", |s| s["stage"] == "over").await;
     assert_eq!(captains(&s), [a, b, b]);
-    assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 2);
+    assert_eq!(s["game"]["aftermath"]["standings"].as_array().unwrap().len(), 2);
     // The next game's crews can change at once, but the results keep the ones that played.
     ann.say(enlist(bot, bot)).await;
     bob.say(ClientMsg::NameCrew { name: "Bob's Buccaneers".into() }).await;
     ann.say(ClientMsg::Config { config: Config { tiles: 50, ..Config::default() } }).await;
     let s = ann.until("a different setup", |s| s["config"]["tiles"] == 50).await;
     assert_eq!((captains(&s), &s["players"][1]["crew_name"]), (vec![a, b, bot], &json!("Bob's Buccaneers")));
-    let cast = &s["game"]["cast"];
+    let cast = &s["game"]["aftermath"]["cast"];
     assert_eq!((&cast[1]["crew_name"], &cast[2]["crew"]), (&json!("Bob's Bandits"), &json!(b)));
     // Whoever leaves now is gone from the next game, not from the results.
     bob.say(ClientMsg::Leave).await;
     let s = ann.until("bob leaves", |s| captains(s) == [a, bot]).await;
-    assert_eq!((&s["stage"], s["game"]["cast"].as_array().unwrap().len()), (&json!("over"), 3));
+    assert_eq!((&s["stage"], s["game"]["aftermath"]["cast"].as_array().unwrap().len()), (&json!("over"), 3));
 }
 
 #[tokio::test(start_paused = true)]
@@ -306,7 +306,7 @@ async fn latecomers_pick_a_crew_once() {
     // Dan never picks, so he isn't in the standings, but he's in the next game.
     ann.say(ClientMsg::EndGame).await;
     let s = ann.until("over", |s| s["stage"] == "over").await;
-    assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 2);
+    assert_eq!(s["game"]["aftermath"]["standings"].as_array().unwrap().len(), 2);
     ann.say(ClientMsg::Start).await;
     let s = ann.until("another game", |s| s["stage"] == "playing").await;
     assert_eq!((captains(&s), boarding(&s)), (vec![a, a, d], vec![false; 3]));
@@ -325,8 +325,8 @@ async fn leaving_mid_game_keeps_words_in_play() {
     cat.say(ClientMsg::Enlist { player: PlayerId(cat.id()), crew: Crew::under(PlayerId(cat.id())) }).await;
     ann.say(ClientMsg::EndGame).await;
     let s = ann.until("over", |s| s["stage"] == "over").await;
-    assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 3);
-    assert_eq!(s["game"]["cast"].as_array().unwrap().len(), 3);
+    assert_eq!(s["game"]["aftermath"]["standings"].as_array().unwrap().len(), 3);
+    assert_eq!(s["game"]["aftermath"]["cast"].as_array().unwrap().len(), 3);
     assert_eq!(s["players"].as_array().unwrap().len(), 2);
 }
 
@@ -515,7 +515,7 @@ impl Secrets {
             assert!(!e["word"].as_str().unwrap().contains('?'), "{e}");
             self.note("taken in fog", hidden.contains(&num(&e["word_id"])) as usize);
         }
-        assert!(list(&g["log"]).len() <= 40 && list(&g["claims"]).is_empty());
+        assert!(list(&g["log"]).len() <= 40 && g["aftermath"].is_null());
 
         // Nothing about curses anywhere else.
         let mut rest = state.clone();
@@ -617,7 +617,7 @@ async fn party_secrets_stay_with_their_holder() {
             .collect();
         assert_eq!(letters.len(), 90);
         let texts: HashMap<u64, String> =
-            list(&end["claims"]).iter().map(|c| (num(&c["word_id"]), c["word"].as_str().unwrap().into())).collect();
+            list(&end["aftermath"]["claims"]).iter().map(|c| (num(&c["word_id"]), c["word"].as_str().unwrap().into())).collect();
         for (c, history) in [&ann, &bob].into_iter().zip(&history) {
             let mut secrets = Secrets {
                 me: c.id(),
@@ -672,11 +672,11 @@ async fn bots_play_whole_games_and_better_bots_win() {
         };
         let row = [score("easy"), score("medium"), score("hard")];
         totals.iter_mut().zip(row).for_each(|(t, r)| *t += r);
-        let claims = s["game"]["claims"].as_array().unwrap();
+        let claims = s["game"]["aftermath"]["claims"].as_array().unwrap();
         let steals = claims.iter().filter(|c| !c["took"].as_array().unwrap().is_empty()).count();
         println!(
             "round {round}: easy/medium/hard {row:?}, {} plays, {steals} steals, {} tiles unused, {} s, missed {}",
-            claims.len(), s["game"]["pot"].as_array().unwrap().len(), t.elapsed().as_secs(), s["game"]["missed"]
+            claims.len(), s["game"]["pot"].as_array().unwrap().len(), t.elapsed().as_secs(), s["game"]["aftermath"]["missed"]
         );
         assert!(claims.len() > 10 && steals > 0);
     }

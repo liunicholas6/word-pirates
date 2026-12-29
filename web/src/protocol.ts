@@ -200,7 +200,6 @@ export interface Game {
   pot: Tile[];
   words: Word[];
   log: LogEntry[];
-  claims: Claim[];
   /** Cursed tiles I know about: mine and my crewmates', or all of them once the game is over. */
   marks: [number, Curse][];
   /** The curses I have. */
@@ -211,9 +210,18 @@ export interface Game {
   holders: { player: number; tool: Tool; tiles: number }[];
   /** What the game is standing still for. */
   pause: Pause | null;
-  /** Everyone who played, as they were when the game ended. */
+  /** Once the game is over. */
+  aftermath: Aftermath | null;
+}
+
+/** How a game went. */
+export interface Aftermath {
+  /** Everyone who played, as they were when it ended. */
   cast: Sailor[];
-  standings: Standing[] | null;
+  standings: Standing[];
+  /** Every play. */
+  claims: Claim[];
+  /** Words that nobody spotted. */
   missed: { word: string; swing: number; took: string[] }[];
 }
 
