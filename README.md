@@ -12,8 +12,9 @@ link. If nobody has played for a while, the page takes about a minute to wake up
 - **Everyone can play.** A room holds up to 8 players. If you're short of people, add bots, from easy to hard.
 - **Build your own bag.** Choose how many of each letter are in the game. Start from the tiles of Bananagrams or
   Scrabble, or from how often each letter turns up in English, or make a bag with nothing but trouble in it.
-- **Add your own words.** Paste in a list, and those words count for the match: your friends' names, your team's
-  jargon, or the word you always say should be in the dictionary.
+- **Add your own words.** Paste in a list, and everyone can play those words for the match: your friends' names, your
+  team's jargon, or the word you always say should be in the dictionary. The bots learn them too, and will use them
+  against you.
 - **You can team up.** Join a friend's pirate crew and win or lose together. Someone who would never win alone can be
   the sidekick of someone who might.
 - **You have to earn a steal.** Pilfer lets you turn TILE into TILED. Here, a steal has to be a really different word:
