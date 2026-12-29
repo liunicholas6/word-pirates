@@ -4,6 +4,7 @@ use word_pirates::config::*;
 use word_pirates::crew::Crew;
 use word_pirates::dict::{Dictionary, FormRule};
 use word_pirates::game::*;
+use word_pirates::letters::Counts;
 use word_pirates::protocol::{ClaimView, TakenWord};
 
 const A: PlayerId = PlayerId(1);
@@ -372,6 +373,20 @@ fn with_replacement_the_game_ends_at_the_tile_limit() {
 fn settings_are_kept_in_range() {
     let c = Config { tiles: 9999, fish_secs: 0, last_call_secs: 900, min_len: 1, ..Config::default() }.clamped();
     assert_eq!((c.tiles, c.fish_secs, c.last_call_secs, c.min_len), (144, 2, 60, 3));
+}
+
+#[test]
+fn a_bag_can_be_anything_with_enough_tiles_for_a_game() {
+    let with = |full_bag, tiles| Config { full_bag, tiles, ..Config::default() }.clamped();
+    let small = Counts::of("aeinorstlz");
+    assert_eq!((with(small, 144).full_bag, with(small, 144).tiles), (small, 10));
+    let mut g = Game::new(with(small, 144), &[A, B], 1, 0);
+    drain(&mut g);
+    assert_eq!(g.board.pot_counts(), small);
+
+    assert_eq!(with(Counts::of("aeinorstl"), 144), Config::default(), "one tile short");
+    assert_eq!(with(Counts::NONE, 144), Config::default());
+    assert_eq!(with(Counts::new([99; 26]), 9999).tiles, 300);
 }
 
 #[test]

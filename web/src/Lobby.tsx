@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { BagChoice, longestGame } from "./bag";
+import { BagChoice, longestGame, SHORTEST_GAME } from "./bag";
 import { crewColor, crewName, CrewNamer, crewsOf, crewUnder, standsOut, membersOf, RolePicker } from "./crew";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
@@ -189,11 +189,11 @@ export function Settings({ config, editable, change }: { config: Config; editabl
   return (
     <fieldset class="settings" disabled={!editable}>
       <legend>Settings</legend>
-      <BagChoice config={config} set={set} />
+      <BagChoice config={config} editable={editable} change={change} />
       {choice("After a tile is drawn", "replacement", [[false, "It stays out of the bag"], [true, "It goes back in the bag"]], (v) => ({
         tiles: Math.min(config.tiles, longestGame({ ...config, replacement: v })),
       }))}
-      {number("Game length", "tiles", 10, longestGame(config), "tiles")}
+      {number("Game length", "tiles", SHORTEST_GAME, longestGame(config), "tiles")}
       {number("Time to fish", "fish_secs", 2, 60, "seconds")}
       {number("Last call", "last_call_secs", 3, 60, "seconds")}
       {number("Shortest word", "min_len", 3, 6, "letters")}

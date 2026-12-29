@@ -20,6 +20,11 @@ How to play Word Pirates. [README.md](README.md) says why.
 - Most letters wins. Ties go to the longest word, then to whoever made theirs first.
 
 The host can change the tiles, game length, timers, shortest word and word-form rule before a game.
+The tiles can be those of Bananagrams (144) or Scrabble without the blanks (98), or 144 with each letter as
+common as it is in English. Or build your own bag: say how many tiles there are of each letter, from 0 to 99. It
+starts from the bag that was picked before, and needs at least 10 tiles. A game can't be longer than 300 tiles, so
+it leaves some of a bigger bag unfished.
+
 The word-form rule sets what a steal can't be:
 
 | Steals not allowed | BAKES | BAKED | BAKER |

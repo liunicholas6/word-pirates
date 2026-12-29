@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 //                                           A  B  C  D   E  F  G  H   I  J  K  L  M  N   O  P  Q  R  S  T  U  V  W  X  Y  Z
 pub const BANANAGRAMS: Counts = Counts::new([13, 3, 3, 6, 18, 3, 4, 3, 12, 2, 2, 5, 3, 8, 11, 3, 2, 9, 6, 9, 6, 3, 3, 2, 3, 2]);
 
-/// The longest a game can be, in tiles.
-const MOST_TILES: usize = 300;
+/// How long a game can be, in tiles. A bag needs enough for the shortest.
+const SHORTEST_GAME: usize = 10;
+const LONGEST_GAME: usize = 300;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -57,10 +58,13 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Bring every setting into its allowed range.
+    /// Bring every setting into its allowed range. A bag with too few tiles is swapped for Bananagrams.
     pub fn clamped(mut self) -> Self {
-        let most = if self.replacement { MOST_TILES } else { self.full_bag.total() };
-        self.tiles = self.tiles.clamp(10, most as u16);
+        if self.full_bag.total() < SHORTEST_GAME {
+            self.full_bag = BANANAGRAMS;
+        }
+        let longest = if self.replacement { LONGEST_GAME } else { self.full_bag.total().min(LONGEST_GAME) };
+        self.tiles = self.tiles.clamp(SHORTEST_GAME as u16, longest as u16);
         self.fish_secs = self.fish_secs.clamp(2, 60);
         self.last_call_secs = self.last_call_secs.clamp(3, 60);
         self.min_len = self.min_len.clamp(3, 6);
