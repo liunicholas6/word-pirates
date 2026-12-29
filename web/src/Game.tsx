@@ -5,7 +5,7 @@ import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
 import { callCrew, CrewTag, crewsOf, standsOut, membersOf, together } from "./crew";
 import { PlayerFlag } from "./flags";
-import { CurseIcon, LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
+import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
@@ -249,8 +249,9 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
       <section class="call">
         {!wide && turn}
         <div class="draft" style={{ "--letters": draft.length }} onClick={() => !touch && setDraft("")}>
+          {asleep && <Nap {...asleep} />}
           {draft ? [...draft].map((c, i) => <span class="tile" key={i} aria-hidden="true">{c}</span>) : (
-            !queued && <Prompt asleep={asleep} />
+            !queued && <Prompt asleep={!!asleep} />
           )}
           {queued && <Waiting {...queued} cancel={unqueue} />}
           {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
@@ -395,7 +396,7 @@ function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
   const waitsFor = !tool ? "you to wake up" : tool === "spyglass" ? "the next tile" : letters.join(" and ").toUpperCase();
   return (
     <div class="queued" style={{ "--letters": word.length }}>
-      {tool ? <ToolIcon tool={tool} /> : <CurseIcon curse="rum" />}
+      {tool && <ToolIcon tool={tool} />}
       <span class="letters" role="status" aria-label={`${word.toUpperCase()} is waiting for ${waitsFor}`}>
         {[...word].map((c, i) => <span class={`tile ${awaited.has(i) ? "awaited" : ""}`} key={i} aria-hidden="true">{c}</span>)}
       </span>
@@ -404,12 +405,16 @@ function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
   );
 }
 
-/** What the word box says while it's empty. A phone's is too small to say how long I'll be asleep. */
-function Prompt({ asleep }: { asleep: Sleep | null }) {
-  const awake = touch ? "Tap here to type" : "Type a word";
-  const dreaming = ({ tiles }: Sleep) => (touch ? "Asleep. Type ahead!" : `Asleep for up to ${tiles} more ${tiles === 1 ? "tile" : "tiles"}. Type ahead!`);
-  return <span class="prompt">{asleep ? dreaming(asleep) : awake}</span>;
-}
+/** How long I'll still be asleep, at the start of the word box. */
+const Nap = ({ tiles }: Sleep) => {
+  const unit = tiles === 1 ? "tile" : "tiles";
+  return <span class="nap" role="img" aria-label={`Asleep for up to ${tiles} more ${unit}`}>Zzz <b>{tiles}</b> <span class="unit">{unit}</span></span>;
+};
+
+/** What the word box says while it's empty. */
+const Prompt = ({ asleep }: { asleep: boolean }) => (
+  <span class="prompt">{asleep ? "Type ahead" : touch ? "Tap here to type" : "Type a word"}</span>
+);
 
 function Deck({ player, players, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
   player: Player;

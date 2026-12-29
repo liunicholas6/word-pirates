@@ -424,6 +424,7 @@ impl Secrets {
             assert_eq!(c["stacks"], json!(stacks), "{curse}");
             let min = [None, Some(4), Some(5), Some(6)][stacks.min(3)].filter(|_| curse == "ballast");
             assert_eq!(c["min_len"], json!(min));
+            assert_eq!(c["full_sleep"], json!((curse == "rum").then(|| json!({ "words": stacks, "tiles": stacks * 3 }))));
             assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then(|| json!({ "words": asleep, "tiles": asleep * 3 - self.nap.tiles }))));
         }
 

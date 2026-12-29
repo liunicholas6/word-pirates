@@ -218,7 +218,9 @@ pub struct CurseView {
     pub stacks: usize,
     /// The shortest word that can be called (Ballast).
     pub min_len: Option<u8>,
-    /// What it takes to wake them up, if they're asleep (Rum).
+    /// What it takes to wake them up after they take a word (Rum).
+    pub full_sleep: Option<Sleep>,
+    /// What it still takes, if they're asleep now.
     pub asleep: Option<Sleep>,
 }
 

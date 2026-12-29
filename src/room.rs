@@ -1347,6 +1347,7 @@ fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
         curse,
         stacks: g.stacks(player, curse),
         min_len: g.ballast(player).filter(|_| curse == Curse::Ballast),
+        full_sleep: g.full_sleep(player).filter(|_| curse == Curse::Rum),
         asleep: g.asleep(player).filter(|_| curse == Curse::Rum),
     };
     Curse::ALL.into_iter().map(view).filter(|c| c.stacks > 0).collect()

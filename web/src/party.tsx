@@ -29,7 +29,7 @@ interface ToolText<T extends Tool> {
 }
 
 /** What has to happen before I wake up. */
-export const toWake = ({ words, tiles }: Sleep) => `${words === 1 ? "someone else takes a word" : `others take ${words} words`} or ${tiles === 1 ? "one more tile is" : `${tiles} more tiles are`} fished`;
+export const toWake = ({ words, tiles }: Sleep) => `${words === 1 ? "someone else takes a word" : `others take ${words} words`} or ${tiles === 1 ? "a tile is" : `${tiles} tiles are`} fished`;
 
 const FOG = [["¼", "a quarter"], ["½", "half"], ["¾", "three quarters"], ["All", "all"]];
 const fog = (c: HeldCurse) => FOG[Math.min(c.stacks, 4) - 1];
@@ -48,7 +48,7 @@ export const CURSES: Record<Curse, CurseText> = {
   rum: {
     name: "Rum",
     about: "After taking a word, fall asleep until someone else takes a word or three tiles are fished. You can call one word in your sleep, and take it when you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${toWake(c.asleep ?? { words: c.stacks, tiles: 3 * c.stacks })}. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
+    now: (c) => `After taking a word, fall asleep until ${toWake(c.full_sleep!)}. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
   },
 };
 
@@ -193,7 +193,7 @@ const curseItem = (c: HeldCurse, crewed: boolean): Item => ({
   kind: "curse",
   name: CURSES[c.curse].name,
   icon: <CurseIcon curse={c.curse} />,
-  corner: { ballast: c.min_len, fog: fog(c)[0], rum: c.asleep?.words }[c.curse],
+  corner: { ballast: c.min_len, fog: fog(c)[0], rum: c.full_sleep?.tiles }[c.curse],
   now: CURSES[c.curse].now(c),
   about: (
     <>

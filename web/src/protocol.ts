@@ -39,7 +39,9 @@ export interface HeldCurse {
   stacks: number;
   /** The shortest word I may call (Ballast). */
   min_len: number | null;
-  /** What it takes to wake me up, if I'm asleep (Rum). */
+  /** What it takes to wake me up after I take a word (Rum). */
+  full_sleep: Sleep | null;
+  /** What it still takes, if I'm asleep now. */
   asleep: Sleep | null;
 }
 

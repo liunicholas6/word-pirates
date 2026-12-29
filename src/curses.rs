@@ -189,12 +189,19 @@ impl Game {
         others
     }
 
+    /// How long all of `player`'s Rum puts them to sleep, each time they take a word.
+    pub fn full_sleep(&self, player: PlayerId) -> Option<Sleep> {
+        let words = self.stacks(player, Curse::Rum) as u16;
+        (words > 0).then(|| Sleep { words, tiles: words * RUM_TILES })
+    }
+
     /// Whether `player` is asleep from Rum, and what it takes to wake them. Losing the Rum wakes them
     /// at once, and so does the end of the bag, or they'd never get up.
     pub fn asleep(&self, player: PlayerId) -> Option<Sleep> {
         let nap = self.party.as_ref()?.naps.get(player).filter(|_| self.phase == Phase::Fishing)?;
-        let words = (self.stacks(player, Curse::Rum) as u16).saturating_sub(nap.worn_off);
-        (words > 0).then(|| Sleep { words, tiles: words * RUM_TILES - nap.tiles })
+        let full = self.full_sleep(player)?;
+        let words = full.words.checked_sub(nap.worn_off).filter(|&words| words > 0)?;
+        Some(Sleep { words, tiles: words * RUM_TILES - nap.tiles })
     }
 
     /// `player` took a word. That's when their Rum kicks in, and it helps the others wake up.
