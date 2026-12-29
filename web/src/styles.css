@@ -264,7 +264,7 @@ kbd { font: 650 .8em var(--text); border: 1.5px solid currentColor; border-radiu
 .draft input::selection { background: none; }
 .call:has(.notice.shown) .queued { visibility: hidden; }
 
-/* Waiting for the tile in the Spyglass. On the right while another word is typed. */
+/* A word that waits for a tile, or for me to wake up. On the right while another word is typed. */
 .queued { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .tile + .queued { margin-left: auto; padding-left: .8rem; }
 .queued .icon { flex: none; width: 1.6rem; height: 1.7rem; }

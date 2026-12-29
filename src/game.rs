@@ -268,6 +268,7 @@ impl Game {
         }
         self.phase = Phase::Over;
         self.clock.stop();
+        self.clear_queue();
         self.history.end(now);
         vec![Event::Over]
     }
@@ -277,6 +278,7 @@ impl Game {
         let player = self.board.places[self.turn].player;
         self.last_fish = Some(LastFish { by: player, at: now });
         self.fished_tile();
+        self.next_tile_is_here();
         let mut events = vec![Event::Fish { player, tile, timed_out }];
         self.pass_turn();
         if self.tiles_left() == 0 {
@@ -351,13 +353,17 @@ impl Game {
     /// Everything that can be wrong with a call, except where its letters come from. Returns the
     /// word in lower case.
     pub(crate) fn may_call(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<String, Reject> {
+        let word = self.may_queue(player, word, dict)?;
+        self.asleep(player).map_or(Ok(word), |sleep| Err(Reject::Asleep(sleep)))
+    }
+
+    /// Everything that can be wrong with a word that may have to wait, whatever it's waiting for. Returns
+    /// it in lower case.
+    pub(crate) fn may_queue(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<String, Reject> {
         self.check_seated(player)?;
         let word = word.trim().to_ascii_lowercase();
         if word.chars().count() < self.config.min_len as usize {
             return Err(Reject::TooShort { min: self.config.min_len });
-        }
-        if let Some(sleep) = self.asleep(player) {
-            return Err(Reject::Asleep(sleep));
         }
         if !dict.contains(&word) {
             return Err(Reject::NotAWord);
@@ -371,7 +377,7 @@ impl Game {
         playing.then_some(()).ok_or(Reject::NotPlaying)
     }
 
-    fn plan_for(&self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Plan, Reject> {
+    pub(crate) fn plan_for(&self, player: PlayerId, word: &str, now: u64, dict: &Dictionary) -> Result<Plan, Reject> {
         let rule = self.config.form_rule;
         self.board.plan(word, player, dict, rule).map_err(|why| match &self.last_claim {
             Some(last)

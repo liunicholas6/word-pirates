@@ -47,8 +47,8 @@ export const CURSES: Record<Curse, CurseText> = {
   },
   rum: {
     name: "Rum",
-    about: "After taking a word, fall asleep until someone else takes a word or three tiles are fished. You can't take words until you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${toWake(c.asleep ?? { words: c.stacks, tiles: 3 * c.stacks })}. While you are asleep, you may not take any words.`,
+    about: "After taking a word, fall asleep until someone else takes a word or three tiles are fished. You can call one word in your sleep, and take it when you wake up.",
+    now: (c) => `After taking a word, fall asleep until ${toWake(c.asleep ?? { words: c.stacks, tiles: 3 * c.stacks })}. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
   },
 };
 

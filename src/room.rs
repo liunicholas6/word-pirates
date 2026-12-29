@@ -762,9 +762,7 @@ impl Room {
         let events = match game.call(id, word, now, &self.dict) {
             // Bots don't plan ahead.
             Err(why) if !bot && !game.clock.is_paused(now) => {
-                // The letters may be there, or on their way, but that's not all it takes.
-                let missing = why == Reject::MissingLetters;
-                return self.queue(id, word).map_err(|not_even_then| if missing { not_even_then } else { why });
+                return self.queue(id, word, why);
             }
             called => called?,
         };
@@ -772,15 +770,31 @@ impl Room {
         Ok(())
     }
 
+    /// `id` can't take `word` yet, and this is why. Have it wait for whatever is missing. If that won't
+    /// do either, says what's wrong with it.
+    fn queue(&mut self, id: PlayerId, word: &str, why: Reject) -> Result<(), Reject> {
+        let now = self.now();
+        let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
+        let queued = match why {
+            Reject::Asleep(_) => game.queue_for_waking(id, word, now, &self.dict),
+            why => Err(why),
+        };
+        let queued = queued.or_else(|why| {
+            // The letters may be there, or on their way, but that's not all it takes.
+            let missing = why == Reject::MissingLetters;
+            self.queue_with_tool(id, word).map_err(|not_even_then| if missing { not_even_then } else { why })
+        });
+        self.dirty |= queued.is_ok();
+        queued
+    }
+
     /// Have `word` wait for the tile in a Spyglass, or for the letters of a bounty. If neither will do,
     /// says why the next tile won't.
-    fn queue(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
+    fn queue_with_tool(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
         let bounty = self.finds.get(&game.board.crew_of(id)).and_then(|f| f.bounty_for(word));
         game.queue(id, word, &self.dict)
-            .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))?;
-        self.dirty = true;
-        Ok(())
+            .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))
     }
 
     /// Let `id` choose how to make `word`, if it matters. Returns whether they have to.
@@ -839,11 +853,11 @@ impl Room {
     }
 
     /// Tiles moved. Take the waiting words that can be made now, and drop those that never will be.
-    fn check_queue(&mut self, fished: bool, taken_by: Option<PlayerId>) {
+    fn check_queue(&mut self, taken_by: Option<PlayerId>) {
         let now = self.now();
         let Some(game) = &mut self.game else { return };
         let mut off = vec![];
-        let mut due = game.queue_due(fished, &self.dict).into_iter().peekable();
+        let mut due = game.queue_due(&self.dict).into_iter().peekable();
         while let Some((id, word)) = due.next() {
             // Whoever is choosing must have the board to themselves.
             if due.peek().is_none() && self.ask(id, &word) {
@@ -933,7 +947,6 @@ impl Room {
         if !pause.is_zero() && events.iter().any(|e| matches!(e, Event::Equipped { .. })) {
             self.shift_bots(ms(pause) as i64);
         }
-        let fished = events.iter().any(|e| matches!(e, Event::Fish { .. }));
         let claim = events.iter().find_map(|e| match e {
             Event::Claim(word) => Some(*word),
             _ => None,
@@ -956,7 +969,7 @@ impl Room {
                 finds.bounties.iter_mut().filter(|b| b.missed(&used, &sight)).for_each(Bounty::reveal);
             }
         }
-        self.check_queue(fished, caller);
+        self.check_queue(caller);
         self.board_changed();
     }
 
@@ -1343,6 +1356,7 @@ fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
 fn queued(g: &Game, player: PlayerId) -> Option<QueuedView> {
     let q = g.queued(player)?;
     let letters = match q.waits_for {
+        WaitsFor::Waking => vec![],
         WaitsFor::NextTile => g.next_tile().into_iter().collect(),
         WaitsFor::LettersFor(target) => g.board.letters_added(&q.word, target)?.letters().collect(),
     };
@@ -1906,18 +1920,94 @@ mod tests {
         assert!(deadline > now + 35_000, "a full turn after the pause");
     }
 
+    /// The tile in the Spyglass comes up while Ann sleeps off her Rum.
     #[tokio::test]
-    async fn a_waiting_word_needs_its_player_awake() {
-        let mut t = Lookout::new("m", "teahip");
+    async fn a_word_with_the_next_tile_sleeps_with_its_player() {
+        let mut t = Lookout::new("mvv", "teahip");
         let ann = t.ann;
         t.room.claim(ann, "team").unwrap();
-        // Ann then takes HIP, which has rum on it. She fishes the next tile herself, so it won't wake her.
         t.rum("hip");
         t.room.claim(ann, "hip").unwrap();
-        assert!(t.game().asleep(ann).is_some() && t.queued().is_none());
         t.fish();
-        assert!(t.game().asleep(ann).is_some() && t.owner("team").is_none());
-        assert_eq!(t.refusals()[0].len(), 1);
+        t.fish();
+        assert_eq!((t.queued(), t.owner("team")), (Some("team"), None));
+        t.fish();
+        assert_eq!((t.queued(), t.owner("team")), (None, Some(ann)));
+        assert_eq!(t.refusals()[0].len(), 0);
+    }
+
+    /// Bob has HIP, which has rum on it, so he's asleep. He has no tools.
+    fn bob_asleep(tiles: &str, pot: &str) -> Lookout {
+        let mut t = Lookout::new(tiles, &format!("hip{pot}"));
+        let bob = t.bob;
+        t.rum("hip");
+        t.room.claim(bob, "hip").unwrap();
+        assert!(t.game().asleep(bob).is_some());
+        t
+    }
+
+    fn waits_for_bob(t: &Lookout) -> Option<&str> {
+        t.room.game.as_ref().unwrap().queued(t.bob).map(|q| &*q.word)
+    }
+
+    #[tokio::test]
+    async fn a_word_called_asleep_is_taken_on_waking() {
+        let mut t = bob_asleep("vsv", "careyurt");
+        let bob = t.bob;
+        t.room.claim(bob, "yurt").unwrap();
+        t.room.claim(bob, "care").unwrap();
+        assert_eq!((waits_for_bob(&t), t.owner("care")), (Some("care"), None), "the latest one counts");
+        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains(r#""queued":{"word":"care","letters":[],"tool":null}"#);
+        assert_eq!((sees(&t, bob), sees(&t, t.ann)), (true, false), "it's a secret");
+        t.fish();
+        assert_eq!(t.room.claim(bob, "scare"), Err(Reject::MissingLetters), "the S isn't there yet, and Bob can't see it coming");
+        t.fish();
+        t.room.claim(bob, "scare").unwrap();
+        t.fish();
+        assert_eq!((waits_for_bob(&t), t.owner("scare")), (None, Some(bob)));
+        assert!(t.game().asleep(bob).is_some(), "and that puts him back to sleep");
+        assert_eq!(t.refusals(), [vec![], vec![]] as [Vec<String>; 2]);
+    }
+
+    #[tokio::test]
+    async fn someone_elses_word_wakes_whoever_has_one_waiting() {
+        let mut t = bob_asleep("", "caredog");
+        t.room.claim(t.bob, "care").unwrap();
+        t.room.claim(t.ann, "dog").unwrap();
+        assert_eq!(t.owner("care"), Some(t.bob));
+
+        // But not if it used the letters.
+        let mut t = bob_asleep("", "care");
+        t.room.claim(t.bob, "care").unwrap();
+        t.room.claim(t.ann, "race").unwrap();
+        assert_eq!((waits_for_bob(&t), t.owner("race")), (None, Some(t.ann)));
+        let told = &t.refusals()[1];
+        assert!(told.len() == 1 && told[0].contains("too_late") && told[0].contains(r#""queued":true"#), "{told:?}");
+    }
+
+    #[tokio::test]
+    async fn a_word_called_asleep_is_dropped_once_it_cant_be_made() {
+        // Two stacks, so one word doesn't wake him.
+        let mut t = bob_asleep("", "caredog");
+        let bob = t.bob;
+        let hip = t.game().board.in_play[0];
+        t.game().curse(hip, Curse::Rum);
+        t.room.claim(bob, "care").unwrap();
+        t.room.claim(t.ann, "race").unwrap();
+        assert!(t.game().asleep(bob).is_some());
+        assert_eq!(waits_for_bob(&t), None);
+        assert!(t.refusals()[1][0].contains("too_late"));
+        // A word that can't be made is refused right away, for what's wrong with it.
+        assert_eq!(t.room.claim(bob, "zebra"), Err(Reject::MissingLetters));
+        assert_eq!(t.room.claim(bob, "races"), Err(Reject::MissingLetters));
+        assert_eq!(t.room.claim(bob, "qqq"), Err(Reject::NotAWord));
+        assert_eq!(t.room.claim(bob, "phi"), Err(Reject::OnlyRearranged { word: "hip".into() }));
+        // Nothing is left waiting when the game is over.
+        t.room.claim(bob, "dog").unwrap();
+        let events = t.game().finish(1);
+        t.room.game_events(events);
+        assert_eq!((waits_for_bob(&t), t.owner("dog")), (None, None));
+        assert_eq!(t.refusals()[1].len(), 0);
     }
 
     /// Ann has a Bounty License, and Bob has CARE with a bounty on it.

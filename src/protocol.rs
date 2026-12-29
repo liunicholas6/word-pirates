@@ -24,7 +24,7 @@ pub enum ClientMsg {
     // While playing:
     Fish,
     Claim { word: String },
-    /// Forget the word that is waiting for the next tile.
+    /// Forget the word that is waiting.
     Unqueue,
     /// Make the word in this one of the ways that were offered.
     Choose { way: usize },
@@ -54,7 +54,7 @@ pub enum ClientMsg {
 pub enum ServerMsg<'a> {
     Welcome { you: PlayerId, code: &'a str, token: &'a str },
     State(Box<State<'a>>),
-    /// `queued`: the word had been waiting for the next tile.
+    /// `queued`: the word had been waiting.
     Reject { word: &'a str, reason: Reject, queued: bool },
     Steals { word: WordId, steals: &'a [Steal] },
     Error { error: ErrorKind },
@@ -135,7 +135,7 @@ pub struct GameView<'a> {
     /// The tools this player and their crew have, and what those show. No other crew is told what they
     /// show.
     pub tools: Vec<ToolView>,
-    /// The word this player will take as soon as its letters are there. Nobody else is told.
+    /// The word this player will take as soon as they can. Nobody else is told.
     pub queued: Option<QueuedView>,
     /// Who can use which tools: a crew's are listed for each of its members.
     pub holders: Vec<HolderView>,
@@ -249,8 +249,8 @@ pub struct QueuedView {
     pub word: String,
     /// The letters it's waiting for.
     pub letters: Vec<Letter>,
-    /// The tool it was called with.
-    pub tool: Tool,
+    /// The tool it was called with. Without one, it only waits for this player to wake up.
+    pub tool: Option<Tool>,
 }
 
 /// Where the Treasure Map says to look.

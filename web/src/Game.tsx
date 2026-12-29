@@ -5,7 +5,7 @@ import { HeistShow, useHeists } from "./claim";
 import { type Clock, useSeconds } from "./clock";
 import { callCrew, CrewTag, crewsOf, standsOut, membersOf, together } from "./crew";
 import { PlayerFlag } from "./flags";
-import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
+import { CurseIcon, LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
@@ -383,7 +383,7 @@ function useSlots(loose: Tile[], sunk: number | null): [(Tile | null)[], () => v
   return [next, shuffle];
 }
 
-/** The word that will be taken once its letters are there. Makes way for a word being typed where there's no room for both. */
+/** The word that will be taken once its letters are there and I'm awake. Makes way for a word being typed where there's no room for both. */
 function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
   // Where the letters it's waiting for go. If the word has more of those, any will do.
   const awaited = new Set<number>();
@@ -392,10 +392,10 @@ function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
     while (awaited.has(at)) at = word.lastIndexOf(c, at - 1);
     awaited.add(at);
   }
-  const waitsFor = tool === "spyglass" ? "the next tile" : letters.join(" and ").toUpperCase();
+  const waitsFor = !tool ? "you to wake up" : tool === "spyglass" ? "the next tile" : letters.join(" and ").toUpperCase();
   return (
     <div class="queued" style={{ "--letters": word.length }}>
-      <ToolIcon tool={tool} />
+      {tool ? <ToolIcon tool={tool} /> : <CurseIcon curse="rum" />}
       <span class="letters" role="status" aria-label={`${word.toUpperCase()} is waiting for ${waitsFor}`}>
         {[...word].map((c, i) => <span class={`tile ${awaited.has(i) ? "awaited" : ""}`} key={i} aria-hidden="true">{c}</span>)}
       </span>
@@ -404,9 +404,11 @@ function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
   );
 }
 
-/** What the word box says while it's empty. */
+/** What the word box says while it's empty. A phone's is too small to say how long I'll be asleep. */
 function Prompt({ asleep }: { asleep: Sleep | null }) {
-  return <span class="prompt">{asleep ? `Asleep for up to ${asleep.tiles} more ${asleep.tiles === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
+  const awake = touch ? "Tap here to type" : "Type a word";
+  const dreaming = ({ tiles }: Sleep) => (touch ? "Asleep. Type ahead!" : `Asleep for up to ${tiles} more ${tiles === 1 ? "tile" : "tiles"}. Type ahead!`);
+  return <span class="prompt">{asleep ? dreaming(asleep) : awake}</span>;
 }
 
 function Deck({ player, players, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {

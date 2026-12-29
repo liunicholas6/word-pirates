@@ -52,13 +52,13 @@ export type HeldTool = {
   | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
 );
 
-/** A word I've called that can't be made yet. */
+/** A word I've called that I can't take yet. */
 export interface Queued {
   word: string;
   /** The letters it's waiting for. */
   letters: string[];
-  /** The tool I called it with. */
-  tool: Tool;
+  /** The tool I called it with. Without one, it only waits for me to wake up. */
+  tool: Tool | null;
 }
 
 export interface TreasureMap {
@@ -203,7 +203,7 @@ export interface Game {
   curses: HeldCurse[];
   /** The tools that my crew has, and what they show. */
   tools: HeldTool[];
-  /** The word I'll take as soon as its letters are there. */
+  /** The word I'll take as soon as I can. */
   queued: Queued | null;
   /** Who can use which tools. A crew's are listed for each of its members. */
   holders: { player: number; tool: Tool; tiles: number }[];
@@ -251,7 +251,7 @@ export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "too_m
 export type ServerMsg =
   | { t: "welcome"; you: number; code: string; token: string }
   | ({ t: "state" } & State)
-  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting for its letters. */ queued: boolean }
+  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting. */ queued: boolean }
   | { t: "steals"; word: number; steals: Steal[] }
   | { t: "error"; error: ErrorKind };
 

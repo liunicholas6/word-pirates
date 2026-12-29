@@ -133,7 +133,7 @@ told. The more tiles of one curse you hold, the worse it gets:
 | --- | --- | --- | --- | --- |
 | Ballast: the shortest word you can call, steals included | 4 letters | 5 | 6 | 6 |
 | Fog: how much of your opponents' words is hidden, oldest first. You can still steal them, and you still see each word while it's being taken | A quarter | Half | Three quarters | All |
-| Rum: after taking a word, how much has to happen before you can call another. Either someone else takes a word, or three tiles are fished, no matter by whom. Last call wakes everyone | Once | Twice | 3 times | Once for each |
+| Rum: after taking a word, how much has to happen before you can take another. Either someone else takes a word, or three tiles are fished, no matter by whom. You can call one word in your sleep: it waits, and is yours the moment you wake up, if it can still be made. Last call wakes everyone | Once | Twice | 3 times | Once for each |
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 
@@ -170,7 +170,7 @@ numbers, edit the top of `src/curses.rs` and `src/tools.rs`, and the matching te
 | Letters | Spell a word |
 | Enter | Call it |
 | Space | Fish a tile, on your turn |
-| Esc | Clear the word. If there is none, forget the one waiting for the next tile |
+| Esc | Clear the word. If there is none, forget the one that's waiting |
 | Up arrow | Bring back your last word |
 
 On a phone, tap the word box to bring up your keyboard. Its space bar fishes a tile and its Go key
