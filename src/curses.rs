@@ -45,7 +45,8 @@ pub enum Curse {
     Ballast,
     /// The oldest words of the opponents are hidden.
     Fog,
-    /// No calls after taking a word until others have taken some words, or some tiles have been fished.
+    /// After taking a word, no more until others have taken some or some tiles have been fished. One that's
+    /// called meanwhile waits (`queue.rs`).
     Rum,
 }
 
