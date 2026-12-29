@@ -543,14 +543,12 @@ impl Secrets {
     }
 }
 
-/// Two people play very cursed games. At every step, each must know exactly their own secrets.
-/// Tiles are drawn at random, so they play on until everything worth checking has come up.
 #[tokio::test(start_paused = true)]
 async fn party_secrets_stay_with_their_holder() {
     play_cursed_games(1).await;
 }
 
-/// The same with many more games. Names the seeds that went wrong, which bring the same games back.
+/// Plays with many seeds, and names the ones that went wrong. Those bring the same games back.
 #[test]
 #[ignore = "slow"]
 fn party_secrets_stay_with_their_holder_in_many_games() {
@@ -569,6 +567,8 @@ fn party_secrets_stay_with_their_holder_in_many_games() {
     assert!(failed.is_empty(), "went wrong with these seeds: {failed:?}");
 }
 
+/// Two people play very cursed games. At every step, each must know exactly their own secrets.
+/// Tiles are drawn at random, so they play on until everything worth checking has come up.
 async fn play_cursed_games(seed: u64) {
     use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
