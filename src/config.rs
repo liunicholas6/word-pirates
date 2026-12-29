@@ -6,10 +6,18 @@ use crate::letters::Counts;
 use crate::party::known;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
-/// The tiles in Bananagrams.
-//                                           A  B  C  D   E  F  G  H   I  J  K  L  M  N   O  P  Q  R  S  T  U  V  W  X  Y  Z
-pub const BANANAGRAMS: Counts = Counts::new([13, 3, 3, 6, 18, 3, 4, 3, 12, 2, 2, 5, 3, 8, 11, 3, 2, 9, 6, 9, 6, 3, 3, 2, 3, 2]);
+/// The bag that new rooms start with: the first of the ready-made ones that the page offers.
+pub fn usual_bag() -> Counts {
+    #[derive(Deserialize)]
+    struct ReadyMade {
+        letters: Counts,
+    }
+    static READY_MADE: LazyLock<Vec<ReadyMade>> =
+        LazyLock::new(|| serde_json::from_str(include_str!("../web/src/bags.json")).expect("bags.json lists bags"));
+    READY_MADE[0].letters
+}
 
 /// How long a game can be, in tiles. A bag needs enough for the shortest.
 const SHORTEST_GAME: usize = 10;
@@ -42,7 +50,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            full_bag: BANANAGRAMS,
+            full_bag: usual_bag(),
             replacement: false,
             tiles: 144,
             fish_secs: 10,
@@ -58,10 +66,10 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Bring every setting into its allowed range. A bag with too few tiles is swapped for Bananagrams.
+    /// Bring every setting into its allowed range. A bag with too few tiles is swapped for the usual one.
     pub fn clamped(mut self) -> Self {
         if self.full_bag.total() < SHORTEST_GAME {
-            self.full_bag = BANANAGRAMS;
+            self.full_bag = usual_bag();
         }
         let longest = if self.replacement { LONGEST_GAME } else { self.full_bag.total().min(LONGEST_GAME) };
         self.tiles = self.tiles.clamp(SHORTEST_GAME as u16, longest as u16);

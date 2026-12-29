@@ -8,8 +8,8 @@ export type Lesson = "basics" | "party";
 export type FormRule = "root" | "inflections" | "s_hook" | "unrestricted";
 
 export interface Config {
-  /** The tiles in the bag before anything is fished: how many of each letter, from a to z. */
-  full_bag: number[];
+  /** The tiles in the bag before anything is fished. */
+  full_bag: Counts;
   replacement: boolean;
   tiles: number;
   fish_secs: number;
@@ -21,6 +21,9 @@ export interface Config {
   curses: Curse[];
   tools: Tool[];
 }
+
+/** How many there are of each letter, from a to z. letters.ts has what can be done with it. */
+export type Counts = number[] & { readonly kind: "counts" };
 
 /** A crew goes by the id of its captain (see `crewUnder`). */
 export type Crew = number & { readonly kind: "crew" };

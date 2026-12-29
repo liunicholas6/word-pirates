@@ -44,7 +44,7 @@ fn pot(g: &Game) -> String {
 
 #[test]
 fn the_usual_bag_has_the_right_tiles() {
-    assert_eq!(BANANAGRAMS.total(), 144);
+    assert_eq!(usual_bag().total(), 144);
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn last_call_restarts_after_each_play() {
 fn the_whole_bag_comes_out_without_replacement() {
     let mut g = game(&[A, B]);
     drain(&mut g);
-    assert_eq!(g.board.pot_counts(), BANANAGRAMS);
+    assert_eq!(g.board.pot_counts(), usual_bag());
 }
 
 #[test]
