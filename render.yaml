@@ -1,4 +1,4 @@
-# How Render (https://render.com) builds and runs the game. README.md says how to set it up.
+# How Render (https://render.com) builds and runs the game. DEVELOPMENT.md says how to set it up.
 services:
   - type: web
     name: word-pirates
