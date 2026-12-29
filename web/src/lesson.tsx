@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { CurseIcon } from "./icons";
 import { touch } from "./layout";
-import { CURSES, TOOLS, ToolScreen } from "./party";
+import { CURSES, textOf, TOOLS, ToolScreen } from "./party";
 import type { Coach, Game, Lesson, Player } from "./protocol";
 import { Letters } from "./tiles";
 
@@ -111,7 +111,7 @@ const CARDS: Record<string, Card> = {
     title: "Your word is cursed!",
     text: () => (
       <>
-        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until someone else takes a word or fishes three tiles.</p>
+        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until someone else takes a word or three tiles are fished. Call your next word while you sleep, and you'll take it when you wake.</p>
         <p>There's no shaking off a curse. But it's attached to the tile, so if somebody steals the word, the curse is theirs. Don't let anyone else know!</p>
       </>
     ),
@@ -159,7 +159,7 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
   if (curse) {
     const held = place.game.curses.find((c) => c.curse === curse);
     title = CURSES[curse].name;
-    text = <><p>{held ? CURSES[curse].now(held) : CURSES[curse].about}</p><p class="aside">{KEEP_QUIET}</p></>;
+    text = <><p>{held ? textOf(held).now : CURSES[curse].about}</p><p class="aside">{KEEP_QUIET}</p></>;
   } else {
     const card = CARDS[step.id];
     title = card.title;

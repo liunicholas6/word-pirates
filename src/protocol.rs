@@ -24,7 +24,7 @@ pub enum ClientMsg {
     // While playing:
     Fish,
     Claim { word: String },
-    /// Forget the word that is waiting for the next tile.
+    /// Forget the word that is waiting.
     Unqueue,
     /// Make the word in this one of the ways that were offered.
     Choose { way: usize },
@@ -35,10 +35,10 @@ pub enum ClientMsg {
     Leave,
     /// After the game: how could this word have been stolen?
     Steals { word: WordId },
-    /// In the lobby: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
+    /// Between games: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
     /// or anyone if it's the host who asks. Somebody who joins during a game picks their crew once.
     Enlist { player: PlayerId, crew: Crew },
-    /// In the lobby: a captain names their crew.
+    /// Between games: a captain names their crew.
     NameCrew { name: String },
     // Host only:
     Start,
@@ -46,7 +46,6 @@ pub enum ClientMsg {
     AddBot { level: Level },
     Remove { player: PlayerId },
     EndGame,
-    ToLobby,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,7 +53,7 @@ pub enum ClientMsg {
 pub enum ServerMsg<'a> {
     Welcome { you: PlayerId, code: &'a str, token: &'a str },
     State(Box<State<'a>>),
-    /// `queued`: the word had been waiting for the next tile.
+    /// `queued`: the word had been waiting.
     Reject { word: &'a str, reason: Reject, queued: bool },
     Steals { word: WordId, steals: &'a [Steal] },
     Error { error: ErrorKind },
@@ -88,28 +87,36 @@ pub struct State<'a> {
     pub host: PlayerId,
     pub stage: Stage,
     pub config: &'a Config,
-    pub players: Vec<PlayerView<'a>>,
+    pub players: Vec<PlayerView>,
     pub game: Option<GameView<'a>>,
     pub coach: Option<CoachView>,
     /// What just happened, for animation and sound.
     pub events: Vec<RoomEventView>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct PlayerView<'a> {
+/// Who somebody is, and how they're doing.
+#[derive(Clone, Debug, Serialize)]
+pub struct SailorView {
     pub id: PlayerId,
-    pub name: &'a str,
+    pub name: String,
     /// Which signal flag they fly, 0 to 7.
     pub flag: u8,
-    pub bot: Option<Level>,
     pub crew: Crew,
     /// What they named the crew they're the captain of.
-    pub crew_name: Option<&'a str>,
+    pub crew_name: Option<String>,
+    pub score: usize,
+}
+
+/// Somebody in the room.
+#[derive(Debug, Serialize)]
+pub struct PlayerView {
+    #[serde(flatten)]
+    pub sailor: SailorView,
+    pub bot: Option<Level>,
     pub online: bool,
     pub left: bool,
     /// They joined during the game and still have to pick a crew.
     pub boarding: bool,
-    pub score: usize,
     pub wins: u32,
 }
 
@@ -121,13 +128,10 @@ pub struct GameView<'a> {
     pub ms_left: u64,
     pub ms_total: u64,
     pub tiles_left: u16,
-    /// Tiles fished while this player was asleep are face down.
     pub pot: Vec<TileView>,
     pub words: Vec<WordView>,
     /// What happened lately.
     pub log: Vec<EventView>,
-    /// Every play, once the game is over.
-    pub claims: Vec<ClaimView>,
     /// Cursed tiles this player knows about: their own and their crewmates', or all of them once the
     /// game is over.
     pub marks: Vec<(TileId, Curse)>,
@@ -136,12 +140,37 @@ pub struct GameView<'a> {
     /// The tools this player and their crew have, and what those show. No other crew is told what they
     /// show.
     pub tools: Vec<ToolView>,
+    /// The word this player will take as soon as they can. Nobody else is told.
+    pub queued: Option<QueuedView>,
     /// Who can use which tools: a crew's are listed for each of its members.
     pub holders: Vec<HolderView>,
     /// What the game is standing still for.
     pub pause: Option<PauseView<'a>>,
-    pub standings: Option<Vec<Standing>>,
+    /// Once the game is over.
+    pub aftermath: Option<AftermathView<'a>>,
+}
+
+/// How a game went.
+#[derive(Debug, Serialize)]
+pub struct AftermathView<'a> {
+    /// Everyone who played, as they were when it ended. The room moves on, but the results don't.
+    pub cast: &'a [SailorView],
+    pub standings: Vec<Standing>,
+    /// Every play.
+    pub claims: Vec<ClaimView>,
+    /// Words that nobody spotted.
     pub missed: &'a [Play],
+    /// Words that a crew's tools pointed to, and that the crew never made.
+    pub hints: Vec<HintView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HintView {
+    pub crew: Crew,
+    pub tool: Tool,
+    pub word: String,
+    /// The words it would have taken.
+    pub took: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -149,7 +178,7 @@ pub struct WordView {
     pub id: WordId,
     pub owner: PlayerId,
     pub tiles: Vec<TileView>,
-    /// Lost in Fog: the tiles are face down.
+    /// Lost in Fog, along with the letters on its tiles.
     pub hidden: bool,
 }
 
@@ -157,14 +186,19 @@ pub struct WordView {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct TileView {
     pub id: TileId,
-    /// Nothing if it's face down. That's sent as a question mark.
+    /// Nothing if it's lost in Fog. That's sent as a question mark.
     #[serde(serialize_with = "letter_or_question_mark")]
     pub letter: Option<Letter>,
 }
 
 impl TileView {
-    pub fn new(id: TileId, board: &Board, face_down: bool) -> Self {
-        Self { id, letter: (!face_down).then(|| board.tiles[id].letter) }
+    pub fn new(id: TileId, board: &Board) -> Self {
+        Self { id, letter: Some(board.tiles[id].letter) }
+    }
+
+    /// A tile that is lost in Fog.
+    pub fn hidden(id: TileId) -> Self {
+        Self { id, letter: None }
     }
 }
 
@@ -207,13 +241,28 @@ pub enum StepKind {
 /// A curse a player has, with whatever its description needs.
 #[derive(Debug, Serialize)]
 pub struct CurseView {
-    pub curse: Curse,
     /// Tiles of this curse. More make it stronger.
     pub stacks: usize,
-    /// The shortest word that can be called (Ballast).
-    pub min_len: Option<u8>,
-    /// What it takes to wake them up, if they're asleep (Rum).
-    pub asleep: Option<Sleep>,
+    #[serde(flatten)]
+    pub effect: Effect,
+}
+
+/// What a curse does to a player.
+#[derive(Debug, Serialize)]
+#[serde(tag = "curse", rename_all = "snake_case")]
+pub enum Effect {
+    Ballast {
+        /// The shortest word that can be called.
+        min_len: u8,
+    },
+    /// The words it hides say it all.
+    Fog,
+    Rum {
+        /// What it takes to wake them up after they take a word.
+        full_sleep: Sleep,
+        /// What it still takes, if they're asleep now.
+        asleep: Option<Sleep>,
+    },
 }
 
 /// A tool a player's crew has, and what it shows them.
@@ -231,13 +280,9 @@ pub enum Shows {
     Spyglass {
         /// The next tile.
         next: Option<Letter>,
-        /// The word that will be taken with it.
-        queued: Option<QueuedView>,
     },
     BountyLicense {
         bounties: Vec<BountyView>,
-        /// The word that will be taken as soon as its letters are there.
-        queued: Option<QueuedView>,
     },
     TreasureMap {
         /// How many more treasures it's good for.
@@ -246,12 +291,14 @@ pub enum Shows {
     },
 }
 
-/// A word that has been called, but can't be made yet.
+/// A word that has been called, but can't be taken yet.
 #[derive(Debug, Serialize)]
 pub struct QueuedView {
     pub word: String,
     /// The letters it's waiting for.
     pub letters: Vec<Letter>,
+    /// The tool that lets it wait for those. Without one, it only waits for this player to wake up.
+    pub tool: Option<Tool>,
 }
 
 /// Where the Treasure Map says to look.

@@ -134,7 +134,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .link img { background: #fff; border-radius: 8px; flex: none; }
 .link p { display: grid; gap: .5rem; justify-items: start; }
 .url { font-weight: 750; color: var(--bone); overflow-wrap: anywhere; user-select: all; }
-.roster { display: grid; gap: 1.25rem; align-content: start; }
+.gathering, .roster { display: grid; gap: 1.25rem; align-content: start; }
 .roster ul { display: grid; }
 .roster > ul { gap: .8rem; }
 .roster .standout { border-left: 6px solid var(--crew); border-radius: 6px; padding-left: .8rem; }
@@ -256,19 +256,24 @@ kbd { font: 650 .8em var(--text); border: 1.5px solid currentColor; border-radiu
 .call { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: stretch; width: min(100%, 60rem); justify-self: center; }
 .draft { --most: 2.6rem; container-type: inline-size; position: relative; display: flex; align-items: center; gap: 2px; min-height: 3.6rem; padding: .4rem .7rem; border-radius: 10px; background: var(--ink); overflow: hidden; }
 /* A long word gets smaller tiles, not a cut-off end. */
-.draft .tile { --s: min(var(--most), 100cqi / var(--letters) - 2px); }
+.draft .tile { --s: min(var(--most), (100cqi - var(--nap, 0px)) / var(--letters) - 2px); }
 .prompt { opacity: .75; font-size: 1.1rem; white-space: nowrap; }
+/* How long I'm asleep comes first, and everything else makes room for it. */
+.draft:has(.nap) { --nap: 6rem; }
+.nap { flex: none; box-sizing: border-box; width: var(--nap); font-weight: 650; white-space: nowrap; color: var(--curse); }
+.nap b { font-size: 1.25em; }
 /* Why a call failed shows on the right of the box, clear of the next word being typed. */
 .notice { grid-area: 1 / 1 / 2 / 2; position: absolute; inset: 0 0 0 auto; z-index: 1; display: grid; align-items: center; padding: 0 1rem; font-weight: 650; color: var(--yellow); pointer-events: none; }
 .draft input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border-radius: 10px; background: none; color: transparent; caret-color: transparent; font-size: 1rem; outline-offset: 0; }
 .draft input::selection { background: none; }
 .call:has(.notice.shown) .queued { visibility: hidden; }
 
-/* Waiting for the tile in the Spyglass. On the right while another word is typed. */
-.queued { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+/* A word that waits for a tile, or for me to wake up. On the right while another word is typed. */
+.queued { --beside: 3rem; display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .tile + .queued { margin-left: auto; padding-left: .8rem; }
+.queued:has(.icon) { --beside: 5.2rem; }
 .queued .icon { flex: none; width: 1.6rem; height: 1.7rem; }
-.queued .letters { --tile: min(1.9rem, (100cqi - 5.2rem) / var(--letters) - 1px); }
+.queued .letters { --tile: min(1.9rem, (100cqi - var(--beside) - var(--nap, 0px)) / var(--letters) - 1px); }
 .queued .tile { --s: var(--tile); }
 .queued .awaited { background: none; box-shadow: inset 0 0 0 2px var(--yellow); color: var(--yellow); }
 /* Above the invisible text box, so that a finger can reach it. */
@@ -310,6 +315,9 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .narrow .draft { --most: 1.75rem; min-height: 2.6rem; padding: .3rem .5rem; }
 .narrow .call .button { padding: .3rem .7rem; }
 .narrow .prompt { font-size: 1rem; }
+/* The unit gives way to a word. */
+.narrow .draft:has(.nap):has(.tile) { --nap: 3rem; }
+.narrow .draft:has(.tile) .nap .unit { display: none; }
 .whose { display: grid; align-content: center; font-size: .85rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .whose b { color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whose.lastcall { text-align: left; color: var(--yellow); }
@@ -398,7 +406,25 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .story > div { display: grid; gap: .5rem; justify-items: start; }
 .missed { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
 .missed .letters { --tile: 1.5rem; }
-@media (max-width: 760px) { .results { grid-template-columns: minmax(0, 1fr); gap: 2rem; } }
+.hints summary { cursor: pointer; font-weight: 600; }
+.hints summary .icon { width: 1.4rem; height: 1.48rem; vertical-align: -.35em; }
+.hints .missed { margin-top: .5rem; }
+/* The next game's setup stands beside the results. */
+.results.ready { max-width: 84rem; grid-template: "head next" auto "hands next" auto "story next" 1fr / minmax(0, 1.2fr) minmax(0, 1fr); }
+.results.ready > header { grid-area: head; }
+.results.ready h1 { font-size: clamp(3rem, 6vw, 5rem); }
+.ready .hands { grid-area: hands; }
+.ready .story { grid-area: story; }
+.next { grid-area: next; align-self: start; display: grid; gap: 1.75rem; padding: 1.4rem; border-radius: 14px; background: var(--shoal); }
+.next .roster select { flex-basis: 9rem; }
+.next > h2 { font: 800 2.4rem/1 var(--stencil); }
+/* Only a way down to it, for where it doesn't fit beside them. */
+.results a.button { display: none; color: inherit; text-decoration: none; }
+@media (max-width: 760px) {
+  .results { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .results.ready { grid-template: "head" "hands" "story" "next" / minmax(0, 1fr); }
+  .results a.button { display: block; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pot .tile.newest, .pot .tile.newest::before, .pot .tile.newest::after, .shake, .sunk .body, .sunk b, .bubble { animation: none; }
@@ -446,9 +472,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 :root { --curse: #ff6b5e; --tool: #ffd75e; }
 /* Loud enough to notice from the corner of an eye. */
 .tile.cursed { background: #0d0d0d; color: #ff4b3e; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
-
-/* Fished while I was asleep. */
-.tile.down { background: repeating-linear-gradient(45deg, #b9a67a 0 12%, #a8946a 12% 24%); box-shadow: inset 0 0 0 calc(var(--s) * .08) var(--bone), inset 0 calc(var(--s) * -.09) 0 var(--bone-edge); cursor: default; }
 
 /* Where the Treasure Map says to dig. */
 .pot .tile.treasure { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
@@ -546,13 +569,18 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 .standings .word { appearance: none; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; touch-action: manipulation; }
 .standings .word.asked { outline: 3px solid var(--yellow); outline-offset: 2px; }
-.standings .words { gap: .5rem .7rem; }
+.standings .words { align-items: start; gap: .5rem .7rem; }
 .tip { margin-bottom: 1.2rem; }
 .how { margin-top: .8rem; padding: .7rem .9rem; border-radius: 8px; background: var(--shoal); display: grid; gap: .6rem; }
 .how p { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
 .how .letters { --tile: 1.5rem; }
 .held { display: flex; flex-wrap: wrap; gap: .3rem .5rem; margin-bottom: .6rem; font-size: .88rem; }
-.held span { border: 1.5px solid var(--curse); border-radius: 5px; padding: 0 .45rem; }
+.held span { display: inline-flex; align-items: center; gap: .35rem; border: 1.5px solid var(--curse); border-radius: 5px; padding: .1rem .45rem .1rem .2rem; }
+.held b { color: var(--bone); font-variant-numeric: tabular-nums; }
+.held .icon { width: 1.25rem; height: 1.32rem; }
+/* A tile with its curse, if it has one, hanging under it. */
+.bared { display: grid; gap: 2px; align-content: start; justify-items: center; }
+.bared .icon { width: 1.1rem; height: 1.16rem; }
 
 /* Everything stops, and nobody can miss it. A solid one hides the game as well. */
 .overlay { position: fixed; z-index: 15; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh); display: grid; place-items: center; padding: .6rem; background: rgb(6 30 34 / .82); overflow: hidden; }

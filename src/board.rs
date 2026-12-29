@@ -42,7 +42,7 @@ impl Tiles {
     }
 
     /// What the next tile to come out of the bag will be called.
-    pub fn next_id(&self) -> TileId {
+    fn next_id(&self) -> TileId {
         TileId(self.0.len() as u16)
     }
 

@@ -27,36 +27,37 @@ export type Crew = number & { readonly kind: "crew" };
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
 
-/** Words that others must take, or tiles that they must fish. */
+/** Words that others must take, or tiles that anybody must fish. */
 export interface Sleep {
   words: number;
   tiles: number;
 }
 
-export interface HeldCurse {
-  curse: Curse;
+export type HeldCurse = {
   /** Tiles of this curse. More make it stronger. */
   stacks: number;
-  /** The shortest word I may call (Ballast). */
-  min_len: number | null;
-  /** What it takes to wake me up, if I'm asleep (Rum). */
-  asleep: Sleep | null;
-}
+} & (
+  | { curse: "ballast"; /** The shortest word I may call. */ min_len: number }
+  | { curse: "fog" }
+  | { curse: "rum"; /** What it takes to wake me up after I take a word. */ full_sleep: Sleep; /** What it still takes, if I'm asleep now. */ asleep: Sleep | null }
+);
 
 export type HeldTool = {
   /** How many tiles until it's gone. */
   tiles: number;
 } & (
-  | { tool: "spyglass"; /** The next tile. */ next: string | null; /** The word I'll take with it. */ queued: Queued | null }
-  | { tool: "bounty_license"; bounties: Bounty[]; /** The word I'll take as soon as its letters are there. */ queued: Queued | null }
+  | { tool: "spyglass"; /** The next tile. */ next: string | null }
+  | { tool: "bounty_license"; bounties: Bounty[] }
   | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
 );
 
-/** A word I've called that can't be made yet. */
+/** A word I've called that I can't take yet. */
 export interface Queued {
   word: string;
   /** The letters it's waiting for. */
   letters: string[];
+  /** The tool that lets it wait for those. Without one, it only waits for me to wake up. */
+  tool: Tool | null;
 }
 
 export interface TreasureMap {
@@ -98,20 +99,25 @@ export interface Tile {
   letter: string;
 }
 
-export interface Player {
+/** Who somebody is, and how they're doing. */
+export interface Sailor {
   id: number;
   name: string;
   flag: number;
-  bot: Level | null;
   /** Everyone is in one. Those who play for themselves are its captain and only member. */
   crew: Crew;
   /** What they named the crew they're the captain of. */
   crew_name: string | null;
+  score: number;
+}
+
+/** Somebody in the room. */
+export interface Player extends Sailor {
+  bot: Level | null;
   online: boolean;
   left: boolean;
   /** They joined during the game and still have to pick a crew. */
   boarding: boolean;
-  score: number;
   wins: number;
 }
 
@@ -191,23 +197,47 @@ export interface Game {
   ms_left: number;
   ms_total: number;
   tiles_left: number;
-  /** Tiles fished while I was asleep have a question mark for a letter. */
   pot: Tile[];
   words: Word[];
   log: LogEntry[];
-  claims: Claim[];
-  /** Cursed tiles I know about: mine and my crewmates'. */
+  /** Cursed tiles I know about: mine and my crewmates', or all of them once the game is over. */
   marks: [number, Curse][];
   /** The curses I have. */
   curses: HeldCurse[];
   /** The tools that my crew has, and what they show. */
   tools: HeldTool[];
+  /** The word I'll take as soon as I can. */
+  queued: Queued | null;
   /** Who can use which tools. A crew's are listed for each of its members. */
   holders: { player: number; tool: Tool; tiles: number }[];
   /** What the game is standing still for. */
   pause: Pause | null;
-  standings: Standing[] | null;
-  missed: { word: string; swing: number; took: string[] }[];
+  /** Once the game is over. */
+  aftermath: Aftermath | null;
+}
+
+/** How a game went. */
+export interface Aftermath {
+  /** Everyone who played, as they were when it ended. */
+  cast: Sailor[];
+  standings: Standing[];
+  /** Every play. */
+  claims: Claim[];
+  /** Words that nobody spotted. */
+  missed: Making[];
+  /** Words that a crew's tools pointed to, and that the crew never made. */
+  hints: Hint[];
+}
+
+/** A word that could have been made, and the words it would have taken. */
+export interface Making {
+  word: string;
+  took: string[];
+}
+
+export interface Hint extends Making {
+  crew: Crew;
+  tool: Tool;
 }
 
 export type RoomEvent =
@@ -248,7 +278,7 @@ export type ErrorKind = "no_such_room" | "room_full" | "too_many_rooms" | "too_m
 export type ServerMsg =
   | { t: "welcome"; you: number; code: string; token: string }
   | ({ t: "state" } & State)
-  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting for its letters. */ queued: boolean }
+  | { t: "reject"; word: string; reason: Reason; /** The word had been waiting. */ queued: boolean }
   | { t: "steals"; word: number; steals: Steal[] }
   | { t: "error"; error: ErrorKind };
 
@@ -259,7 +289,7 @@ export type ClientMsg =
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }
   | { t: "join"; code: string; name: string; token?: string }
-  | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
+  | { t: "fish" | "leave" | "start" | "end_game" }
   | { t: "claim"; word: string }
   | { t: "choose"; way: number }
   | { t: "steals"; word: number }

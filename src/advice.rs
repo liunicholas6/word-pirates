@@ -6,6 +6,7 @@ use crate::crew::Crew;
 use crate::dict::{Dictionary, Entry};
 use crate::letters::{Counts, Letter};
 use crate::party::Sight;
+use crate::tools::Tool;
 use std::cmp::Reverse;
 
 /// Words at least this common are fair to expect of anyone (see `Entry::frequency`).
@@ -19,6 +20,14 @@ const BOUNTIES: usize = 3;
 /// to work out.
 fn opening(word: &str, given: usize) -> &str {
     &word[..given.min(word.len() / 2)]
+}
+
+/// A word that a tool has pointed to, and the words it would have taken then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub tool: Tool,
+    pub word: String,
+    pub takes: Vec<WordId>,
 }
 
 /// What a Treasure Map leads to, and how much of it the map gives away.
