@@ -12,7 +12,7 @@ pub struct Bag(VecDeque<Tile>);
 
 impl Bag {
     pub(crate) fn new(config: &Config, rng: &mut StdRng) -> Self {
-        let mut letters: Vec<Letter> = config.tile_set.letters().letters().collect();
+        let mut letters: Vec<Letter> = config.full_bag.letters().collect();
         let picked: Vec<Letter> = if config.replacement {
             (0..config.tiles).filter_map(|_| letters.choose(rng).copied()).collect()
         } else {

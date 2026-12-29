@@ -42,9 +42,8 @@ fn pot(g: &Game) -> String {
 }
 
 #[test]
-fn bags_have_the_right_tiles() {
-    assert_eq!(TileSet::Bananagrams.size(), 144);
-    assert_eq!(TileSet::Scrabble.size(), 98); // 100 minus the two blanks
+fn the_usual_bag_has_the_right_tiles() {
+    assert_eq!(BANANAGRAMS.total(), 144);
 }
 
 #[test]
@@ -356,7 +355,7 @@ fn last_call_restarts_after_each_play() {
 fn the_whole_bag_comes_out_without_replacement() {
     let mut g = game(&[A, B]);
     drain(&mut g);
-    assert_eq!(g.board.pot_counts(), TileSet::Bananagrams.letters());
+    assert_eq!(g.board.pot_counts(), BANANAGRAMS);
 }
 
 #[test]

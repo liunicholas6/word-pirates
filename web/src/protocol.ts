@@ -8,7 +8,8 @@ export type Lesson = "basics" | "party";
 export type FormRule = "root" | "inflections" | "s_hook" | "unrestricted";
 
 export interface Config {
-  tile_set: "bananagrams" | "scrabble";
+  /** The tiles in the bag before anything is fished: how many of each letter, from a to z. */
+  full_bag: number[];
   replacement: boolean;
   tiles: number;
   fish_secs: number;
@@ -91,8 +92,6 @@ export interface Steal {
 export type LogEntry =
   | ({ kind: "claim" } & Claim)
   | { kind: "equipped"; crew: Crew; tool: Tool };
-
-export const BAG_SIZE = { bananagrams: 144, scrabble: 98 };
 
 export interface Tile {
   id: number;

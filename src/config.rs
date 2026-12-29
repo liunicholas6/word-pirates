@@ -7,32 +7,18 @@ use crate::party::known;
 use crate::tools::Tool;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TileSet {
-    Bananagrams,
-    Scrabble,
-}
+/// The tiles in Bananagrams.
+//                                           A  B  C  D   E  F  G  H   I  J  K  L  M  N   O  P  Q  R  S  T  U  V  W  X  Y  Z
+pub const BANANAGRAMS: Counts = Counts::new([13, 3, 3, 6, 18, 3, 4, 3, 12, 2, 2, 5, 3, 8, 11, 3, 2, 9, 6, 9, 6, 3, 3, 2, 3, 2]);
 
-impl TileSet {
-    /// Tiles per letter, A to Z.
-    pub fn letters(self) -> Counts {
-        Counts::new(match self {
-            //                         A   B  C  D  E   F  G  H  I   J  K  L  M  N  O   P  Q  R  S  T  U  V  W  X  Y  Z
-            TileSet::Bananagrams => [13, 3, 3, 6, 18, 3, 4, 3, 12, 2, 2, 5, 3, 8, 11, 3, 2, 9, 6, 9, 6, 3, 3, 2, 3, 2],
-            TileSet::Scrabble => [9, 2, 2, 4, 12, 2, 3, 2, 9, 1, 1, 4, 2, 6, 8, 2, 1, 6, 4, 6, 4, 2, 2, 1, 2, 1],
-        })
-    }
-
-    pub fn size(self) -> u16 {
-        self.letters().total() as u16
-    }
-}
+/// The longest a game can be, in tiles.
+const MOST_TILES: usize = 300;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub tile_set: TileSet,
+    /// The tiles in the bag before anything is fished.
+    pub full_bag: Counts,
     /// Put each tile back after drawing it, so letters never run out.
     pub replacement: bool,
     /// How many tiles are drawn over the whole game.
@@ -55,7 +41,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            tile_set: TileSet::Bananagrams,
+            full_bag: BANANAGRAMS,
             replacement: false,
             tiles: 144,
             fish_secs: 10,
@@ -73,8 +59,8 @@ impl Default for Config {
 impl Config {
     /// Bring every setting into its allowed range.
     pub fn clamped(mut self) -> Self {
-        let most = if self.replacement { 300 } else { self.tile_set.size() };
-        self.tiles = self.tiles.clamp(10, most);
+        let most = if self.replacement { MOST_TILES } else { self.full_bag.total() };
+        self.tiles = self.tiles.clamp(10, most as u16);
         self.fish_secs = self.fish_secs.clamp(2, 60);
         self.last_call_secs = self.last_call_secs.clamp(3, 60);
         self.min_len = self.min_len.clamp(3, 6);
