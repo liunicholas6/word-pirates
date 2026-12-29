@@ -137,6 +137,8 @@ told. The more tiles of one curse you hold, the worse it gets:
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 
+When the game is over, everyone sees which curse was on which tile, and how many of each everybody had.
+
 Out of 144 tiles, 6 are cursed on "A few", 10 on "Some" and 16 on "Lots".
 
 ### Pirate tools

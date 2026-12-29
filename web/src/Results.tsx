@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { crewColor, crewName, membersOf, standsOut, together, winLine } from "./crew";
 import { PlayerFlag } from "./flags";
+import { CurseIcon } from "./icons";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
 import { CURSES } from "./party";
@@ -30,7 +31,9 @@ export function Results({ you, state, steals, send, leave }: Table) {
   /** What a player ended up with. */
   const hand = (p: Player) => {
     const words = game.words.filter((w) => w.owner === p.id);
-    const held = [...new Set(words.flatMap((w) => w.tiles.map((t) => marks.get(t.id)).filter(Boolean) as Curse[]))];
+    const curses = words.flatMap((w) => w.tiles.map((t) => marks.get(t.id)));
+    const stacks = (curse: Curse) => curses.filter((c) => c === curse).length;
+    const held = (Object.keys(CURSES) as Curse[]).filter(stacks);
     const open = words.find((w) => w.id === asked);
     return (
       <div class="hand" key={p.id}>
@@ -41,7 +44,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
         </div>
         {held.length > 0 && (
           <p class="held">
-            {held.map((h) => <span key={h} class="curse" title={CURSES[h].about}>{CURSES[h].name}</span>)}
+            {held.map((h) => <span key={h} title={CURSES[h].about}><CurseIcon curse={h} />{CURSES[h].name} <b>×{stacks(h)}</b></span>)}
           </p>
         )}
         <div class="words">
@@ -49,7 +52,12 @@ export function Results({ you, state, steals, send, leave }: Table) {
             <button class={`word ${asked === w.id ? "asked" : ""}`} key={w.id} aria-expanded={asked === w.id} onClick={() => ask(w.id)}>
               {w.tiles.map((t) => {
                 const curse = marks.get(t.id);
-                return <TileFace key={t.id} tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />;
+                return (
+                  <span class="bared" key={t.id}>
+                    <TileFace tile={t} state={curse && "cursed"} title={curse && CURSES[curse].name} />
+                    {curse && <CurseIcon curse={curse} />}
+                  </span>
+                );
               })}
             </button>
           ))}

@@ -546,13 +546,18 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 .standings .word { appearance: none; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; touch-action: manipulation; }
 .standings .word.asked { outline: 3px solid var(--yellow); outline-offset: 2px; }
-.standings .words { gap: .5rem .7rem; }
+.standings .words { align-items: start; gap: .5rem .7rem; }
 .tip { margin-bottom: 1.2rem; }
 .how { margin-top: .8rem; padding: .7rem .9rem; border-radius: 8px; background: var(--shoal); display: grid; gap: .6rem; }
 .how p { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
 .how .letters { --tile: 1.5rem; }
 .held { display: flex; flex-wrap: wrap; gap: .3rem .5rem; margin-bottom: .6rem; font-size: .88rem; }
-.held span { border: 1.5px solid var(--curse); border-radius: 5px; padding: 0 .45rem; }
+.held span { display: inline-flex; align-items: center; gap: .35rem; border: 1.5px solid var(--curse); border-radius: 5px; padding: .1rem .45rem .1rem .2rem; }
+.held b { color: var(--bone); font-variant-numeric: tabular-nums; }
+.held .icon { width: 1.25rem; height: 1.32rem; }
+/* A tile with its curse, if it has one, hanging under it. */
+.bared { display: grid; gap: 2px; align-content: start; justify-items: center; }
+.bared .icon { width: 1.1rem; height: 1.16rem; }
 
 /* Everything stops, and nobody can miss it. A solid one hides the game as well. */
 .overlay { position: fixed; z-index: 15; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh); display: grid; place-items: center; padding: .6rem; background: rgb(6 30 34 / .82); overflow: hidden; }
