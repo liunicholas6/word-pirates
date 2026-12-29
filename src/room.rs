@@ -2503,7 +2503,7 @@ mod tests {
         c.wait(3).await;
         c.say(ClientMsg::Fish);
         c.call("dog");
-        assert_eq!((c.game().stacks(c.me, Curse::Rum), c.game().asleep(c.me).unwrap().words), (1, 1));
+        assert_eq!((c.game().stacks(c.me, Curse::Rum), c.game().asleep(c.me).unwrap().tiles), (1, 3));
         c.read("curse");
         c.wait(1).await;
         c.say(ClientMsg::Fish);

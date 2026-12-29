@@ -263,9 +263,9 @@ pub enum Effect {
     /// The words it hides say it all.
     Fog,
     Rum {
-        /// What it takes to wake them up after they take a word.
+        /// How long they sleep each time they take a word.
         full_sleep: Sleep,
-        /// What it still takes, if they're asleep now.
+        /// How much longer, if they're asleep now.
         asleep: Option<Sleep>,
     },
 }

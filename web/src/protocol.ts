@@ -38,9 +38,8 @@ export type Crew = number & { readonly kind: "crew" };
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
 
-/** Words that others must take, or tiles that anybody must fish. */
+/** Until this many tiles have been fished, by anybody. Sooner if others take words. */
 export interface Sleep {
-  words: number;
   tiles: number;
 }
 
@@ -50,7 +49,7 @@ export type HeldCurse = {
 } & (
   | { curse: "ballast"; /** The shortest word I may call. */ min_len: number }
   | { curse: "fog" }
-  | { curse: "rum"; /** What it takes to wake me up after I take a word. */ full_sleep: Sleep; /** What it still takes, if I'm asleep now. */ asleep: Sleep | null }
+  | { curse: "rum"; /** How long I sleep each time I take a word. */ full_sleep: Sleep; /** How much longer, if I'm asleep now. */ asleep: Sleep | null }
 );
 
 export type HeldTool = {

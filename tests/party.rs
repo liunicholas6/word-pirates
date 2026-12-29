@@ -157,26 +157,24 @@ fn fish_next(g: &mut Game, now: &mut u64) {
 #[test]
 fn rum_wears_off_as_play_goes_on() {
     let mut g = party(&[A, B]);
-    let sleep = |words, tiles| Some(Sleep { words, tiles });
+    let sleep = |tiles| Some(Sleep { tiles });
     let mut now = 0;
     own(&mut g, A, "cat", Some(Curse::Rum), 0);
     own(&mut g, A, "dog", Some(Curse::Rum), 0);
-    assert_eq!(g.asleep(A), sleep(2, 6), "the cursed word counts too");
+    assert_eq!(g.asleep(A), sleep(6), "the cursed word counts too");
     g.put_in_pot("yurt");
-    assert_eq!(call(&mut g, A, "yurt", u64::MAX / 2), Err(Reject::Asleep(sleep(2, 6).unwrap())), "waiting doesn't help");
+    assert_eq!(call(&mut g, A, "yurt", u64::MAX / 2), Err(Reject::Asleep(sleep(6).unwrap())), "waiting doesn't help");
     fish_as(&mut g, A, &mut now);
-    assert_eq!(g.asleep(A), sleep(2, 5), "their own tile counts");
+    assert_eq!(g.asleep(A), sleep(5), "their own tile counts");
     fish_as(&mut g, B, &mut now);
-    assert_eq!(g.asleep(A), sleep(2, 4));
+    assert_eq!(g.asleep(A), sleep(4));
     call(&mut g, B, "yurt", now).unwrap();
-    assert_eq!(g.asleep(A), sleep(1, 3), "B is sober, and noisy");
-    (0..2).for_each(|_| fish_next(&mut g, &mut now));
-    assert_eq!(g.asleep(A), sleep(1, 1));
+    assert_eq!(g.asleep(A), sleep(1), "B is sober, and noisy: a full three tiles less");
     fish_next(&mut g, &mut now);
     assert_eq!(g.asleep(A), None);
     g.put_in_pot("zebra");
     assert!(call(&mut g, A, "zebra", now).is_ok());
-    assert_eq!(g.asleep(A), sleep(2, 6), "every word puts A back to sleep");
+    assert_eq!(g.asleep(A), sleep(6), "every word puts A back to sleep");
 }
 
 #[test]
@@ -186,10 +184,10 @@ fn losing_the_rum_or_the_last_tile_wakes_you_up() {
     own(&mut g, A, "dog", Some(Curse::Rum), 0);
     g.put_in_pot("syurt");
     call(&mut g, B, "scare", 0).unwrap();
-    assert_eq!((g.asleep(A), g.asleep(B).map(|s| s.words)), (None, Some(1)), "B took it, and woke A");
+    assert_eq!((g.asleep(A), g.asleep(B).map(|s| s.tiles)), (None, Some(3)), "B took it, and woke A");
     g.skip_to_last_tile();
     own(&mut g, A, "zebra", Some(Curse::Rum), 0);
-    assert_eq!(g.asleep(A).map(|s| s.words), Some(2));
+    assert_eq!(g.asleep(A).map(|s| s.tiles), Some(6));
     g.fish(A, 1000).unwrap();
     assert_eq!((g.phase, g.asleep(A)), (Phase::LastCall, None));
     assert!(call(&mut g, A, "yurt", 1000).is_ok());
@@ -606,7 +604,7 @@ fn party_games_hold_together() {
         }
     }
     assert_eq!(seen.len(), 5, "every kind of event happened");
-    for why in [Reject::Asleep(Sleep { words: 0, tiles: 0 }), Reject::Ballast { min: 0 }] {
+    for why in [Reject::Asleep(Sleep { tiles: 0 }), Reject::Ballast { min: 0 }] {
         assert!(refused.contains(&std::mem::discriminant(&why)), "{why:?} never happened");
     }
     assert!(bot_calls > 50, "{bot_calls} bot calls");
