@@ -441,12 +441,14 @@ impl Secrets {
             assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then(|| json!({ "words": asleep, "tiles": asleep * 3 - self.nap.tiles }))));
         }
 
-        // Tiles fished while I'm asleep have no letter, wherever they are mentioned.
+        // Loose tiles fished while I'm asleep have no letter, wherever they are mentioned. One that a waiting
+        // word took as it came up isn't loose any more: everyone is shown that word.
+        let loose: HashSet<u64> = list(&g["pot"]).iter().map(|t| num(&t["id"])).collect();
         let mut down = HashSet::new();
         let events: Vec<&Value> = list(&state["events"]).iter().filter(|e| e["kind"] == "fish").map(|e| &e["tile"]).collect();
         for t in list(&g["pot"]).iter().chain(events) {
             let id = num(&t["id"]);
-            let hidden = asleep > 0 && id >= self.took_at;
+            let hidden = asleep > 0 && id >= self.took_at && loose.contains(&id);
             assert_eq!(t["letter"], if hidden { "?" } else { &self.letters[&id] });
             down.extend(hidden.then_some(id));
         }

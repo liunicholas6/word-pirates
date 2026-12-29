@@ -1716,6 +1716,27 @@ mod tests {
         assert_eq!(t.refusals(), [vec![], vec![]] as [Vec<String>; 2]);
     }
 
+    #[tokio::test]
+    async fn a_sleeper_sees_a_new_tile_only_if_a_waiting_word_takes_it() {
+        let mut t = Lookout::new("s", "hutdogcare");
+        let (ann, bob) = (t.ann, t.bob);
+        for word in ["hut", "dog"] {
+            t.room.claim(bob, word).unwrap();
+        }
+        let bobs: Vec<WordId> = t.game().board.in_play.clone();
+        bobs.into_iter().for_each(|word| t.game().curse(word, Curse::Rum));
+        t.room.claim(ann, "scare").unwrap();
+
+        let events = |t: &Lookout| serde_json::to_value(t.room.state(Some(bob)).events).unwrap();
+        t.room.events.clear();
+        t.fish();
+        assert!(t.game().asleep(bob).is_some(), "Ann's word is only one of the two it takes");
+        assert_eq!((&events(&t)[0]["tile"]["letter"], &events(&t)[1]["word"]), (&"s".into(), &"scare".into()));
+        t.room.events.clear();
+        t.fish();
+        assert_eq!(events(&t)[0]["tile"]["letter"], "?", "nobody took this one");
+    }
+
     /// Ann and Bob have TIE each, and Cat can make WHITE from either. Bess is a bot.
     struct Dilemma {
         room: Room,
