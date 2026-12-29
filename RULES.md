@@ -80,7 +80,7 @@ told. The more tiles of one curse you hold, the worse it gets:
 | --- | --- | --- | --- | --- |
 | Ballast: the shortest word you can call, steals included | 4 letters | 5 | 6 | 6 |
 | Fog: how much of your opponents' words is hidden, oldest first. You can still steal them, and you still see each word while it's being taken | A quarter | Half | Three quarters | All |
-| Rum: after taking a word, how much has to happen before you can take another. Either someone else takes a word, or three tiles are fished, no matter by whom. You can call one word in your sleep: it waits, and is yours the moment you wake up, if it can still be made. The number on the icon is how many tiles you sleep for each time, and the word box counts down. Last call wakes everyone | Once | Twice | 3 times | Once for each |
+| Rum: after taking a word, how many tiles have to be fished before you can take another, no matter by whom. Each word that someone else takes counts as three. You can call one word in your sleep: it waits, and is yours the moment you wake up, if it can still be made. The number on the icon is how many tiles you sleep for each time, and the word box counts down. Last call wakes everyone | 3 tiles | 6 | 9 | 3 for each |
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 

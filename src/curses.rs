@@ -19,9 +19,10 @@ use std::collections::HashMap;
 const BALLAST_MIN: [u8; 3] = [4, 5, 6];
 /// Fog: how many quarters of the opponents' words are hidden.
 const FOG_QUARTERS: [usize; 4] = [1, 2, 3, 4];
-/// Rum: each stack wears off when another player takes a word, or when this many tiles have been
-/// fished. A player who took a word sleeps until all of theirs have.
+/// Rum: how many tiles each stack makes a player sleep for after they take a word.
 const RUM_TILES: u16 = 3;
+/// How many tiles sooner they wake up for each word that somebody else takes.
+const WORD_WAKES: u16 = 3;
 
 fn level<T: Copy>(table: &[T], stacks: usize) -> Option<T> {
     table.get(stacks.min(table.len()).checked_sub(1)?).copied()
@@ -73,54 +74,31 @@ impl Amount {
     }
 }
 
-/// What has happened since each player last took a word, for Rum.
+/// How much sleep each player has had since they last took a word, in tiles, for Rum.
 #[derive(Default)]
-pub struct Naps(HashMap<PlayerId, Nap>);
+pub struct Naps(HashMap<PlayerId, u16>);
 
 impl Naps {
-    fn get(&self, player: PlayerId) -> Option<&Nap> {
-        self.0.get(&player)
+    fn get(&self, player: PlayerId) -> Option<u16> {
+        self.0.get(&player).copied()
     }
 
-    /// `player` took a word.
+    /// `player` took a word. The noise wakes the others sooner.
     fn start(&mut self, player: PlayerId) {
-        self.0.iter_mut().filter(|(p, _)| **p != player).for_each(|(_, nap)| nap.wear_off());
-        self.0.insert(player, Nap::default());
+        self.0.values_mut().for_each(|slept| *slept += WORD_WAKES);
+        self.0.insert(player, 0);
     }
 
     /// Somebody fished a tile. That counts for every nap, their own included.
     fn fished(&mut self) {
-        for nap in self.0.values_mut() {
-            nap.tiles += 1;
-            if nap.tiles == RUM_TILES {
-                nap.wear_off();
-            }
-        }
+        self.0.values_mut().for_each(|slept| *slept += 1);
     }
 }
 
-/// What has happened since a player took a word.
-#[derive(Default)]
-struct Nap {
-    /// How many stacks of Rum have worn off.
-    worn_off: u16,
-    /// Tiles that have been fished since the last one did.
-    tiles: u16,
-}
-
-impl Nap {
-    fn wear_off(&mut self) {
-        self.worn_off += 1;
-        self.tiles = 0;
-    }
-}
-
-/// What it takes for a player to wake from their Rum: either of these, or some of both.
+/// How long a player sleeps because of their Rum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Sleep {
-    /// Words that others take.
-    pub words: u16,
-    /// Tiles that anybody fishes.
+    /// Until this many tiles have been fished, by anybody. Sooner if others take words.
     pub tiles: u16,
 }
 
@@ -191,17 +169,16 @@ impl Game {
 
     /// How long all of `player`'s Rum puts them to sleep, each time they take a word.
     pub fn full_sleep(&self, player: PlayerId) -> Option<Sleep> {
-        let words = self.stacks(player, Curse::Rum) as u16;
-        (words > 0).then(|| Sleep { words, tiles: words * RUM_TILES })
+        let stacks = self.stacks(player, Curse::Rum) as u16;
+        (stacks > 0).then_some(Sleep { tiles: stacks * RUM_TILES })
     }
 
-    /// Whether `player` is asleep from Rum, and what it takes to wake them. Losing the Rum wakes them
+    /// Whether `player` is asleep from Rum, and for how much longer. Losing the Rum wakes them
     /// at once, and so does the end of the bag, or they'd never get up.
     pub fn asleep(&self, player: PlayerId) -> Option<Sleep> {
-        let nap = self.party.as_ref()?.naps.get(player).filter(|_| self.phase == Phase::Fishing)?;
-        let full = self.full_sleep(player)?;
-        let words = full.words.checked_sub(nap.worn_off).filter(|&words| words > 0)?;
-        Some(Sleep { words, tiles: words * RUM_TILES - nap.tiles })
+        let slept = self.party.as_ref()?.naps.get(player).filter(|_| self.phase == Phase::Fishing)?;
+        let tiles = self.full_sleep(player)?.tiles.saturating_sub(slept);
+        (tiles > 0).then_some(Sleep { tiles })
     }
 
     /// `player` took a word. That's when their Rum kicks in, and it helps the others wake up.

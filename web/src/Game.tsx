@@ -9,7 +9,7 @@ import { LogIcon, PartyIcon, ShuffleIcon, ToolIcon } from "./icons";
 import { touch, useLayout, usePotSize, useSmallerIfFull } from "./layout";
 import { CoachCard, CoachLine, LESSONS } from "./lesson";
 import type { Refusal, Table } from "./main";
-import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, toWake, useFresh, useLearned } from "./party";
+import { AwardScreen, CURSES, Holdings, idOf, TOOLS, toolIn, useFresh, useLearned } from "./party";
 import type { Bounty, Curse, FormRule, LogEntry, Player, Queued, Sleep, Tile, Tool, TreasureMap, Word } from "./protocol";
 import { local } from "./net";
 import { isMuted, setMuted } from "./sound";
@@ -556,7 +556,7 @@ function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | nu
     missing_letters: () => `The letters for ${w} aren't all in play.`,
     too_late: () => `${name((r as { by: number }).by)} got there first.`,
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
-    asleep: () => `You're asleep until ${toWake(r as Sleep)}.`,
+    asleep: () => `You're asleep. Tiles until you wake up: ${(r as Sleep).tiles}.`,
     license_expired: () => "Your Bounty License has run out.",
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),

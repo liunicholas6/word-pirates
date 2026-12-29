@@ -6,7 +6,7 @@ import { callCrew, isIn, membersOf } from "./crew";
 import { CurseIcon, ToolIcon } from "./icons";
 import { useFit } from "./layout";
 import { local } from "./net";
-import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Sleep, Tool } from "./protocol";
+import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
 
 interface CurseText<C extends Curse> {
@@ -30,9 +30,6 @@ interface ToolText<T extends Tool> {
   theirs: string;
 }
 
-/** What has to happen before I wake up. */
-export const toWake = ({ words, tiles }: Sleep) => `${words === 1 ? "someone else takes a word" : `others take ${words} words`} or ${tiles === 1 ? "a tile is" : `${tiles} tiles are`} fished`;
-
 const FOG = [["¼", "a quarter"], ["½", "half"], ["¾", "three quarters"], ["All", "all"]];
 const fog = (c: { stacks: number }) => FOG[Math.min(c.stacks, 4) - 1];
 
@@ -52,7 +49,7 @@ export const CURSES: { [C in Curse]: CurseText<C> } = {
   rum: {
     name: "Rum",
     about: "After taking a word, fall asleep until someone else takes a word or three tiles are fished. You can call one word in your sleep, and take it when you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${toWake(c.full_sleep)}. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
+    now: (c) => `After taking a word, fall asleep until ${c.full_sleep.tiles} tiles are fished. Each word that someone else takes counts as three. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
     strength: (c) => c.full_sleep.tiles,
   },
 };
