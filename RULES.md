@@ -32,15 +32,16 @@ The word-form rule sets what a steal can't be:
 "The same word plus an S" goes by spelling alone, so it also stops PRINCES from becoming PRINCESS. BOX can
 still become BOXES.
 
-When the game ends, click any word to see the best known words that could have stolen it, and for how
-long each was possible.
+When the game ends, the results and the setup of the next game are on one screen. Whatever changes there,
+from settings to crews, leaves the results as they are. Click any word to see the best known words that could
+have stolen it, and for how long each was possible.
 
 If you lose your connection, reopen the page to get your seat back. Your words can be stolen while
 you're away. People can also join a game that has already started.
 
 ## Pirate crews
 
-Everyone is in a crew, and starts as the captain of a crew of one. In the room, before a game, you can name
+Everyone is in a crew, and starts as the captain of a crew of one. Between games you can name
 your crew, or give it up and become somebody else's lackey. The host can choose for anyone, bots too. Crews can
 be of any size. If a captain leaves, their first lackey takes over. Somebody who joins during a game picks a crew
 on their way in, or starts their own, and keeps to it until the game is over. It's a way for somebody who
@@ -73,6 +74,8 @@ told. The more tiles of one curse you hold, the worse it gets:
 
 There is one way to get rid of a curse: somebody steals your word, and the curse goes with it.
 
+When the game is over, everyone sees which curse was on which tile, and how many of each everybody had.
+
 Out of 144 tiles, 6 are cursed on "A few", 10 on "Some" and 16 on "Lots".
 
 ### Pirate tools
@@ -89,6 +92,9 @@ after 30 seconds if somebody walked away.
 | Spyglass | The letter on the next tile. Everyone can see that tile under the water, but not its letter. You can call a word that needs it right away: it waits, and is yours the moment the tile comes up. A new one takes its place |
 | Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be fished, and turn gold when they're all in the middle. You can call that word early: it waits, and is yours the moment the letters are there. If they were all there and a rival uses them up, one more letter is numbered with its place in the new word, from the first on and up to half of it |
 | Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from an anchor on its first letter to an X on its last. Each time anybody takes a word, one more letter is numbered, up to half of the word. If the map moves to another word, it shows as many letters of that one. After a treasure is dug up, that starts over. It's used up after three of those |
+
+When the game is over, everyone sees the words that a crew's Treasure Map and Bounty License pointed to and that
+the crew never made.
 
 Each tool turns up once a game, in any order. A bot with a tool plays like the next level up.
 

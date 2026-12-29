@@ -98,20 +98,25 @@ export interface Tile {
   letter: string;
 }
 
-export interface Player {
+/** Who somebody is, and how they're doing. */
+export interface Sailor {
   id: number;
   name: string;
   flag: number;
-  bot: Level | null;
   /** Everyone is in one. Those who play for themselves are its captain and only member. */
   crew: Crew;
   /** What they named the crew they're the captain of. */
   crew_name: string | null;
+  score: number;
+}
+
+/** Somebody in the room. */
+export interface Player extends Sailor {
+  bot: Level | null;
   online: boolean;
   left: boolean;
   /** They joined during the game and still have to pick a crew. */
   boarding: boolean;
-  score: number;
   wins: number;
 }
 
@@ -195,8 +200,7 @@ export interface Game {
   pot: Tile[];
   words: Word[];
   log: LogEntry[];
-  claims: Claim[];
-  /** Cursed tiles I know about: mine and my crewmates'. */
+  /** Cursed tiles I know about: mine and my crewmates', or all of them once the game is over. */
   marks: [number, Curse][];
   /** The curses I have. */
   curses: HeldCurse[];
@@ -206,8 +210,32 @@ export interface Game {
   holders: { player: number; tool: Tool; tiles: number }[];
   /** What the game is standing still for. */
   pause: Pause | null;
-  standings: Standing[] | null;
-  missed: { word: string; swing: number; took: string[] }[];
+  /** Once the game is over. */
+  aftermath: Aftermath | null;
+}
+
+/** How a game went. */
+export interface Aftermath {
+  /** Everyone who played, as they were when it ended. */
+  cast: Sailor[];
+  standings: Standing[];
+  /** Every play. */
+  claims: Claim[];
+  /** Words that nobody spotted. */
+  missed: Making[];
+  /** Words that a crew's tools pointed to, and that the crew never made. */
+  hints: Hint[];
+}
+
+/** A word that could have been made, and the words it would have taken. */
+export interface Making {
+  word: string;
+  took: string[];
+}
+
+export interface Hint extends Making {
+  crew: Crew;
+  tool: Tool;
 }
 
 export type RoomEvent =
@@ -259,7 +287,7 @@ export type ClientMsg =
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }
   | { t: "join"; code: string; name: string; token?: string }
-  | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
+  | { t: "fish" | "leave" | "start" | "end_game" }
   | { t: "claim"; word: string }
   | { t: "choose"; way: number }
   | { t: "steals"; word: number }
