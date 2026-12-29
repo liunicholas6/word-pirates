@@ -10,8 +10,8 @@ link. If nobody has played for a while, the page takes about a minute to wake up
 ## Why play this instead of Pilfer?
 
 - **Everyone can play.** A room holds up to 8 players. If you're short of people, add bots, from easy to hard.
-- **Build your own bag.** Choose how many of each letter are in the game. Start from the tiles of Bananagrams or
-  Scrabble, or from how often each letter turns up in English, or make a bag with nothing but trouble in it.
+- **Build your own bag.** Pick the tiles of Bananagrams or Scrabble, or a bag that matches how often each letter turns
+  up in English. Or set how many there are of each letter yourself, and see who copes with 20 Vs.
 - **Add your own words.** Paste in a list, and everyone can play those words for the match: your friends' names, your
   team's jargon, or the word you always say should be in the dictionary. The bots learn them too, and will use them
   against you.
@@ -28,8 +28,8 @@ link. If nobody has played for a while, the page takes about a minute to wake up
   the next tile, a Bounty License that shows which letters would steal the best words, and a Treasure Map to a hidden
   word.
 - **You find out what you missed.** After the game, click any word to see what could have stolen it, and for how long.
-- **You set the pace.** A game has 144 tiles, not 60, unless you want a shorter one. The host also picks the timers and
-  the shortest word allowed.
+- **You set the pace.** A game normally has 144 tiles, where Pilfer has 60, and you can make it shorter or longer. The
+  host also picks the timers and the shortest word allowed.
 
 New here? The home page has a 10-minute lesson against a bot that's easy to rob.
 
