@@ -14,8 +14,13 @@ use word_pirates::protocol::{ClientMsg, ErrorKind};
 use word_pirates::room::*;
 
 fn harbor() -> Arc<Harbor> {
+    seeded_harbor(1)
+}
+
+/// The same seed always leads to the same games.
+fn seeded_harbor(seed: u64) -> Arc<Harbor> {
     static D: OnceLock<Arc<Dictionary>> = OnceLock::new();
-    Harbor::new(D.get_or_init(|| Arc::new(Dictionary::embedded())).clone())
+    Harbor::seeded(D.get_or_init(|| Arc::new(Dictionary::embedded())).clone(), seed)
 }
 
 struct Client {
@@ -48,8 +53,11 @@ impl Client {
         self.seat.player.0
     }
 
+    /// Returns once the room has dealt with it, including any thinking it does on another thread. Simulated
+    /// time stands still until then, so a moment of sleep is enough, however busy the computer is.
     async fn say(&self, msg: ClientMsg) {
         self.room.tx.send(Cmd::Msg { seat: self.seat, msg }).await.ok().unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
     }
 
     async fn next(&mut self) -> Value {
@@ -518,6 +526,7 @@ impl Secrets {
         assert!(fog > 0 || !rest.to_string().contains('?'), "nothing is hidden without Fog");
         // Somebody may well call FOG or MAP.
         rest["game"]["log"].take();
+        rest["game"]["queued"]["word"].take();
         let rest = rest.to_string();
         for secret in ["ballast", "fog", "rum", "stacks", "bounties", "map"] {
             assert!(!rest.contains(&format!("\"{secret}")), "{secret} in {rest}");
@@ -530,14 +539,37 @@ impl Secrets {
     }
 }
 
-/// Two people play very cursed games. At every step, each must know exactly their own secrets.
-/// Tiles are drawn at random, so they play on until everything worth checking has come up.
 #[tokio::test(start_paused = true)]
 async fn party_secrets_stay_with_their_holder() {
+    play_cursed_games(1).await;
+}
+
+/// Plays with many seeds, and names the ones that went wrong. Those bring the same games back.
+#[test]
+#[ignore = "slow"]
+fn party_secrets_stay_with_their_holder_in_many_games() {
+    let seeds = std::sync::Mutex::new(1..=300);
+    let play = |seed: &u64| {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();
+        std::panic::catch_unwind(|| runtime.block_on(play_cursed_games(*seed))).is_ok()
+    };
+    let next = || seeds.lock().unwrap().next();
+    let failed_on_one_core = || std::iter::from_fn(next).filter(|seed| !play(seed)).collect::<Vec<_>>();
+    let failed: Vec<u64> = std::thread::scope(|s| {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let threads: Vec<_> = (0..cores).map(|_| s.spawn(failed_on_one_core)).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    assert!(failed.is_empty(), "went wrong with these seeds: {failed:?}");
+}
+
+/// Two people play very cursed games. At every step, each must know exactly their own secrets.
+/// Tiles are drawn at random, so they play on until everything worth checking has come up.
+async fn play_cursed_games(seed: u64) {
     use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
     let common: Vec<_> = dict.entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
-    let room = harbor().open(None).unwrap();
+    let room = seeded_harbor(seed).open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let mut bob = Client::join(&room, "Bob").await;
     let config = Config { party: true, party_amount: Amount::Many, tiles: 90, fish_secs: 2, ..Config::default() };
@@ -639,6 +671,29 @@ async fn party_secrets_stay_with_their_holder() {
             break;
         }
     }
+}
+
+/// Everything Ann is told while bots play a whole party game around her.
+async fn watch_bots(seed: u64) -> Vec<Value> {
+    let room = seeded_harbor(seed).open(None).unwrap();
+    let mut ann = Client::join(&room, "Ann").await;
+    ann.say(ClientMsg::Config { config: Config { party: true, ..Config::default() } }).await;
+    for level in [Level::Easy, Level::Medium, Level::Hard] {
+        ann.say(ClientMsg::AddBot { level }).await;
+    }
+    ann.say(ClientMsg::Start).await;
+    let mut told = vec![];
+    while ann.state["stage"] != "over" {
+        told.push(ann.next().await);
+    }
+    told
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_same_seed_brings_the_same_game() {
+    let first = watch_bots(1).await;
+    assert!(first == watch_bots(1).await);
+    assert!(first != watch_bots(2).await);
 }
 
 /// Full games between bots of each level. Prints the results with `--nocapture`.

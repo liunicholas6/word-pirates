@@ -99,7 +99,10 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 
 [STYLE.md](STYLE.md) says how the code is written, and why.
 
-Run the tests with `cargo test`. To see how the bots play after changing `src/bot.rs`, run
+Run the tests with `cargo test`. Whatever is left to chance in them comes from a fixed seed, so a test that fails will
+fail again. After changing what players get to see, also try
+`cargo test --release --test rooms many_games -- --ignored`, which checks hundreds of party games in a
+minute or two. To see how the bots play after changing `src/bot.rs`, run
 `cargo test --release --test bot_lab -- --ignored --nocapture`. It also measures how much party mode
 evens things out. The built page is included in `web/dist`, so you only need Node if
 you change something under `web/`. `./play.sh` then rebuilds the page for you. Commit `web/dist` and
