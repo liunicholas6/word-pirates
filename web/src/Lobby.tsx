@@ -1,10 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { BagChoice, longestGame, SHORTEST_GAME } from "./bag";
 import { crewColor, crewName, CrewNamer, crewsOf, crewUnder, standsOut, membersOf, RolePicker } from "./crew";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
+import { AddedWordsSetting } from "./addedWords";
 import { CURSES, TOOLS } from "./party";
-import { BAG_SIZE, type Config, type Curse, type FormRule, type Level, type Player, type Tool } from "./protocol";
+import type { Config, Curse, FormRule, Level, Player, Tool } from "./protocol";
 
 const LEVELS: Record<Level, string> = { easy: "Easy", medium: "Medium", hard: "Hard", tutor: "Tutor" };
 
@@ -144,7 +146,7 @@ export function Lobby({ you, code, state, send, leave }: Table) {
         </div>
       </section>
 
-      <Settings config={state.config} editable={host} change={(config) => send({ t: "config", config })} />
+      <Settings state={state} editable={host} send={send} />
     </main>
   );
 }
@@ -156,9 +158,9 @@ const FORM_RULES: Record<FormRule, string> = {
   unrestricted: "BAKE can become BAKED, BAKES or BAKER.",
 };
 
-export function Settings({ config, editable, change }: { config: Config; editable: boolean; change(c: Config): void }) {
-  const set = (part: Partial<Config>) => change({ ...config, ...part });
-  const most = config.replacement ? 300 : BAG_SIZE[config.tile_set];
+export function Settings({ state, editable, send }: Pick<Table, "state" | "send"> & { editable: boolean }) {
+  const { config, added_words } = state;
+  const set = (part: Partial<Config>) => send({ t: "config", config: { ...config, ...part } });
 
   const number = (label: string, key: "tiles" | "fish_secs" | "last_call_secs" | "min_len", min: number, max: number, unit: string, step = 1) => (
     <label class="slider">
@@ -189,13 +191,11 @@ export function Settings({ config, editable, change }: { config: Config; editabl
   return (
     <fieldset class="settings" disabled={!editable}>
       <legend>Settings</legend>
-      {choice("Tiles", "tile_set", [["bananagrams", "Bananagrams (144)"], ["scrabble", "Scrabble, no blanks (98)"]], (v) => ({
-        tiles: config.replacement ? config.tiles : BAG_SIZE[v],
-      }))}
+      <BagChoice config={config} editable={editable} change={set} />
       {choice("After a tile is drawn", "replacement", [[false, "It stays out of the bag"], [true, "It goes back in the bag"]], (v) => ({
-        tiles: v ? config.tiles : Math.min(config.tiles, BAG_SIZE[config.tile_set]),
+        tiles: Math.min(config.tiles, longestGame({ ...config, replacement: v })),
       }))}
-      {number("Game length", "tiles", 10, most, "tiles")}
+      {number("Game length", "tiles", SHORTEST_GAME, longestGame(config), "tiles")}
       {number("Time to fish", "fish_secs", 2, 60, "seconds")}
       {number("Last call", "last_call_secs", 3, 60, "seconds")}
       {number("Shortest word", "min_len", 3, 6, "letters")}
@@ -206,6 +206,7 @@ export function Settings({ config, editable, change }: { config: Config; editabl
         ["unrestricted", "None, anything goes"],
       ])}
       <p class="hint">{FORM_RULES[config.form_rule]}</p>
+      {added_words && <AddedWordsSetting added={added_words} editable={editable} save={(text) => send({ t: "added_words", text })} />}
       <PartySettings config={config} set={set} amount={config.party && choice("Cursed tiles", "party_amount", [["few", "A few"], ["some", "Some"], ["many", "Lots"]])} />
     </fieldset>
   );

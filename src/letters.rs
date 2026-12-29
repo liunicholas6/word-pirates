@@ -1,6 +1,6 @@
 //! Letters, and how many there are of each.
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use std::fmt;
 use std::ops::{Add, AddAssign, Sub};
 
@@ -58,7 +58,7 @@ impl Serialize for Letter {
 }
 
 /// How many there are of each letter. Counts up to 255, which is more than any word needs.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Counts([u8; ALPHABET]);
 
 impl Counts {
