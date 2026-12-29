@@ -38,9 +38,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const mark = toolIn(game, "treasure_map")?.map;
   /** What my Spyglass shows. */
   const spied = toolIn(game, "spyglass")?.next ?? null;
-  /** The tool through which I've called a word that can't be made yet. */
-  const ahead = game.tools.find((t) => t.tool !== "treasure_map" && t.queued);
-  const queued = ahead && "queued" in ahead ? ahead.queued : null;
+  const queued = game.queued;
   const fresh = useFresh(game, you);
   const memory = useLearned();
   const taps = useTaps();
@@ -196,8 +194,6 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           {slots.map((t, i) =>
             t && t.id === sunk ? (
               <NextTile key={`sunk${t.id}`} id={t.id} letter={spied} clock={clock} />
-            ) : t?.letter === "?" ? (
-              <span key={t.id} class="tile down" data-tile={t.id} role="img" aria-label="Face down until you wake up" />
             ) : t ? (
               <button
                 key={t.id}
@@ -253,10 +249,11 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
       <section class="call">
         {!wide && turn}
         <div class="draft" style={{ "--letters": draft.length }} onClick={() => !touch && setDraft("")}>
+          {asleep && <Nap {...asleep} />}
           {draft ? [...draft].map((c, i) => <span class="tile" key={i} aria-hidden="true">{c}</span>) : (
-            !queued && <Prompt asleep={asleep} />
+            !queued && <Prompt asleep={!!asleep} />
           )}
-          {queued && <Waiting {...queued} tool={ahead!.tool} cancel={unqueue} />}
+          {queued && <Waiting {...queued} cancel={unqueue} />}
           {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
@@ -387,8 +384,8 @@ function useSlots(loose: Tile[], sunk: number | null): [(Tile | null)[], () => v
   return [next, shuffle];
 }
 
-/** The word that will be taken once its letters are there. Makes way for a word being typed where there's no room for both. */
-function Waiting({ word, letters, tool, cancel }: Queued & { tool: Tool; cancel(): void }) {
+/** The word that will be taken once its letters are there and I'm awake. Makes way for a word being typed where there's no room for both. */
+function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
   // Where the letters it's waiting for go. If the word has more of those, any will do.
   const awaited = new Set<number>();
   for (const c of letters) {
@@ -396,10 +393,10 @@ function Waiting({ word, letters, tool, cancel }: Queued & { tool: Tool; cancel(
     while (awaited.has(at)) at = word.lastIndexOf(c, at - 1);
     awaited.add(at);
   }
-  const waitsFor = tool === "spyglass" ? "the next tile" : letters.join(" and ").toUpperCase();
+  const waitsFor = !tool ? "you to wake up" : tool === "spyglass" ? "the next tile" : letters.join(" and ").toUpperCase();
   return (
     <div class="queued" style={{ "--letters": word.length }}>
-      <ToolIcon tool={tool} />
+      {tool && <ToolIcon tool={tool} />}
       <span class="letters" role="status" aria-label={`${word.toUpperCase()} is waiting for ${waitsFor}`}>
         {[...word].map((c, i) => <span class={`tile ${awaited.has(i) ? "awaited" : ""}`} key={i} aria-hidden="true">{c}</span>)}
       </span>
@@ -408,10 +405,16 @@ function Waiting({ word, letters, tool, cancel }: Queued & { tool: Tool; cancel(
   );
 }
 
+/** How long I'll still be asleep, at the start of the word box. */
+const Nap = ({ tiles }: Sleep) => {
+  const unit = tiles === 1 ? "tile" : "tiles";
+  return <span class="nap" role="img" aria-label={`Asleep for up to ${tiles} more ${unit}`}>Zzz <b>{tiles}</b> <span class="unit">{unit}</span></span>;
+};
+
 /** What the word box says while it's empty. */
-function Prompt({ asleep }: { asleep: Sleep | null }) {
-  return <span class="prompt">{asleep ? `Asleep until others ${toWake(asleep)}` : touch ? "Tap here to type" : "Type a word"}</span>;
-}
+const Prompt = ({ asleep }: { asleep: boolean }) => (
+  <span class="prompt">{asleep ? "Type ahead" : touch ? "Tap here to type" : "Type a word"}</span>
+);
 
 function Deck({ player, players, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
   player: Player;
@@ -553,7 +556,7 @@ function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | nu
     missing_letters: () => `The letters for ${w} aren't all in play.`,
     too_late: () => `${name((r as { by: number }).by)} got there first.`,
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
-    asleep: () => `You're asleep until the others ${toWake(r as Sleep)}.`,
+    asleep: () => `You're asleep until ${toWake(r as Sleep)}.`,
     license_expired: () => "Your Bounty License has run out.",
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),

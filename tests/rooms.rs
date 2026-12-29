@@ -334,7 +334,7 @@ async fn leaving_mid_game_keeps_words_in_play() {
 #[derive(Default)]
 struct Nap {
     worn_off: u64,
-    /// Tiles that others have fished since the last one did.
+    /// Tiles that have been fished since the last one did.
     tiles: u64,
 }
 
@@ -352,11 +352,9 @@ struct Secrets {
     curses: HashMap<u64, String>,
     /// The letters of every word, whoever holds it.
     texts: HashMap<u64, String>,
-    /// The letter on every tile, and how many had been drawn when I last took a word.
+    /// The letter on every tile.
     letters: HashMap<u64, String>,
-    took_at: u64,
     nap: Nap,
-    last_word: Option<u64>,
     seen: HashMap<&'static str, usize>,
 }
 
@@ -401,18 +399,14 @@ impl Secrets {
 
         // The list of curses says what those tiles add up to, and nothing else.
         let drawn = 90 - num(&g["tiles_left"]);
-        let newest = mine.iter().map(|w| num(&w["id"])).max();
-        if newest > self.last_word {
-            (self.last_word, self.took_at) = (newest, drawn);
-        }
         let count = |curse: &str| want.iter().filter(|m| m.1 == curse).count();
         let rum = count("rum") as u64;
-        // Every rum tile wears off with a word someone else takes, or three tiles they fish.
+        // Every rum tile wears off with a word someone else takes, or three tiles that anybody fishes.
         for e in list(&state["events"]) {
             match e["kind"].as_str().unwrap() {
                 "claim" if num(&e["player"]) == me => self.nap = Nap::default(),
                 "claim" => self.nap.wear_off(),
-                "fish" if num(&e["player"]) != me => self.nap.tiles += 1,
+                "fish" => self.nap.tiles += 1,
                 _ => {}
             }
             if self.nap.tiles == 3 {
@@ -437,17 +431,14 @@ impl Secrets {
             assert_eq!(c["stacks"], json!(stacks), "{curse}");
             let min = [None, Some(4), Some(5), Some(6)][stacks.min(3)].filter(|_| curse == "ballast");
             assert_eq!(c["min_len"], json!(min));
+            assert_eq!(c["full_sleep"], json!((curse == "rum").then(|| json!({ "words": stacks, "tiles": stacks * 3 }))));
             assert_eq!(c["asleep"], json!((curse == "rum" && asleep > 0).then(|| json!({ "words": asleep, "tiles": asleep * 3 - self.nap.tiles }))));
         }
 
-        // Tiles fished while I'm asleep have no letter, wherever they are mentioned.
-        let mut down = HashSet::new();
+        // Loose tiles have their letter, wherever they are mentioned, even if I'm asleep.
         let events: Vec<&Value> = list(&state["events"]).iter().filter(|e| e["kind"] == "fish").map(|e| &e["tile"]).collect();
         for t in list(&g["pot"]).iter().chain(events) {
-            let id = num(&t["id"]);
-            let hidden = asleep > 0 && id >= self.took_at;
-            assert_eq!(t["letter"], if hidden { "?" } else { &self.letters[&id] });
-            down.extend(hidden.then_some(id));
+            assert_eq!(t["letter"], json!(self.letters[&num(&t["id"])]));
         }
 
         // Everyone is told who has which tools. What they show is for their owner alone.
@@ -470,7 +461,6 @@ impl Secrets {
         }
         if let Some(m) = tools.get("treasure_map").map(|t| &t["map"]).filter(|m| !m.is_null()) {
             assert!((1..=3).contains(&num(&tools["treasure_map"]["left"])));
-            assert!(list(&m["tiles"]).iter().all(|t| !down.contains(&num(t))));
             assert!(list(&m["words"]).iter().all(seen));
             // The path starts and ends on two of the marked tiles.
             let taken = others.iter().chain(&mine).filter(|w| list(&m["words"]).contains(&w["id"])).flat_map(|w| list(&w["tiles"]));
@@ -484,7 +474,7 @@ impl Secrets {
             assert!(opening.iter().chain([&m["end"]]).all(|t| t["letter"] == json!(self.letters[&num(&t["id"])])));
             self.note("map", 1);
         }
-        self.note("face down", down.len());
+        self.note("asleep", (asleep > 0) as usize);
 
         // Everyone sees the same announcement.
         if let Some(a) = Some(&g["pause"]).filter(|a| a["kind"] == "award") {
@@ -624,16 +614,14 @@ async fn party_secrets_stay_with_their_holder() {
                 curses: curses.clone(),
                 texts: texts.clone(),
                 letters: letters.clone(),
-                took_at: 0,
                 nap: Nap::default(),
-                last_word: None,
                 seen: HashMap::new(),
             };
             history.iter().for_each(|s| secrets.check(s));
             secrets.seen.iter().for_each(|(what, n)| *seen.entry(what).or_default() += n);
         }
         println!("after game {round}: {seen:?}");
-        let all = ["fogged", "taken in fog", "active", "stacked", "long log", "refused", "face down", "spied", "bounty", "own bounty", "map", "announced"];
+        let all = ["fogged", "taken in fog", "active", "stacked", "long log", "refused", "asleep", "spied", "bounty", "own bounty", "map", "announced"];
         if all.iter().all(|what| seen.get(what).is_some_and(|n| *n > 0)) {
             break;
         }

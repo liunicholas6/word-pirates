@@ -24,7 +24,7 @@ pub enum ClientMsg {
     // While playing:
     Fish,
     Claim { word: String },
-    /// Forget the word that is waiting for the next tile.
+    /// Forget the word that is waiting.
     Unqueue,
     /// Make the word in this one of the ways that were offered.
     Choose { way: usize },
@@ -53,7 +53,7 @@ pub enum ClientMsg {
 pub enum ServerMsg<'a> {
     Welcome { you: PlayerId, code: &'a str, token: &'a str },
     State(Box<State<'a>>),
-    /// `queued`: the word had been waiting for the next tile.
+    /// `queued`: the word had been waiting.
     Reject { word: &'a str, reason: Reject, queued: bool },
     Steals { word: WordId, steals: &'a [Steal] },
     Error { error: ErrorKind },
@@ -128,7 +128,6 @@ pub struct GameView<'a> {
     pub ms_left: u64,
     pub ms_total: u64,
     pub tiles_left: u16,
-    /// Tiles fished while this player was asleep are face down.
     pub pot: Vec<TileView>,
     pub words: Vec<WordView>,
     /// What happened lately.
@@ -141,6 +140,8 @@ pub struct GameView<'a> {
     /// The tools this player and their crew have, and what those show. No other crew is told what they
     /// show.
     pub tools: Vec<ToolView>,
+    /// The word this player will take as soon as they can. Nobody else is told.
+    pub queued: Option<QueuedView>,
     /// Who can use which tools: a crew's are listed for each of its members.
     pub holders: Vec<HolderView>,
     /// What the game is standing still for.
@@ -177,7 +178,7 @@ pub struct WordView {
     pub id: WordId,
     pub owner: PlayerId,
     pub tiles: Vec<TileView>,
-    /// Lost in Fog: the tiles are face down.
+    /// Lost in Fog, along with the letters on its tiles.
     pub hidden: bool,
 }
 
@@ -185,14 +186,19 @@ pub struct WordView {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct TileView {
     pub id: TileId,
-    /// Nothing if it's face down. That's sent as a question mark.
+    /// Nothing if it's lost in Fog. That's sent as a question mark.
     #[serde(serialize_with = "letter_or_question_mark")]
     pub letter: Option<Letter>,
 }
 
 impl TileView {
-    pub fn new(id: TileId, board: &Board, face_down: bool) -> Self {
-        Self { id, letter: (!face_down).then(|| board.tiles[id].letter) }
+    pub fn new(id: TileId, board: &Board) -> Self {
+        Self { id, letter: Some(board.tiles[id].letter) }
+    }
+
+    /// A tile that is lost in Fog.
+    pub fn hidden(id: TileId) -> Self {
+        Self { id, letter: None }
     }
 }
 
@@ -235,13 +241,28 @@ pub enum StepKind {
 /// A curse a player has, with whatever its description needs.
 #[derive(Debug, Serialize)]
 pub struct CurseView {
-    pub curse: Curse,
     /// Tiles of this curse. More make it stronger.
     pub stacks: usize,
-    /// The shortest word that can be called (Ballast).
-    pub min_len: Option<u8>,
-    /// What it takes to wake them up, if they're asleep (Rum).
-    pub asleep: Option<Sleep>,
+    #[serde(flatten)]
+    pub effect: Effect,
+}
+
+/// What a curse does to a player.
+#[derive(Debug, Serialize)]
+#[serde(tag = "curse", rename_all = "snake_case")]
+pub enum Effect {
+    Ballast {
+        /// The shortest word that can be called.
+        min_len: u8,
+    },
+    /// The words it hides say it all.
+    Fog,
+    Rum {
+        /// What it takes to wake them up after they take a word.
+        full_sleep: Sleep,
+        /// What it still takes, if they're asleep now.
+        asleep: Option<Sleep>,
+    },
 }
 
 /// A tool a player's crew has, and what it shows them.
@@ -259,13 +280,9 @@ pub enum Shows {
     Spyglass {
         /// The next tile.
         next: Option<Letter>,
-        /// The word that will be taken with it.
-        queued: Option<QueuedView>,
     },
     BountyLicense {
         bounties: Vec<BountyView>,
-        /// The word that will be taken as soon as its letters are there.
-        queued: Option<QueuedView>,
     },
     TreasureMap {
         /// How many more treasures it's good for.
@@ -274,12 +291,14 @@ pub enum Shows {
     },
 }
 
-/// A word that has been called, but can't be made yet.
+/// A word that has been called, but can't be taken yet.
 #[derive(Debug, Serialize)]
 pub struct QueuedView {
     pub word: String,
     /// The letters it's waiting for.
     pub letters: Vec<Letter>,
+    /// The tool that lets it wait for those. Without one, it only waits for this player to wake up.
+    pub tool: Option<Tool>,
 }
 
 /// Where the Treasure Map says to look.

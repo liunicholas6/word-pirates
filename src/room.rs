@@ -16,7 +16,8 @@ use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::letters::{Counts, Letter};
 use crate::party::{how_known, Sight};
 use crate::protocol::*;
-use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
+use crate::queue::{Dropped, WaitsFor};
+use crate::tools::{HeldTool, Tool};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -779,9 +780,7 @@ impl Room {
         let events = match game.call(id, word, now, &self.dict) {
             // Bots don't plan ahead.
             Err(why) if !bot && !game.clock.is_paused(now) => {
-                // The letters may be there, or on their way, but that's not all it takes.
-                let missing = why == Reject::MissingLetters;
-                return self.queue(id, word).map_err(|not_even_then| if missing { not_even_then } else { why });
+                return self.queue(id, word, why);
             }
             called => called?,
         };
@@ -789,15 +788,31 @@ impl Room {
         Ok(())
     }
 
+    /// `id` can't take `word` yet, and this is why. Have it wait for whatever is missing. If that won't
+    /// do either, says what's wrong with it.
+    fn queue(&mut self, id: PlayerId, word: &str, why: Reject) -> Result<(), Reject> {
+        let now = self.now();
+        let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
+        let queued = match why {
+            Reject::Asleep(_) => game.queue_for_waking(id, word, now, &self.dict),
+            why => Err(why),
+        };
+        let queued = queued.or_else(|why| {
+            // The letters may be there, or on their way, but that's not all it takes.
+            let missing = why == Reject::MissingLetters;
+            self.queue_with_tool(id, word).map_err(|not_even_then| if missing { not_even_then } else { why })
+        });
+        self.dirty |= queued.is_ok();
+        queued
+    }
+
     /// Have `word` wait for the tile in a Spyglass, or for the letters of a bounty. If neither will do,
     /// says why the next tile won't.
-    fn queue(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
+    fn queue_with_tool(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
         let bounty = self.finds.get(&game.board.crew_of(id)).and_then(|f| f.bounty_for(word));
-        game.queue(id, word, &self.dict)
-            .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))?;
-        self.dirty = true;
-        Ok(())
+        game.queue_for_next_tile(id, word, &self.dict)
+            .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))
     }
 
     /// Let `id` choose how to make `word`, if it matters. Returns whether they have to.
@@ -856,11 +871,11 @@ impl Room {
     }
 
     /// Tiles moved. Take the waiting words that can be made now, and drop those that never will be.
-    fn check_queue(&mut self, fished: bool, taken_by: Option<PlayerId>) {
+    fn check_queue(&mut self, taken_by: Option<PlayerId>) {
         let now = self.now();
         let Some(game) = &mut self.game else { return };
         let mut off = vec![];
-        let mut due = game.queue_due(fished, &self.dict).into_iter().peekable();
+        let mut due = game.queue_due(&self.dict).into_iter().peekable();
         while let Some((id, word)) = due.next() {
             // Whoever is choosing must have the board to themselves.
             if due.peek().is_none() && self.ask(id, &word) {
@@ -950,7 +965,6 @@ impl Room {
         if !pause.is_zero() && events.iter().any(|e| matches!(e, Event::Equipped { .. })) {
             self.shift_bots(ms(pause) as i64);
         }
-        let fished = events.iter().any(|e| matches!(e, Event::Fish { .. }));
         let claim = events.iter().find_map(|e| match e {
             Event::Claim(word) => Some(*word),
             _ => None,
@@ -970,7 +984,7 @@ impl Room {
                 finds.bounties.iter_mut().filter(|b| b.missed(&used, &sight)).for_each(Bounty::reveal);
             }
         }
-        self.check_queue(fished, caller);
+        self.check_queue(caller);
         self.board_changed();
     }
 
@@ -1043,7 +1057,7 @@ impl Room {
             let has = |tool| game.tools_of(crew).iter().any(|t| t.tool == tool);
             let (has_map, has_license) = (has(Tool::TreasureMap), has(Tool::BountyLicense));
             let was = self.finds.get(&crew).cloned().unwrap_or_default();
-            let survey = || Survey { crew, sight: game.shared_sight(crew), to_come: game.to_come(crew), was, has_map, has_license };
+            let survey = || Survey { crew, sight: game.shared_sight(crew), to_come: game.undrawn(), was, has_map, has_license };
             (has_map || has_license).then(survey)
         };
         game.board.crews(people).into_iter().filter_map(survey).collect()
@@ -1242,7 +1256,6 @@ impl Room {
     fn state(&self, viewer: Option<PlayerId>) -> State<'_> {
         let now = self.now();
         let fog = self.game.as_ref().zip(viewer).map_or(vec![], |(g, v)| g.fogged(v));
-        let down = self.game.as_ref().zip(viewer).map_or(vec![], |(g, v)| g.face_down(v));
         let game = self.game.as_ref().map(|g| {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.fish_secs };
@@ -1260,13 +1273,13 @@ impl Room {
                 },
                 ms_total: secs as u64 * 1000,
                 tiles_left: g.tiles_left(),
-                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board, down.contains(&t))).collect(),
+                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board)).collect(),
                 words: g
                     .board
                     .words_in_play()
                     .map(|(id, w)| {
                         let hidden = fog.contains(&id);
-                        let tiles = w.tiles.iter().map(|&t| TileView::new(t, &g.board, hidden)).collect();
+                        let tiles = w.tiles.iter().map(|&t| if hidden { TileView::hidden(t) } else { TileView::new(t, &g.board) }).collect();
                         WordView { id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
@@ -1274,6 +1287,7 @@ impl Room {
                 marks: known.chain(loose).filter_map(mark).collect(),
                 curses: viewer.map_or(vec![], |v| curses(g, v)),
                 tools: viewer.map_or(vec![], |v| self.tools(g, v)),
+                queued: viewer.and_then(|v| queued(g, v)),
                 holders: g
                     .turn_order()
                     .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
@@ -1293,7 +1307,7 @@ impl Room {
             }
         });
         let seen = |e: &RoomEvent| match e {
-            RoomEvent::Game(e) => self.game.as_ref().map(|g| RoomEventView::Game(event_view(e, g, &down))),
+            RoomEvent::Game(e) => self.game.as_ref().map(|g| RoomEventView::Game(event_view(e, g))),
             &RoomEvent::People { kind, player } => Some(RoomEventView::People { kind, player }),
         };
         State {
@@ -1363,27 +1377,11 @@ impl Room {
     fn tools(&self, g: &Game, player: PlayerId) -> Vec<ToolView> {
         let crew = g.board.crew_of(player);
         let found = self.finds.get(&crew);
-        let queued = |waits: fn(&WaitsFor) -> bool| {
-            let q = g.queued(player).filter(|q| waits(&q.waits_for))?;
-            let letters = match q.waits_for {
-                WaitsFor::NextTile => g.next_tile().into_iter().collect(),
-                WaitsFor::LettersFor(target) => g.board.letters_added(&q.word, target)?.letters().collect(),
-            };
-            Some(QueuedView { word: q.word.clone(), letters })
-        };
         let view = |t: &HeldTool| ToolView {
             tiles: t.until - g.drawn(),
             shows: match t.tool {
-                Tool::Spyglass => Shows::Spyglass {
-                    next: g.next_tile(),
-                    queued: queued(|w| matches!(w, WaitsFor::NextTile)),
-                },
-                Tool::BountyLicense => {
-                    Shows::BountyLicense {
-                        bounties: found.map_or(vec![], |f| bounties(g, crew, &f.bounties)),
-                        queued: queued(|w| matches!(w, WaitsFor::LettersFor(_))),
-                    }
-                }
+                Tool::Spyglass => Shows::Spyglass { next: g.next_tile() },
+                Tool::BountyLicense => Shows::BountyLicense { bounties: found.map_or(vec![], |f| bounties(g, crew, &f.bounties)) },
                 Tool::TreasureMap => Shows::TreasureMap {
                     left: t.treasures.unwrap_or(0),
                     map: found.and_then(|f| self.map(g, crew, &f.map)),
@@ -1405,7 +1403,7 @@ impl Room {
         let mut unmarked: Vec<TileId> = loose.iter().chain(sight.taken(&plan).flat_map(|w| &w.tiles)).copied().collect();
         let mut mark = |letter: Letter| {
             let i = unmarked.iter().position(|&t| tiles[t].letter == letter)?;
-            Some(TileView::new(unmarked.swap_remove(i), &g.board, false))
+            Some(TileView::new(unmarked.swap_remove(i), &g.board))
         };
         let end = mark(Letter::each_in(word).last()?)?;
         let opening = Letter::each_in(map.opening()).map(mark).collect::<Option<_>>()?;
@@ -1422,13 +1420,26 @@ impl Room {
 
 /// The curses `player` has, and what they do for now.
 fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
-    let view = |curse| CurseView {
-        curse,
-        stacks: g.stacks(player, curse),
-        min_len: g.ballast(player).filter(|_| curse == Curse::Ballast),
-        asleep: g.asleep(player).filter(|_| curse == Curse::Rum),
+    let effect = |curse| {
+        Some(match curse {
+            Curse::Ballast => Effect::Ballast { min_len: g.ballast(player)? },
+            Curse::Fog => Effect::Fog,
+            Curse::Rum => Effect::Rum { full_sleep: g.full_sleep(player)?, asleep: g.asleep(player) },
+        })
     };
-    Curse::ALL.into_iter().map(view).filter(|c| c.stacks > 0).collect()
+    let held = Curse::ALL.into_iter().map(|curse| (curse, g.stacks(player, curse))).filter(|(_, stacks)| *stacks > 0);
+    held.filter_map(|(curse, stacks)| Some(CurseView { stacks, effect: effect(curse)? })).collect()
+}
+
+/// The word `player` has waiting, and the letters it still needs.
+fn queued(g: &Game, player: PlayerId) -> Option<QueuedView> {
+    let q = g.queued(player)?;
+    let letters = match q.waits_for {
+        WaitsFor::Waking => vec![],
+        WaitsFor::NextTile => g.next_tile().into_iter().collect(),
+        WaitsFor::LettersFor(target) => g.board.letters_added(&q.word, target)?.letters().collect(),
+    };
+    Some(QueuedView { word: q.word.clone(), letters, tool: q.waits_for.tool() })
 }
 
 /// A name that people typed, without odd characters and cut to size, if there's anything left of it.
@@ -1441,7 +1452,7 @@ fn tidy_name(name: &str, longest: usize) -> Option<String> {
 /// The bounties that still hold: about a word this crew can see, and letters that may still turn up.
 fn bounties(g: &Game, crew: Crew, found: &[Bounty]) -> Vec<BountyView> {
     let sight = g.shared_sight(crew);
-    let to_come = g.to_come(crew);
+    let to_come = g.undrawn();
     let view = |b: &Bounty| {
         Some(BountyView {
             word: b.word,
@@ -1454,11 +1465,10 @@ fn bounties(g: &Game, crew: Crew, found: &[Bounty]) -> Vec<BountyView> {
 }
 
 /// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
-/// A tile fished while the viewer is asleep stays face down.
-fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
+fn event_view(e: &Event, g: &Game) -> EventView {
     match e {
         &Event::Fish { player, tile, timed_out } => {
-            EventView::Fish { player, tile: TileView::new(tile, &g.board, down.contains(&tile)), timed_out }
+            EventView::Fish { player, tile: TileView::new(tile, &g.board), timed_out }
         }
         &Event::Claim(word) => EventView::Claim(ClaimView::new(word, &g.board)),
         &Event::Equipped { crew, tool } => EventView::Equipped { crew, tool },
@@ -1469,7 +1479,7 @@ fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
 
 /// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
 fn logged(e: &Event, g: &Game, fog: &[WordId]) -> EventView {
-    let mut e = event_view(e, g, &[]);
+    let mut e = event_view(e, g);
     if let EventView::Claim(ClaimView { word, .. }) = &mut e {
         hide(word, g, fog);
     }
@@ -1989,18 +1999,94 @@ mod tests {
         assert!(deadline > now + 35_000, "a full turn after the pause");
     }
 
+    /// The tile in the Spyglass comes up while Ann sleeps off her Rum.
     #[tokio::test]
-    async fn a_waiting_word_needs_its_player_awake() {
-        let mut t = Lookout::new("m", "teahip");
+    async fn a_word_with_the_next_tile_sleeps_with_its_player() {
+        let mut t = Lookout::new("mvv", "teahip");
         let ann = t.ann;
         t.room.claim(ann, "team").unwrap();
-        // Ann then takes HIP, which has rum on it. She fishes the next tile herself, so it won't wake her.
         t.rum("hip");
         t.room.claim(ann, "hip").unwrap();
-        assert!(t.game().asleep(ann).is_some() && t.queued().is_none());
         t.fish();
-        assert!(t.game().asleep(ann).is_some() && t.owner("team").is_none());
-        assert_eq!(t.refusals()[0].len(), 1);
+        t.fish();
+        assert_eq!((t.queued(), t.owner("team")), (Some("team"), None));
+        t.fish();
+        assert_eq!((t.queued(), t.owner("team")), (None, Some(ann)));
+        assert_eq!(t.refusals()[0].len(), 0);
+    }
+
+    /// Bob has HIP, which has rum on it, so he's asleep. He has no tools.
+    fn bob_asleep(tiles: &str, pot: &str) -> Lookout {
+        let mut t = Lookout::new(tiles, &format!("hip{pot}"));
+        let bob = t.bob;
+        t.rum("hip");
+        t.room.claim(bob, "hip").unwrap();
+        assert!(t.game().asleep(bob).is_some());
+        t
+    }
+
+    fn waits_for_bob(t: &Lookout) -> Option<&str> {
+        t.room.game.as_ref().unwrap().queued(t.bob).map(|q| &*q.word)
+    }
+
+    #[tokio::test]
+    async fn a_word_called_asleep_is_taken_on_waking() {
+        let mut t = bob_asleep("vsv", "careyurt");
+        let bob = t.bob;
+        t.room.claim(bob, "yurt").unwrap();
+        t.room.claim(bob, "care").unwrap();
+        assert_eq!((waits_for_bob(&t), t.owner("care")), (Some("care"), None), "the latest one counts");
+        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains(r#""queued":{"word":"care","letters":[],"tool":null}"#);
+        assert_eq!((sees(&t, bob), sees(&t, t.ann)), (true, false), "it's a secret");
+        t.fish();
+        assert_eq!(t.room.claim(bob, "scare"), Err(Reject::MissingLetters), "the S isn't there yet, and Bob can't see it coming");
+        t.fish();
+        t.room.claim(bob, "scare").unwrap();
+        t.fish();
+        assert_eq!((waits_for_bob(&t), t.owner("scare")), (None, Some(bob)));
+        assert!(t.game().asleep(bob).is_some(), "and that puts him back to sleep");
+        assert_eq!(t.refusals(), [vec![], vec![]] as [Vec<String>; 2]);
+    }
+
+    #[tokio::test]
+    async fn someone_elses_word_wakes_whoever_has_one_waiting() {
+        let mut t = bob_asleep("", "caredog");
+        t.room.claim(t.bob, "care").unwrap();
+        t.room.claim(t.ann, "dog").unwrap();
+        assert_eq!(t.owner("care"), Some(t.bob));
+
+        // But not if it used the letters.
+        let mut t = bob_asleep("", "care");
+        t.room.claim(t.bob, "care").unwrap();
+        t.room.claim(t.ann, "race").unwrap();
+        assert_eq!((waits_for_bob(&t), t.owner("race")), (None, Some(t.ann)));
+        let told = &t.refusals()[1];
+        assert!(told.len() == 1 && told[0].contains("too_late") && told[0].contains(r#""queued":true"#), "{told:?}");
+    }
+
+    #[tokio::test]
+    async fn a_word_called_asleep_is_dropped_once_it_cant_be_made() {
+        // Two stacks, so one word doesn't wake him.
+        let mut t = bob_asleep("", "caredog");
+        let bob = t.bob;
+        let hip = t.game().board.in_play[0];
+        t.game().curse(hip, Curse::Rum);
+        t.room.claim(bob, "care").unwrap();
+        t.room.claim(t.ann, "race").unwrap();
+        assert!(t.game().asleep(bob).is_some());
+        assert_eq!(waits_for_bob(&t), None);
+        assert!(t.refusals()[1][0].contains("too_late"));
+        // A word that can't be made is refused right away, for what's wrong with it.
+        assert_eq!(t.room.claim(bob, "zebra"), Err(Reject::MissingLetters));
+        assert_eq!(t.room.claim(bob, "races"), Err(Reject::MissingLetters));
+        assert_eq!(t.room.claim(bob, "qqq"), Err(Reject::NotAWord));
+        assert_eq!(t.room.claim(bob, "phi"), Err(Reject::OnlyRearranged { word: "hip".into() }));
+        // Nothing is left waiting when the game is over.
+        t.room.claim(bob, "dog").unwrap();
+        let events = t.game().finish(1);
+        t.room.game_events(events);
+        assert_eq!((waits_for_bob(&t), t.owner("dog")), (None, None));
+        assert_eq!(t.refusals()[1].len(), 0);
     }
 
     /// Ann has a Bounty License, and Bob has CARE with a bounty on it.
@@ -2025,7 +2111,7 @@ mod tests {
         t.room.claim(ann, "cares").unwrap_err();
         assert_eq!(t.queued(), None);
         t.room.claim(ann, "races").unwrap();
-        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains(r#""queued":{"word":"races","letters":["s"]}"#);
+        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains(r#""queued":{"word":"races","letters":["s"],"tool":"bounty_license"}"#);
         assert_eq!((sees(&t, ann), sees(&t, bob)), (true, false), "it's a secret");
         t.fish();
         t.fish();

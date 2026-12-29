@@ -142,19 +142,20 @@ fn ballast_goes_for_steals_and_extensions_too() {
     assert_eq!(g.ballast(A), Some(5), "they are still there");
 }
 
-/// Fish a tile, whoever's turn it is.
+/// `player`'s turn has come. They fish a tile.
 fn fish_as(g: &mut Game, player: PlayerId, now: &mut u64) {
+    assert_eq!(g.current(), Some(player));
+    fish_next(g, now);
+}
+
+/// Whoever's turn it is fishes a tile.
+fn fish_next(g: &mut Game, now: &mut u64) {
     *now += 1000;
-    while g.current() != Some(player) {
-        let p = g.current().unwrap();
-        g.fish(p, *now).unwrap();
-        *now += 1000;
-    }
-    g.fish(player, *now).unwrap();
+    g.fish(g.current().unwrap(), *now).unwrap();
 }
 
 #[test]
-fn rum_wears_off_as_others_play() {
+fn rum_wears_off_as_play_goes_on() {
     let mut g = party(&[A, B]);
     let sleep = |words, tiles| Some(Sleep { words, tiles });
     let mut now = 0;
@@ -164,52 +165,18 @@ fn rum_wears_off_as_others_play() {
     g.put_in_pot("yurt");
     assert_eq!(call(&mut g, A, "yurt", u64::MAX / 2), Err(Reject::Asleep(sleep(2, 6).unwrap())), "waiting doesn't help");
     fish_as(&mut g, A, &mut now);
-    assert_eq!(g.asleep(A), sleep(2, 6), "nor does fishing");
+    assert_eq!(g.asleep(A), sleep(2, 5), "their own tile counts");
     fish_as(&mut g, B, &mut now);
-    assert_eq!(g.asleep(A), sleep(2, 5));
+    assert_eq!(g.asleep(A), sleep(2, 4));
     call(&mut g, B, "yurt", now).unwrap();
     assert_eq!(g.asleep(A), sleep(1, 3), "B is sober, and noisy");
-    (0..2).for_each(|_| fish_as(&mut g, B, &mut now));
+    (0..2).for_each(|_| fish_next(&mut g, &mut now));
     assert_eq!(g.asleep(A), sleep(1, 1));
-    fish_as(&mut g, B, &mut now);
+    fish_next(&mut g, &mut now);
     assert_eq!(g.asleep(A), None);
     g.put_in_pot("zebra");
     assert!(call(&mut g, A, "zebra", now).is_ok());
     assert_eq!(g.asleep(A), sleep(2, 6), "every word puts A back to sleep");
-}
-
-#[test]
-fn tiles_fished_while_asleep_stay_face_down() {
-    let mut g = party(&[A, B]);
-    let mut now = 0;
-    let mut fish = |g: &mut Game| {
-        now += 1000;
-        g.fish(g.current().unwrap(), now).unwrap();
-        *g.board.pot.last().unwrap()
-    };
-    let old = [fish(&mut g), fish(&mut g)];
-    let cat = own(&mut g, A, "cat", None, 0);
-    for t in &tiles(&g, cat)[..2] {
-        g.board.tiles[*t].curse = Some(Curse::Rum);
-    }
-    g.board.pot.retain(|t| old.contains(t));
-    assert!(g.face_down(A).is_empty(), "what was there before can still be seen");
-    let new = [fish(&mut g), fish(&mut g)];
-    assert_eq!((g.face_down(A), g.face_down(B)), (new.to_vec(), vec![]), "A's own tile too");
-    assert_eq!(g.sight(A).pot(), &g.board.pot[..g.board.pot.len() - 2]);
-    while g.asleep(A).is_some() {
-        fish(&mut g);
-    }
-    assert!(g.face_down(A).is_empty(), "all are turned over on waking");
-}
-
-#[test]
-fn whoever_plays_alone_wakes_themselves() {
-    let mut g = party(&[A, B]);
-    own(&mut g, A, "cat", Some(Curse::Rum), 0);
-    g.remove_player(B, 0);
-    (1..=3).for_each(|i| drop(g.fish(A, i * 1000).unwrap()));
-    assert_eq!(g.asleep(A), None);
 }
 
 #[test]
@@ -403,7 +370,7 @@ fn everything(g: &Game) -> Sight {
 
 /// What a Bounty License shows A, as words and letters.
 fn look_up(g: &Game, up: &[Bounty]) -> Vec<Bounty> {
-    bounties(dict(), &g.sight(A), &g.to_come(Crew::under(A)), up)
+    bounties(dict(), &g.sight(A), &g.undrawn(), up)
 }
 
 fn spelled(g: &Game, b: &Bounty) -> (String, String) {
@@ -458,7 +425,7 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     let mut asked = vec![];
     while g.phase != Phase::Over {
         // Work out what is left the hard way: by playing on.
-        let to_come = g.to_come(Crew::under(A));
+        let to_come = g.undrawn();
         assert_eq!(to_come.total(), g.tiles_left() as usize);
         let up = look_up(&g, &[]);
         for p in &up {
@@ -476,19 +443,6 @@ fn a_bounty_never_asks_for_letters_that_are_gone() {
     assert!(asked.iter().flat_map(|(up, _)| up).all(|p| p.ready(&everything(&g))));
     g.board.pot.clear();
     assert!(look_up(&g, &[]).is_empty(), "nothing left to wait for");
-}
-
-#[test]
-fn face_down_tiles_are_still_to_come() {
-    let mut g = party(&[A, B]);
-    let cat = own(&mut g, A, "cat", None, 0);
-    for t in tiles(&g, cat) {
-        g.board.tiles[t].curse = Some(Curse::Rum);
-    }
-    let before = g.to_come(Crew::under(A));
-    g.tick(g.clock.deadline());
-    assert_eq!((g.face_down(A).len(), g.to_come(Crew::under(A))), (1, before));
-    assert_ne!(g.to_come(Crew::under(B)), before);
 }
 
 #[test]
@@ -623,7 +577,7 @@ fn party_games_hold_together() {
                     continue;
                 }
                 let t = std::time::Instant::now();
-                for bounty in bounties(dict(), &g.sight(p), &g.to_come(Crew::under(p)), &[]) {
+                for bounty in bounties(dict(), &g.sight(p), &g.undrawn(), &[]) {
                     assert!(g.board.in_play.contains(&bounty.word));
                 }
                 if let Some(w) = treasure(dict(), &g.sight(p), Crew::under(p), None).filter(|_| g.asleep(p).is_none()) {
