@@ -49,10 +49,11 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
+        let full_bag = usual_bag();
         Self {
-            full_bag: usual_bag(),
+            full_bag,
             replacement: false,
-            tiles: 144,
+            tiles: full_bag.total() as u16,
             fish_secs: 10,
             last_call_secs: 10,
             min_len: 3,
