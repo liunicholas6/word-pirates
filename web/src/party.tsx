@@ -9,12 +9,14 @@ import { local } from "./net";
 import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Sleep, Tool } from "./protocol";
 import { play } from "./sound";
 
-interface CurseText {
+interface CurseText<C extends Curse> {
   name: string;
   /** For the lobby. */
   about: string;
   /** While I have it. */
-  now(c: HeldCurse): string;
+  now(c: Extract<HeldCurse, { curse: C }>): string;
+  /** The number that says how strong it is. */
+  strength(c: Extract<HeldCurse, { curse: C }>): string | number;
 }
 
 interface ToolText<T extends Tool> {
@@ -32,24 +34,33 @@ interface ToolText<T extends Tool> {
 export const toWake = ({ words, tiles }: Sleep) => `${words === 1 ? "someone else takes a word" : `others take ${words} words`} or ${tiles === 1 ? "a tile is" : `${tiles} tiles are`} fished`;
 
 const FOG = [["¼", "a quarter"], ["½", "half"], ["¾", "three quarters"], ["All", "all"]];
-const fog = (c: HeldCurse) => FOG[Math.min(c.stacks, 4) - 1];
+const fog = (c: { stacks: number }) => FOG[Math.min(c.stacks, 4) - 1];
 
-export const CURSES: Record<Curse, CurseText> = {
+export const CURSES: { [C in Curse]: CurseText<C> } = {
   ballast: {
     name: "Ballast",
     about: "Short words won't do. Every word you call must be at least a certain length.",
     now: (c) => `Short words won't do! You may not call any word with fewer than ${c.min_len} letters.`,
+    strength: (c) => c.min_len,
   },
   fog: {
     name: "Fog",
     about: "Fog obscures your opponent's words.",
     now: (c) => `Fog rolls in and hides ${fog(c)[1]} of your opponents' words${c.stacks < 4 ? ", oldest first" : ""}. If you remember what's in there, you may still steal it.`,
+    strength: (c) => fog(c)[0],
   },
   rum: {
     name: "Rum",
     about: "After taking a word, fall asleep until someone else takes a word or three tiles are fished. You can call one word in your sleep, and take it when you wake up.",
-    now: (c) => `After taking a word, fall asleep until ${toWake(c.full_sleep!)}. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
+    now: (c) => `After taking a word, fall asleep until ${toWake(c.full_sleep)}. You can call one word while you are asleep, and it's yours the moment you wake up, if its letters are still there.`,
+    strength: (c) => c.full_sleep.tiles,
   },
+};
+
+/** What there is to say about a curse I have. */
+export const textOf = (c: HeldCurse) => {
+  const { now, strength } = CURSES[c.curse] as { now(c: HeldCurse): string; strength(c: HeldCurse): string | number };
+  return { now: now(c), strength: strength(c) };
 };
 
 export const TOOLS: { [T in Tool]: ToolText<T> } = {
@@ -193,8 +204,8 @@ const curseItem = (c: HeldCurse, crewed: boolean): Item => ({
   kind: "curse",
   name: CURSES[c.curse].name,
   icon: <CurseIcon curse={c.curse} />,
-  corner: { ballast: c.min_len, fog: fog(c)[0], rum: c.full_sleep?.tiles }[c.curse],
-  now: CURSES[c.curse].now(c),
+  corner: textOf(c).strength,
+  now: textOf(c).now,
   about: (
     <>
       <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.

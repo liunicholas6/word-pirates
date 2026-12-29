@@ -1420,14 +1420,15 @@ impl Room {
 
 /// The curses `player` has, and what they do for now.
 fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
-    let view = |curse| CurseView {
-        curse,
-        stacks: g.stacks(player, curse),
-        min_len: g.ballast(player).filter(|_| curse == Curse::Ballast),
-        full_sleep: g.full_sleep(player).filter(|_| curse == Curse::Rum),
-        asleep: g.asleep(player).filter(|_| curse == Curse::Rum),
+    let effect = |curse| {
+        Some(match curse {
+            Curse::Ballast => Effect::Ballast { min_len: g.ballast(player)? },
+            Curse::Fog => Effect::Fog,
+            Curse::Rum => Effect::Rum { full_sleep: g.full_sleep(player)?, asleep: g.asleep(player) },
+        })
     };
-    Curse::ALL.into_iter().map(view).filter(|c| c.stacks > 0).collect()
+    let held = Curse::ALL.into_iter().map(|curse| (curse, g.stacks(player, curse))).filter(|(_, stacks)| *stacks > 0);
+    held.filter_map(|(curse, stacks)| Some(CurseView { stacks, effect: effect(curse)? })).collect()
 }
 
 /// The word `player` has waiting, and the letters it still needs.

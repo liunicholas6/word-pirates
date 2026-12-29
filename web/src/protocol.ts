@@ -33,17 +33,14 @@ export interface Sleep {
   tiles: number;
 }
 
-export interface HeldCurse {
-  curse: Curse;
+export type HeldCurse = {
   /** Tiles of this curse. More make it stronger. */
   stacks: number;
-  /** The shortest word I may call (Ballast). */
-  min_len: number | null;
-  /** What it takes to wake me up after I take a word (Rum). */
-  full_sleep: Sleep | null;
-  /** What it still takes, if I'm asleep now. */
-  asleep: Sleep | null;
-}
+} & (
+  | { curse: "ballast"; /** The shortest word I may call. */ min_len: number }
+  | { curse: "fog" }
+  | { curse: "rum"; /** What it takes to wake me up after I take a word. */ full_sleep: Sleep; /** What it still takes, if I'm asleep now. */ asleep: Sleep | null }
+);
 
 export type HeldTool = {
   /** How many tiles until it's gone. */

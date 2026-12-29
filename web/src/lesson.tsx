@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { CurseIcon } from "./icons";
 import { touch } from "./layout";
-import { CURSES, TOOLS, ToolScreen } from "./party";
+import { CURSES, textOf, TOOLS, ToolScreen } from "./party";
 import type { Coach, Game, Lesson, Player } from "./protocol";
 import { Letters } from "./tiles";
 
@@ -159,7 +159,7 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
   if (curse) {
     const held = place.game.curses.find((c) => c.curse === curse);
     title = CURSES[curse].name;
-    text = <><p>{held ? CURSES[curse].now(held) : CURSES[curse].about}</p><p class="aside">{KEEP_QUIET}</p></>;
+    text = <><p>{held ? textOf(held).now : CURSES[curse].about}</p><p class="aside">{KEEP_QUIET}</p></>;
   } else {
     const card = CARDS[step.id];
     title = card.title;

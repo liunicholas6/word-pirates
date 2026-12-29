@@ -318,7 +318,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* The unit gives way to a word. */
 .narrow .draft:has(.nap):has(.tile) { --nap: 3rem; }
 .narrow .draft:has(.tile) .nap .unit { display: none; }
-.narrow .draft:not(:has(.tile)):has(.nap) { --nap: 6rem; }
 .whose { display: grid; align-content: center; font-size: .85rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .whose b { color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whose.lastcall { text-align: left; color: var(--yellow); }

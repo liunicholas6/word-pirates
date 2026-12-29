@@ -241,15 +241,28 @@ pub enum StepKind {
 /// A curse a player has, with whatever its description needs.
 #[derive(Debug, Serialize)]
 pub struct CurseView {
-    pub curse: Curse,
     /// Tiles of this curse. More make it stronger.
     pub stacks: usize,
-    /// The shortest word that can be called (Ballast).
-    pub min_len: Option<u8>,
-    /// What it takes to wake them up after they take a word (Rum).
-    pub full_sleep: Option<Sleep>,
-    /// What it still takes, if they're asleep now.
-    pub asleep: Option<Sleep>,
+    #[serde(flatten)]
+    pub effect: Effect,
+}
+
+/// What a curse does to a player.
+#[derive(Debug, Serialize)]
+#[serde(tag = "curse", rename_all = "snake_case")]
+pub enum Effect {
+    Ballast {
+        /// The shortest word that can be called.
+        min_len: u8,
+    },
+    /// The words it hides say it all.
+    Fog,
+    Rum {
+        /// What it takes to wake them up after they take a word.
+        full_sleep: Sleep,
+        /// What it still takes, if they're asleep now.
+        asleep: Option<Sleep>,
+    },
 }
 
 /// A tool a player's crew has, and what it shows them.
