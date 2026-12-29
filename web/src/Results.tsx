@@ -6,7 +6,7 @@ import { LESSONS } from "./lesson";
 import { Invitation, Roster, Settings } from "./Lobby";
 import type { Table } from "./main";
 import { CURSES } from "./party";
-import type { Claim, Curse, Sailor, Steal } from "./protocol";
+import type { Claim, Curse, Making, Sailor, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
 /** How the last game went, and what the next one will be like. */
@@ -136,18 +136,7 @@ export function Results({ you, code, state, steals, send, leave }: Table) {
           <div>
             <h2>Still on the table</h2>
             <p>Nobody spotted these at the end:</p>
-            {missed.map((m) => (
-              <p class="missed" key={m.word}>
-                <Letters text={m.word} />
-                <span>
-                  from{" "}
-                  {[
-                    ...m.took.map((w) => w.toUpperCase()),
-                    m.took.join("").length < m.word.length && "loose tiles",
-                  ].filter(Boolean).join(" + ")}
-                </span>
-              </p>
-            ))}
+            {missed.map((m) => <HowToMake key={m.word} {...m} />)}
           </div>
         )}
       </section>
@@ -164,6 +153,19 @@ export function Results({ you, code, state, steals, send, leave }: Table) {
     </main>
   );
 }
+
+const HowToMake = ({ word, took }: Making) => (
+  <p class="missed">
+    <Letters text={word} />
+    <span>
+      from{" "}
+      {[
+        ...took.map((w) => w.toUpperCase()),
+        took.join("").length < word.length && "loose tiles",
+      ].filter(Boolean).join(" + ")}
+    </span>
+  </p>
+);
 
 function HowToSteal({ word, steals }: { word: string; steals?: Steal[] }) {
   const time = (s: number) => (s < 60 ? `${s} ${s === 1 ? "second" : "seconds"}` : `${Math.floor(s / 60)} min ${s % 60} s`);

@@ -222,7 +222,13 @@ export interface Aftermath {
   /** Every play. */
   claims: Claim[];
   /** Words that nobody spotted. */
-  missed: { word: string; swing: number; took: string[] }[];
+  missed: Making[];
+}
+
+/** A word that could have been made, and the words it would have taken. */
+export interface Making {
+  word: string;
+  took: string[];
 }
 
 export type RoomEvent =
