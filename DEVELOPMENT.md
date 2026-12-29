@@ -96,6 +96,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/web.rs`, `src/main.rs` | Web server and start-up |
 | `render.yaml` | How Render runs the game online |
 | `web/src/` | The page, in TypeScript with Preact |
+| `web/src/bags.json` | The ready-made bags, for both the page and the server |
 | `tests/` | Rules, rooms, and full bot games |
 
 [STYLE.md](STYLE.md) says how the code is written, and why.

@@ -8,7 +8,8 @@ export type Lesson = "basics" | "party";
 export type FormRule = "root" | "inflections" | "s_hook" | "unrestricted";
 
 export interface Config {
-  tile_set: "bananagrams" | "scrabble";
+  /** The tiles in the bag before anything is fished. */
+  full_bag: Counts;
   replacement: boolean;
   tiles: number;
   fish_secs: number;
@@ -20,6 +21,9 @@ export interface Config {
   curses: Curse[];
   tools: Tool[];
 }
+
+/** How many there are of each letter, from a to z. letters.ts has what can be done with it. */
+export type Counts = number[] & { readonly kind: "counts" };
 
 /** Words that the host adds for a match. */
 export interface AddedWords {
@@ -98,8 +102,6 @@ export interface Steal {
 export type LogEntry =
   | ({ kind: "claim" } & Claim)
   | { kind: "equipped"; crew: Crew; tool: Tool };
-
-export const BAG_SIZE = { bananagrams: 144, scrabble: 98 };
 
 export interface Tile {
   id: number;

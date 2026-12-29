@@ -187,7 +187,7 @@ impl Game {
     /// How many of each letter will still be fished, or could be if tiles go back into the bag.
     pub fn undrawn(&self) -> Counts {
         match self.next_tile() {
-            Some(next) if self.config.replacement => self.config.tile_set.letters() + [next].into_iter().collect(),
+            Some(next) if self.config.replacement => self.config.full_bag + [next].into_iter().collect(),
             _ => self.bag.counts(),
         }
     }
