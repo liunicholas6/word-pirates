@@ -195,7 +195,7 @@ pub struct Bait {
 impl Bait {
     pub fn new(dict: &Dictionary) -> Self {
         let mut one_more: HashMap<Counts, Vec<Box<str>>> = HashMap::new();
-        for e in dict.entries().iter().filter(|e| e.frequency >= WELL_KNOWN) {
+        for e in dict.entries().filter(|e| e.frequency >= WELL_KNOWN) {
             for letter in Letter::all() {
                 let mut rest = e.counts;
                 if rest.take(letter) {
@@ -291,11 +291,10 @@ mod tests {
         let bait = Bait::new(&dict);
         for form_rule in [FormRule::Root, FormRule::Inflections, FormRule::SHook, FormRule::Unrestricted] {
             // Everyday words, which have the most ways, and a spread of the rest.
-            let some = dict.entries().iter().enumerate().filter(|(i, e)| e.text.len() <= 6 && (i % 40 == 0 || e.frequency >= 52));
+            let some = dict.entries().enumerate().filter(|(i, e)| e.text.len() <= 6 && (i % 40 == 0 || e.frequency >= 52));
             for (_, old) in some {
                 let slow = dict
                     .entries()
-                    .iter()
                     .filter(|e| e.frequency >= WELL_KNOWN && e.text.len() == old.text.len() + 1 && old.counts.fits_in(&e.counts))
                     .filter(|e| !dict.is_blocked(&e.text, &old.text, form_rule))
                     .count();

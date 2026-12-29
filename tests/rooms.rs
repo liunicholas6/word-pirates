@@ -536,7 +536,7 @@ impl Secrets {
 async fn party_secrets_stay_with_their_holder() {
     use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
-    let common: Vec<_> = dict.entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
+    let common: Vec<_> = dict.entries().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
     let room = harbor().open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let mut bob = Client::join(&room, "Bob").await;

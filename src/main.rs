@@ -2,7 +2,7 @@ use std::net::{Ipv4Addr, UdpSocket};
 use std::process::Stdio;
 use std::sync::{Arc, RwLock};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use word_pirates::dict::Dictionary;
+use word_pirates::dict::{Dictionary, WordList};
 use word_pirates::room::Harbor;
 use word_pirates::web::{router, App};
 
@@ -82,11 +82,11 @@ async fn main() {
 
 async fn run() -> Result<(), String> {
     let o = options()?;
-    let mut dict = Dictionary::embedded();
+    let mut words = WordList::embedded();
     if let Some(path) = &o.words {
         let list = std::fs::read_to_string(path).map_err(|e| format!("Can't read {path}: {e}"))?;
-        dict = dict.with_word_list(&list);
-        if dict.is_empty() {
+        words = words.replaced_by(&list);
+        if words.is_empty() {
             return Err(format!("{path} has no usable words. Put one word on each line."));
         }
     }
@@ -99,7 +99,7 @@ async fn run() -> Result<(), String> {
     })?;
 
     let lan_url = o.lan_ip.or_else(lan_ip).map(|ip| format!("http://{ip}:{}", o.port));
-    println!("\n  Word Pirates is running with {} words.\n", dict.len());
+    println!("\n  Word Pirates is running with {} words.\n", words.len());
     println!("  On this computer:   http://localhost:{}", o.port);
     match &lan_url {
         Some(url) => {
@@ -109,7 +109,7 @@ async fn run() -> Result<(), String> {
         None => println!("  No network found, so only this computer can play.\n"),
     }
 
-    let app = Arc::new(App { harbor: Harbor::new(Arc::new(dict)), lan_url, public_url: RwLock::new(None) });
+    let app = Arc::new(App { harbor: Harbor::new(Arc::new(Dictionary::new(words))), lan_url, public_url: RwLock::new(None) });
     if o.tunnel {
         tokio::spawn(tunnel(app.clone(), o.port));
     }

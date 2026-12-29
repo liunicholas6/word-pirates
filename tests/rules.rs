@@ -49,7 +49,7 @@ fn bags_have_the_right_tiles() {
 
 #[test]
 fn dictionary_is_the_full_list() {
-    assert_eq!(dict().len(), 263_974);
+    assert_eq!(dict().entries().count(), 263_974);
     assert!(dict().contains("granite") && !dict().contains("grantie"));
 }
 
@@ -407,7 +407,7 @@ fn players_who_leave_are_skipped_but_can_be_robbed() {
 fn tiles_are_conserved_through_random_games() {
     use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
     let common: Vec<&str> =
-        dict().entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).map(|e| &*e.text).collect();
+        dict().entries().filter(|e| e.frequency >= 40 && e.text.len() <= 7).map(|e| &*e.text).collect();
     let (mut claims, mut steals, mut merges) = (0, 0, 0);
     for seed in 0..12 {
         let mut rng = StdRng::seed_from_u64(seed);
