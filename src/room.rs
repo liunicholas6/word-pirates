@@ -1,7 +1,7 @@
 //! One task per room. It owns the game, so calls are judged strictly in the order they arrive.
 
 use axum::extract::ws::Utf8Bytes;
-use crate::advice::{self, Bounty, Map};
+use crate::advice::{self, Bounty, Hint, Map};
 use crate::board::{Place, PlayerId, TileId, Word, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
 use crate::choice::{Choice, CHOICE_PAUSE};
@@ -69,6 +69,16 @@ impl Finds {
     fn bounty_for(&self, word: &str) -> Option<&Bounty> {
         let letters = Counts::of(&word.trim().to_ascii_lowercase());
         self.bounties.iter().find(|b| Counts::of(&b.answer) == letters)
+    }
+
+    /// Every word that these point to, as `crew` could make it on this board.
+    fn hints(&self, crew: Crew, sight: &Sight, dict: &Dictionary) -> Vec<Hint> {
+        let treasure = self.map.treasure.iter().filter_map(|word| {
+            let plan = sight.planner(crew, dict).plan(word, &Counts::of(word)).ok()?;
+            Some(Hint { tool: Tool::TreasureMap, word: word.clone(), takes: plan.steals })
+        });
+        let bounties = self.bounties.iter().map(|b| Hint { tool: Tool::BountyLicense, word: b.answer.clone(), takes: vec![b.word] });
+        treasure.chain(bounties).collect()
     }
 }
 
@@ -249,6 +259,8 @@ struct Room {
     /// Only while `game` is over.
     aftermath: Option<Aftermath>,
     finds: HashMap<Crew, Finds>,
+    /// Every word that each crew's tools have pointed to in this game, in that order.
+    hints: HashMap<Crew, Vec<Hint>>,
     /// This room is a lesson.
     coach: Option<Coach>,
     next_id: u64,
@@ -275,6 +287,7 @@ impl Room {
             game: None,
             aftermath: None,
             finds: HashMap::new(),
+            hints: HashMap::new(),
             coach: None,
             next_id: 1,
             version: 0,
@@ -531,6 +544,7 @@ impl Room {
             Cmd::BotIdea { player, version, idea } => self.bot_idea(player, version, idea),
             Cmd::Finds { crew, version, finds } => {
                 if version == self.version {
+                    self.remember_hints(crew, &finds);
                     self.finds.insert(crew, finds);
                     self.dirty = true;
                 }
@@ -640,6 +654,7 @@ impl Room {
         });
         self.aftermath = None;
         self.finds.clear();
+        self.hints.clear();
         // Any events of the last game were about tiles that are gone now.
         self.events.retain(|e| matches!(e, RoomEvent::People { .. }));
         self.events.push(RoomEvent::People { kind: PeopleKind::Start, player: self.host });
@@ -1034,6 +1049,33 @@ impl Room {
         game.board.crews(people).into_iter().filter_map(survey).collect()
     }
 
+    fn remember_hints(&mut self, crew: Crew, finds: &Finds) {
+        let Some(game) = &self.game else { return };
+        let known = self.hints.entry(crew).or_default();
+        for hint in finds.hints(crew, &game.shared_sight(crew), &self.dict) {
+            if !known.iter().any(|h| h.tool == hint.tool && h.word == hint.word) {
+                known.push(hint);
+            }
+        }
+    }
+
+    /// What `crew`'s tools pointed to for nothing. Making another word of the same letters counts as finding it.
+    fn missed_hints(&self, game: &Game, crew: Crew) -> Vec<HintView> {
+        let words = &game.board.words;
+        let made: Vec<Counts> =
+            words.ids().map(|id| &words[id]).filter(|w| game.board.crew_of(w.owner) == crew).map(|w| Counts::of(&w.text)).collect();
+        let hints = self.hints.get(&crew).into_iter().flatten();
+        hints
+            .filter(|h| !made.contains(&Counts::of(&h.word)))
+            .map(|h| HintView {
+                crew,
+                tool: h.tool,
+                word: h.word.clone(),
+                took: h.takes.iter().map(|&id| words[id].text.clone()).collect(),
+            })
+            .collect()
+    }
+
     // ------------------------------------------------------------------ bots
 
     fn bot_idea(&mut self, id: PlayerId, version: u64, idea: Option<Idea>) {
@@ -1238,11 +1280,15 @@ impl Room {
                     .map(|(player, t)| HolderView { player, tool: t.tool, tiles: t.until - g.drawn() })
                     .collect(),
                 pause: g.clock.current_pause().map(|p| PauseView { ms_left: ms(g.clock.paused_for(now)), why: pause_view(&p.why, g, viewer) }),
-                aftermath: self.aftermath.as_ref().map(|a| AftermathView {
-                    cast: &a.cast,
-                    standings: g.standings(),
-                    claims: g.board.words.ids().map(|id| ClaimView::new(id, &g.board)).collect(),
-                    missed: &a.missed,
+                aftermath: self.aftermath.as_ref().map(|a| {
+                    let standings = g.standings();
+                    AftermathView {
+                        cast: &a.cast,
+                        claims: g.board.words.ids().map(|id| ClaimView::new(id, &g.board)).collect(),
+                        missed: &a.missed,
+                        hints: standings.iter().flat_map(|s| self.missed_hints(g, s.crew)).collect(),
+                        standings,
+                    }
                 }),
             }
         });
@@ -2115,7 +2161,11 @@ mod tests {
 
         // Bob digs up the treasure for both of them.
         let word = room.finds[&crew].map.treasure.clone().unwrap();
-        room.took(bob, &word, vec![]);
+        let missed = |room: &Room, crew| room.missed_hints(room.game.as_ref().unwrap(), crew);
+        assert_eq!(missed(&room, crew).iter().map(|h| (h.tool, &h.word)).collect::<Vec<_>>(), [(Tool::TreasureMap, &word)]);
+        room.claim(bob, &word).unwrap();
+        assert!(missed(&room, crew).iter().all(|h| h.word != word), "they found it");
+        assert!(missed(&room, Crew::under(cat)).is_empty(), "she never had a tool");
         assert_eq!(room.game.as_ref().unwrap().tools(ann)[0].treasures, Some(2));
         // A crew wins together.
         room.message(ann, ClientMsg::EndGame);

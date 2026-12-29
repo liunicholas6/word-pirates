@@ -223,12 +223,19 @@ export interface Aftermath {
   claims: Claim[];
   /** Words that nobody spotted. */
   missed: Making[];
+  /** Words that a crew's tools pointed to, and that the crew never made. */
+  hints: Hint[];
 }
 
 /** A word that could have been made, and the words it would have taken. */
 export interface Making {
   word: string;
   took: string[];
+}
+
+export interface Hint extends Making {
+  crew: Crew;
+  tool: Tool;
 }
 
 export type RoomEvent =

@@ -1,19 +1,19 @@
 import { useState } from "preact/hooks";
-import { crewColor, crewName, membersOf, standsOut, together, winLine } from "./crew";
+import { callCrew, crewColor, crewName, isIn, membersOf, standsOut, together, winLine } from "./crew";
 import { PlayerFlag } from "./flags";
-import { CurseIcon } from "./icons";
+import { CurseIcon, ToolIcon } from "./icons";
 import { LESSONS } from "./lesson";
 import { Invitation, Roster, Settings } from "./Lobby";
 import type { Table } from "./main";
-import { CURSES } from "./party";
-import type { Claim, Curse, Making, Sailor, Steal } from "./protocol";
+import { CURSES, TOOLS } from "./party";
+import type { Claim, Curse, Hint, Making, Sailor, Steal, Tool } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
 /** How the last game went, and what the next one will be like. */
 export function Results({ you, code, state, steals, send, leave }: Table) {
   const game = state.game!;
   const [asked, setAsked] = useState<number | null>(null);
-  const { cast, standings, claims, missed } = game.aftermath!;
+  const { cast, standings, claims, missed, hints } = game.aftermath!;
   const name = (id: number) => (id === you ? "You" : (cast.find((p) => p.id === id)?.name ?? "Someone"));
   const winners = standings.filter((s) => s.rank === 1 && s.score > 0);
   const host = state.players.find((p) => p.id === state.host);
@@ -139,6 +139,10 @@ export function Results({ you, code, state, steals, send, leave }: Table) {
             {missed.map((m) => <HowToMake key={m.word} {...m} />)}
           </div>
         )}
+        {standings.map((s) => {
+          const told = hints.filter((h) => h.crew === s.crew);
+          return told.length > 0 && <MissedHints key={s.crew} hints={told} who={callCrew(s.crew, you, cast)} mine={isIn(you, s.crew, cast)} />;
+        })}
       </section>
 
       {!state.coach && (
@@ -166,6 +170,23 @@ const HowToMake = ({ word, took }: Making) => (
     </span>
   </p>
 );
+
+/** The words that a crew's tools pointed to and that they never made, tool by tool. There can be many, so only my crew's start out open. */
+function MissedHints({ hints, who, mine }: { hints: Hint[]; who: string; mine: boolean }) {
+  const tools = [...new Set(hints.map((h) => h.tool))];
+  const from = (tool: Tool) => hints.filter((h) => h.tool === tool);
+  return (
+    <div class="hints">
+      <h2>{who} had help, but missed</h2>
+      {tools.map((tool) => (
+        <details key={tool} open={mine}>
+          <summary><ToolIcon tool={tool} /> {TOOLS[tool].name} ({from(tool).length})</summary>
+          {from(tool).map((h) => <HowToMake key={h.word} {...h} />)}
+        </details>
+      ))}
+    </div>
+  );
+}
 
 function HowToSteal({ word, steals }: { word: string; steals?: Steal[] }) {
   const time = (s: number) => (s < 60 ? `${s} ${s === 1 ? "second" : "seconds"}` : `${Math.floor(s / 60)} min ${s % 60} s`);

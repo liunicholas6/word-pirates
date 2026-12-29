@@ -398,6 +398,9 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .story > div { display: grid; gap: .5rem; justify-items: start; }
 .missed { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
 .missed .letters { --tile: 1.5rem; }
+.hints summary { cursor: pointer; font-weight: 600; }
+.hints summary .icon { width: 1.4rem; height: 1.48rem; vertical-align: -.35em; }
+.hints .missed { margin-top: .5rem; }
 /* The next game's setup stands beside the results. */
 .results.ready { max-width: 84rem; grid-template: "head next" auto "hands next" auto "story next" 1fr / minmax(0, 1.2fr) minmax(0, 1fr); }
 .results.ready > header { grid-area: head; }

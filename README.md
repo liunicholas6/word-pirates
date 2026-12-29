@@ -157,6 +157,9 @@ after 30 seconds if somebody walked away.
 | Bounty License | The 1 or 2 letters that would steal each of the three best words on the table, or extend it if it's yours, for a word most people know. Words that need only 1 letter come first, then the longest. The letters are in the middle or still to be fished, and turn gold when they're all in the middle. You can call that word early: it waits, and is yours the moment the letters are there. If they were all there and a rival uses them up, one more letter is numbered with its place in the new word, from the first on and up to half of it |
 | Treasure Map | The tiles and words that hide a valuable, well-known word. A dotted line runs through them, from an anchor on its first letter to an X on its last. Each time anybody takes a word, one more letter is numbered, up to half of the word. If the map moves to another word, it shows as many letters of that one. After a treasure is dug up, that starts over. It's used up after three of those |
 
+When the game is over, everyone sees the words that a crew's Treasure Map and Bounty License pointed to and that
+the crew never made.
+
 Each tool turns up once a game, in any order. A bot with a tool plays like the next level up.
 
 On your own screen, cursed tiles are black and red. An icon for each thing you hold sits above the words

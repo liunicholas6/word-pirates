@@ -159,6 +159,17 @@ pub struct AftermathView<'a> {
     pub claims: Vec<ClaimView>,
     /// Words that nobody spotted.
     pub missed: &'a [Play],
+    /// Words that a crew's tools pointed to, and that the crew never made.
+    pub hints: Vec<HintView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HintView {
+    pub crew: Crew,
+    pub tool: Tool,
+    pub word: String,
+    /// The words it would have taken.
+    pub took: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
