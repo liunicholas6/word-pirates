@@ -164,8 +164,13 @@ pub struct TileView {
 }
 
 impl TileView {
-    pub fn new(id: TileId, board: &Board, hidden: bool) -> Self {
-        Self { id, letter: (!hidden).then(|| board.tiles[id].letter) }
+    pub fn new(id: TileId, board: &Board) -> Self {
+        Self { id, letter: Some(board.tiles[id].letter) }
+    }
+
+    /// A tile that is lost in Fog.
+    pub fn hidden(id: TileId) -> Self {
+        Self { id, letter: None }
     }
 }
 
@@ -243,13 +248,13 @@ pub enum Shows {
     },
 }
 
-/// A word that has been called, but can't be made yet.
+/// A word that has been called, but can't be taken yet.
 #[derive(Debug, Serialize)]
 pub struct QueuedView {
     pub word: String,
     /// The letters it's waiting for.
     pub letters: Vec<Letter>,
-    /// The tool it was called with. Without one, it only waits for this player to wake up.
+    /// The tool that lets it wait for those. Without one, it only waits for this player to wake up.
     pub tool: Option<Tool>,
 }
 

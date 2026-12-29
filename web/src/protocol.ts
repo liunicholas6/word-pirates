@@ -57,7 +57,7 @@ export interface Queued {
   word: string;
   /** The letters it's waiting for. */
   letters: string[];
-  /** The tool I called it with. Without one, it only waits for me to wake up. */
+  /** The tool that lets it wait for those. Without one, it only waits for me to wake up. */
   tool: Tool | null;
 }
 

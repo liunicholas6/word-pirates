@@ -793,7 +793,7 @@ impl Room {
     fn queue_with_tool(&mut self, id: PlayerId, word: &str) -> Result<(), Reject> {
         let game = self.game.as_mut().ok_or(Reject::NotPlaying)?;
         let bounty = self.finds.get(&game.board.crew_of(id)).and_then(|f| f.bounty_for(word));
-        game.queue(id, word, &self.dict)
+        game.queue_for_next_tile(id, word, &self.dict)
             .or_else(|why| bounty.and_then(|b| game.queue_steal(id, word, b.word, &self.dict).ok()).ok_or(why))
     }
 
@@ -1209,13 +1209,13 @@ impl Room {
                 },
                 ms_total: secs as u64 * 1000,
                 tiles_left: g.tiles_left(),
-                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board, false)).collect(),
+                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board)).collect(),
                 words: g
                     .board
                     .words_in_play()
                     .map(|(id, w)| {
                         let hidden = fog.contains(&id);
-                        let tiles = w.tiles.iter().map(|&t| TileView::new(t, &g.board, hidden)).collect();
+                        let tiles = w.tiles.iter().map(|&t| if hidden { TileView::hidden(t) } else { TileView::new(t, &g.board) }).collect();
                         WordView { id, owner: w.owner, tiles, hidden }
                     })
                     .collect(),
@@ -1326,7 +1326,7 @@ impl Room {
         let mut unmarked: Vec<TileId> = loose.iter().chain(sight.taken(&plan).flat_map(|w| &w.tiles)).copied().collect();
         let mut mark = |letter: Letter| {
             let i = unmarked.iter().position(|&t| tiles[t].letter == letter)?;
-            Some(TileView::new(unmarked.swap_remove(i), &g.board, false))
+            Some(TileView::new(unmarked.swap_remove(i), &g.board))
         };
         let end = mark(Letter::each_in(word).last()?)?;
         let opening = Letter::each_in(map.opening()).map(mark).collect::<Option<_>>()?;
@@ -1389,7 +1389,7 @@ fn bounties(g: &Game, crew: Crew, found: &[Bounty]) -> Vec<BountyView> {
 fn event_view(e: &Event, g: &Game) -> EventView {
     match e {
         &Event::Fish { player, tile, timed_out } => {
-            EventView::Fish { player, tile: TileView::new(tile, &g.board, false), timed_out }
+            EventView::Fish { player, tile: TileView::new(tile, &g.board), timed_out }
         }
         &Event::Claim(word) => EventView::Claim(ClaimView::new(word, &g.board)),
         &Event::Equipped { crew, tool } => EventView::Equipped { crew, tool },

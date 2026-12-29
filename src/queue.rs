@@ -1,4 +1,4 @@
-//! Words that are called before they can be made. Each waits for what it needs, and is taken the moment
+//! Words that are called before they can be taken. Each waits for what it needs, and is taken the moment
 //! that's there. The pirate tools allow it (`tools.rs`), by showing what is to come. So does Rum
 //! (`curses.rs`), for whoever is asleep.
 
@@ -8,14 +8,14 @@ use crate::game::{Game, Reject};
 use crate::tools::Tool;
 use std::collections::BTreeMap;
 
-/// A word called before it can be made. It's taken as soon as it can be.
+/// A word called before it can be taken. It's taken as soon as it can be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Queued {
     pub word: String,
     pub waits_for: WaitsFor,
 }
 
-/// What a word needs before it can be made. Its player must be awake as well.
+/// What a word needs before it can be taken. Its player must be awake as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaitsFor {
     /// Only for its player to wake up.
@@ -65,7 +65,7 @@ impl Game {
 
     /// `player` calls a word that needs the tile in their Spyglass. If that will do, the word waits
     /// for the tile, in place of any other they had waiting.
-    pub fn queue(&mut self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
+    pub fn queue_for_next_tile(&mut self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
         let word = self.may_queue(player, word, dict)?;
         if !self.has_tool(player, Tool::Spyglass) {
             return Err(Reject::MissingLetters);
