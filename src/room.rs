@@ -1007,7 +1007,7 @@ impl Room {
             let has = |tool| game.tools_of(crew).iter().any(|t| t.tool == tool);
             let (has_map, has_license) = (has(Tool::TreasureMap), has(Tool::BountyLicense));
             let was = self.finds.get(&crew).cloned().unwrap_or_default();
-            let survey = || Survey { crew, sight: game.shared_sight(crew), to_come: game.to_come(crew), was, has_map, has_license };
+            let survey = || Survey { crew, sight: game.shared_sight(crew), to_come: game.undrawn(), was, has_map, has_license };
             (has_map || has_license).then(survey)
         };
         game.board.crews(people).into_iter().filter_map(survey).collect()
@@ -1179,7 +1179,6 @@ impl Room {
     fn state(&self, viewer: Option<PlayerId>) -> State<'_> {
         let now = self.now();
         let fog = self.game.as_ref().zip(viewer).map_or(vec![], |(g, v)| g.fogged(v));
-        let down = self.game.as_ref().zip(viewer).map_or(vec![], |(g, v)| g.face_down(v));
         let game = self.game.as_ref().map(|g| {
             let over = g.phase == Phase::Over;
             let secs = if g.phase == Phase::LastCall { g.config.last_call_secs } else { g.config.fish_secs };
@@ -1197,7 +1196,7 @@ impl Room {
                 },
                 ms_total: secs as u64 * 1000,
                 tiles_left: g.tiles_left(),
-                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board, down.contains(&t))).collect(),
+                pot: g.board.pot.iter().map(|&t| TileView::new(t, &g.board, false)).collect(),
                 words: g
                     .board
                     .words_in_play()
@@ -1224,7 +1223,7 @@ impl Room {
             }
         });
         let seen = |e: &RoomEvent| match e {
-            RoomEvent::Game(e) => self.game.as_ref().map(|g| RoomEventView::Game(event_view(e, g, &down))),
+            RoomEvent::Game(e) => self.game.as_ref().map(|g| RoomEventView::Game(event_view(e, g))),
             &RoomEvent::People { kind, player } => Some(RoomEventView::People { kind, player }),
         };
         State {
@@ -1360,7 +1359,7 @@ fn tidy_name(name: &str, longest: usize) -> Option<String> {
 /// The bounties that still hold: about a word this crew can see, and letters that may still turn up.
 fn bounties(g: &Game, crew: Crew, found: &[Bounty]) -> Vec<BountyView> {
     let sight = g.shared_sight(crew);
-    let to_come = g.to_come(crew);
+    let to_come = g.undrawn();
     let view = |b: &Bounty| {
         Some(BountyView {
             word: b.word,
@@ -1373,11 +1372,10 @@ fn bounties(g: &Game, crew: Crew, found: &[Bounty]) -> Vec<BountyView> {
 }
 
 /// An event as it happens. A word is called out loud, so even whoever is in Fog gets it this once.
-/// A tile fished while the viewer is asleep stays face down.
-fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
+fn event_view(e: &Event, g: &Game) -> EventView {
     match e {
         &Event::Fish { player, tile, timed_out } => {
-            EventView::Fish { player, tile: TileView::new(tile, &g.board, down.contains(&tile)), timed_out }
+            EventView::Fish { player, tile: TileView::new(tile, &g.board, false), timed_out }
         }
         &Event::Claim(word) => EventView::Claim(ClaimView::new(word, &g.board)),
         &Event::Equipped { crew, tool } => EventView::Equipped { crew, tool },
@@ -1388,7 +1386,7 @@ fn event_view(e: &Event, g: &Game, down: &[TileId]) -> EventView {
 
 /// An event as the log tells it afterwards, without the words that are in the viewer's Fog by now.
 fn logged(e: &Event, g: &Game, fog: &[WordId]) -> EventView {
-    let mut e = event_view(e, g, &[]);
+    let mut e = event_view(e, g);
     if let EventView::Claim(ClaimView { word, .. }) = &mut e {
         hide(word, g, fog);
     }

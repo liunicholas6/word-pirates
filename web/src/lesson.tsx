@@ -111,7 +111,7 @@ const CARDS: Record<string, Card> = {
     title: "Your word is cursed!",
     text: () => (
       <>
-        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until someone else takes a word or fishes three tiles.</p>
+        <p>See the black tile? That's {CURSES.rum.name}. After taking a word, you fall asleep until someone else takes a word or three tiles are fished.</p>
         <p>There's no shaking off a curse. But it's attached to the tile, so if somebody steals the word, the curse is theirs. Don't let anyone else know!</p>
       </>
     ),

@@ -27,7 +27,7 @@ export type Crew = number & { readonly kind: "crew" };
 export type Curse = "ballast" | "fog" | "rum";
 export type Tool = "spyglass" | "bounty_license" | "treasure_map";
 
-/** Words that others must take, or tiles that they must fish. */
+/** Words that others must take, or tiles that anybody must fish. */
 export interface Sleep {
   words: number;
   tiles: number;
@@ -193,7 +193,6 @@ export interface Game {
   ms_left: number;
   ms_total: number;
   tiles_left: number;
-  /** Tiles fished while I was asleep have a question mark for a letter. */
   pot: Tile[];
   words: Word[];
   log: LogEntry[];

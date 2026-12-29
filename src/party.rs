@@ -45,8 +45,8 @@ pub fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<
 /// The words and loose tiles that a player can see, and what they may do with them.
 #[derive(Clone, Debug)]
 pub struct Sight {
-    /// With only what they can see in `pot` and `in_play`. It still knows every other tile and word, and
-    /// which tiles are cursed, so don't hand it out.
+    /// With only the words they can see in `in_play`. It still knows every other word, and which tiles
+    /// are cursed, so don't hand it out.
     board: Board,
     pub forms: FormRule,
     pub min_len: u8,
@@ -112,34 +112,13 @@ impl Game {
 
     fn sight_of(&self, players: &[PlayerId]) -> Sight {
         let fog: Vec<_> = players.iter().map(|&p| self.fogged(p)).collect();
-        let down = self.face_down_for(players);
         let in_play = self.board.in_play.iter().filter(|id| !fog.iter().all(|f| f.contains(id))).copied().collect();
-        let pot = self.board.pot.iter().filter(|t| !down.contains(t)).copied().collect();
         let min_len = players.iter().map(|&p| self.ballast(p).unwrap_or(self.config.min_len)).min();
         Sight {
-            board: Board { pot, in_play, ..self.board.clone() },
+            board: Board { in_play, ..self.board.clone() },
             forms: self.config.form_rule,
             min_len: min_len.unwrap_or(self.config.min_len),
         }
-    }
-
-    /// Loose tiles that none of these players can see yet.
-    fn face_down_for(&self, players: &[PlayerId]) -> Vec<TileId> {
-        let Some((&first, rest)) = players.split_first() else { return vec![] };
-        let mut down = self.face_down(first);
-        for &p in rest {
-            let too = self.face_down(p);
-            down.retain(|t| too.contains(t));
-        }
-        down
-    }
-
-    /// Letters that may still turn up for `crew`: tiles that are yet to be fished, and those that
-    /// are face down until someone wakes.
-    pub fn to_come(&self, crew: Crew) -> Counts {
-        let down = self.face_down_for(&self.members(crew).collect::<Vec<_>>());
-        let face_down: Counts = self.board.tiles.spell(&down).collect();
-        self.undrawn() + face_down
     }
 }
 

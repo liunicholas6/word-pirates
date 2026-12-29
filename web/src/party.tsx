@@ -28,8 +28,8 @@ interface ToolText<T extends Tool> {
   theirs: string;
 }
 
-/** What the others have to do before I wake up. */
-export const toWake = ({ words, tiles }: Sleep) => `take ${words === 1 ? "a word" : `${words} words`} or fish ${tiles === 1 ? "a tile" : `${tiles} tiles`}`;
+/** What has to happen before I wake up. */
+export const toWake = ({ words, tiles }: Sleep) => `${words === 1 ? "someone else takes a word" : `others take ${words} words`} or ${tiles === 1 ? "one more tile is" : `${tiles} more tiles are`} fished`;
 
 const FOG = [["¼", "a quarter"], ["½", "half"], ["¾", "three quarters"], ["All", "all"]];
 const fog = (c: HeldCurse) => FOG[Math.min(c.stacks, 4) - 1];
@@ -47,8 +47,8 @@ export const CURSES: Record<Curse, CurseText> = {
   },
   rum: {
     name: "Rum",
-    about: "After taking a word, fall asleep until someone else takes a word, or the others have fished three tiles. You can't call words or see those tiles until you wake up.",
-    now: (c) => `After taking a word, fall asleep. To wake you up, the others have to ${toWake(c.asleep ?? { words: c.stacks, tiles: 3 * c.stacks })}. Your own tiles don't help. While you are asleep, you may not call any words, and new tiles stay face down.`,
+    about: "After taking a word, fall asleep until someone else takes a word or three tiles are fished. You can't take words until you wake up.",
+    now: (c) => `After taking a word, fall asleep until ${toWake(c.asleep ?? { words: c.stacks, tiles: 3 * c.stacks })}. While you are asleep, you may not take any words.`,
   },
 };
 

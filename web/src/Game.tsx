@@ -194,8 +194,6 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           {slots.map((t, i) =>
             t && t.id === sunk ? (
               <NextTile key={`sunk${t.id}`} id={t.id} letter={spied} clock={clock} />
-            ) : t?.letter === "?" ? (
-              <span key={t.id} class="tile down" data-tile={t.id} role="img" aria-label="Face down until you wake up" />
             ) : t ? (
               <button
                 key={t.id}
@@ -408,7 +406,7 @@ function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
 
 /** What the word box says while it's empty. */
 function Prompt({ asleep }: { asleep: Sleep | null }) {
-  return <span class="prompt">{asleep ? `Asleep until others ${toWake(asleep)}` : touch ? "Tap here to type" : "Type a word"}</span>;
+  return <span class="prompt">{asleep ? `Asleep for up to ${asleep.tiles} more ${asleep.tiles === 1 ? "tile" : "tiles"}` : touch ? "Tap here to type" : "Type a word"}</span>;
 }
 
 function Deck({ player, players, words, turn, tools, map, bounties, picking, landing, marks, mine, el }: {
@@ -551,7 +549,7 @@ function Notice({ refusal, rule, name, typing, lesson }: { refusal: Refusal | nu
     missing_letters: () => `The letters for ${w} aren't all in play.`,
     too_late: () => `${name((r as { by: number }).by)} got there first.`,
     only_rearranged: () => `${w} only rearranges ${(r as { word: string }).word.toUpperCase()}. Add a tile or another word.`,
-    asleep: () => `You're asleep until the others ${toWake(r as Sleep)}.`,
+    asleep: () => `You're asleep until ${toWake(r as Sleep)}.`,
     license_expired: () => "Your Bounty License has run out.",
     ballast: () => `Ballast: you need at least ${(r as { min: number }).min} letters.`,
     paused: () => (lesson ? "Not yet. First do what it says up there." : "Hold on, the game is paused."),

@@ -144,7 +144,6 @@ impl Game {
 
     /// Whether `player` will be able to take `word` as soon as the next tile is fished.
     fn with_next_tile(&self, player: PlayerId, word: &str, dict: &Dictionary) -> Result<(), Reject> {
-        // Whoever just fell asleep fishes the next tile themselves, and that doesn't wake them.
         if let Some(sleep) = self.asleep(player) {
             return Err(Reject::Asleep(sleep));
         }

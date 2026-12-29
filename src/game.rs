@@ -185,7 +185,7 @@ impl Game {
     }
 
     /// How many of each letter will still be fished, or could be if tiles go back into the bag.
-    pub(crate) fn undrawn(&self) -> Counts {
+    pub fn undrawn(&self) -> Counts {
         match self.next_tile() {
             Some(next) if self.config.replacement => self.config.tile_set.letters() + [next].into_iter().collect(),
             _ => self.bag.counts(),
@@ -276,7 +276,7 @@ impl Game {
         let tile = self.board.add_to_pot(self.bag.take().expect("the game is over once the bag is empty"));
         let player = self.board.places[self.turn].player;
         self.last_fish = Some(LastFish { by: player, at: now });
-        self.fished_tile(player);
+        self.fished_tile();
         let mut events = vec![Event::Fish { player, tile, timed_out }];
         self.pass_turn();
         if self.tiles_left() == 0 {

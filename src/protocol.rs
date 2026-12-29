@@ -121,7 +121,6 @@ pub struct GameView<'a> {
     pub ms_left: u64,
     pub ms_total: u64,
     pub tiles_left: u16,
-    /// Tiles fished while this player was asleep are face down.
     pub pot: Vec<TileView>,
     pub words: Vec<WordView>,
     /// What happened lately.
@@ -151,7 +150,7 @@ pub struct WordView {
     pub id: WordId,
     pub owner: PlayerId,
     pub tiles: Vec<TileView>,
-    /// Lost in Fog: the tiles are face down.
+    /// Lost in Fog, along with the letters on its tiles.
     pub hidden: bool,
 }
 
@@ -159,14 +158,14 @@ pub struct WordView {
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct TileView {
     pub id: TileId,
-    /// Nothing if it's face down. That's sent as a question mark.
+    /// Nothing if it's lost in Fog. That's sent as a question mark.
     #[serde(serialize_with = "letter_or_question_mark")]
     pub letter: Option<Letter>,
 }
 
 impl TileView {
-    pub fn new(id: TileId, board: &Board, face_down: bool) -> Self {
-        Self { id, letter: (!face_down).then(|| board.tiles[id].letter) }
+    pub fn new(id: TileId, board: &Board, hidden: bool) -> Self {
+        Self { id, letter: (!hidden).then(|| board.tiles[id].letter) }
     }
 }
 
