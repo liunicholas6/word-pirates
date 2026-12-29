@@ -35,10 +35,10 @@ pub enum ClientMsg {
     Leave,
     /// After the game: how could this word have been stolen?
     Steals { word: WordId },
-    /// In the lobby: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
+    /// Between games: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
     /// or anyone if it's the host who asks. Somebody who joins during a game picks their crew once.
     Enlist { player: PlayerId, crew: Crew },
-    /// In the lobby: a captain names their crew.
+    /// Between games: a captain names their crew.
     NameCrew { name: String },
     // Host only:
     Start,
@@ -46,7 +46,6 @@ pub enum ClientMsg {
     AddBot { level: Level },
     Remove { player: PlayerId },
     EndGame,
-    ToLobby,
 }
 
 #[derive(Debug, Serialize)]
@@ -88,28 +87,36 @@ pub struct State<'a> {
     pub host: PlayerId,
     pub stage: Stage,
     pub config: &'a Config,
-    pub players: Vec<PlayerView<'a>>,
+    pub players: Vec<PlayerView>,
     pub game: Option<GameView<'a>>,
     pub coach: Option<CoachView>,
     /// What just happened, for animation and sound.
     pub events: Vec<RoomEventView>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct PlayerView<'a> {
+/// Who somebody is, and how they're doing.
+#[derive(Clone, Debug, Serialize)]
+pub struct SailorView {
     pub id: PlayerId,
-    pub name: &'a str,
+    pub name: String,
     /// Which signal flag they fly, 0 to 7.
     pub flag: u8,
-    pub bot: Option<Level>,
     pub crew: Crew,
     /// What they named the crew they're the captain of.
-    pub crew_name: Option<&'a str>,
+    pub crew_name: Option<String>,
+    pub score: usize,
+}
+
+/// Somebody in the room.
+#[derive(Debug, Serialize)]
+pub struct PlayerView {
+    #[serde(flatten)]
+    pub sailor: SailorView,
+    pub bot: Option<Level>,
     pub online: bool,
     pub left: bool,
     /// They joined during the game and still have to pick a crew.
     pub boarding: bool,
-    pub score: usize,
     pub wins: u32,
 }
 
@@ -126,8 +133,6 @@ pub struct GameView<'a> {
     pub words: Vec<WordView>,
     /// What happened lately.
     pub log: Vec<EventView>,
-    /// Every play, once the game is over.
-    pub claims: Vec<ClaimView>,
     /// Cursed tiles this player knows about: their own and their crewmates', or all of them once the
     /// game is over.
     pub marks: Vec<(TileId, Curse)>,
@@ -140,8 +145,31 @@ pub struct GameView<'a> {
     pub holders: Vec<HolderView>,
     /// What the game is standing still for.
     pub pause: Option<PauseView<'a>>,
-    pub standings: Option<Vec<Standing>>,
+    /// Once the game is over.
+    pub aftermath: Option<AftermathView<'a>>,
+}
+
+/// How a game went.
+#[derive(Debug, Serialize)]
+pub struct AftermathView<'a> {
+    /// Everyone who played, as they were when it ended. The room moves on, but the results don't.
+    pub cast: &'a [SailorView],
+    pub standings: Vec<Standing>,
+    /// Every play.
+    pub claims: Vec<ClaimView>,
+    /// Words that nobody spotted.
     pub missed: &'a [Play],
+    /// Words that a crew's tools pointed to, and that the crew never made.
+    pub hints: Vec<HintView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HintView {
+    pub crew: Crew,
+    pub tool: Tool,
+    pub word: String,
+    /// The words it would have taken.
+    pub took: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

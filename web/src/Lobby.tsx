@@ -36,12 +36,35 @@ function copy(text: string): boolean {
   return ok;
 }
 
-export function Lobby({ you, code, state, send, leave }: Table) {
-  const host = state.host === you;
+/** How others get into the room. */
+export function Invitation({ code }: { code: string }) {
   const join = useJoinUrl(code);
   const [copied, setCopied] = useState(false);
+  if (!join) return null;
+  return (
+    <div class="link">
+      <img src={`/api/qr.svg?text=${encodeURIComponent(join.url)}`} alt="QR code that opens this room" width="148" height="148" />
+      <p>
+        {join.isPublic ? "Anyone with this link can join:" : "Join from any device on the same Wi-Fi:"}
+        <span class="url">{join.url.replace(/^https?:\/\//, "")}</span>
+        <button
+          class="button small"
+          onClick={() => {
+            setCopied(copy(join.url));
+            setTimeout(() => setCopied(false), 2000);
+          }}
+        >
+          {copied ? "Link copied" : "Copy link"}
+        </button>
+      </p>
+    </div>
+  );
+}
+
+/** Who will play, and in which crews. */
+export function Roster({ you, state, send }: Pick<Table, "you" | "state" | "send">) {
+  const host = state.host === you;
   const full = state.players.length >= 8;
-  const hostName = state.players.find((p) => p.id === state.host)?.name;
   const crews = crewsOf(state.players);
 
   const member = (p: Player) => (
@@ -69,55 +92,48 @@ export function Lobby({ you, code, state, send, leave }: Table) {
   );
 
   return (
+    <div class="roster">
+      <h2>Players</h2>
+      <ul>
+        {crews.map((crew) => (
+          <li key={crew} class={standsOut(crew, state.players) ? `standout ${crewColor(crew, state.players)}` : ""}>
+            {crew === crewUnder(you)
+              ? <CrewNamer crew={crew} players={state.players} rename={(name) => send({ t: "name_crew", name })} />
+              : standsOut(crew, state.players) && <h3 class="crewname">{crewName(crew, state.players)}</h3>}
+            <ul>{membersOf(crew, state.players).map(member)}</ul>
+          </li>
+        ))}
+      </ul>
+      {state.players.length > 1 && crews.length === 1 && <p>Everyone is in the same crew, so there's nobody to beat.</p>}
+      {host && !full && (
+        <div class="bots">
+          <span>Add a bot</span>
+          {(["easy", "medium", "hard"] as const).map((level) => (
+            <button key={level} class="button small" onClick={() => send({ t: "add_bot", level })}>
+              {LEVELS[level]}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Lobby({ you, code, state, send, leave }: Table) {
+  const host = state.host === you;
+  const hostName = state.players.find((p) => p.id === state.host)?.name;
+  return (
     <main class="lobby">
       <section class="invite">
         <div>
           <Bunting text={code} />
           <h1 aria-label={`Room code ${[...code].join(" ")}`}>{code}</h1>
         </div>
-        {join && (
-          <div class="link">
-            <img src={`/api/qr.svg?text=${encodeURIComponent(join.url)}`} alt="QR code that opens this room" width="148" height="148" />
-            <p>
-              {join.isPublic ? "Anyone with this link can join:" : "Join from any device on the same Wi-Fi:"}
-              <span class="url">{join.url.replace(/^https?:\/\//, "")}</span>
-              <button
-                class="button small"
-                onClick={() => {
-                  setCopied(copy(join.url));
-                  setTimeout(() => setCopied(false), 2000);
-                }}
-              >
-                {copied ? "Link copied" : "Copy link"}
-              </button>
-            </p>
-          </div>
-        )}
+        <Invitation code={code} />
       </section>
 
-      <section class="roster">
-        <h2>Players</h2>
-        <ul>
-          {crews.map((crew) => (
-            <li key={crew} class={standsOut(crew, state.players) ? `standout ${crewColor(crew, state.players)}` : ""}>
-              {crew === crewUnder(you)
-                ? <CrewNamer crew={crew} players={state.players} rename={(name) => send({ t: "name_crew", name })} />
-                : standsOut(crew, state.players) && <h3 class="crewname">{crewName(crew, state.players)}</h3>}
-              <ul>{membersOf(crew, state.players).map(member)}</ul>
-            </li>
-          ))}
-        </ul>
-        {state.players.length > 1 && crews.length === 1 && <p>Everyone is in the same crew, so there's nobody to beat.</p>}
-        {host && !full && (
-          <div class="bots">
-            <span>Add a bot</span>
-            {(["easy", "medium", "hard"] as const).map((level) => (
-              <button key={level} class="button small" onClick={() => send({ t: "add_bot", level })}>
-                {LEVELS[level]}
-              </button>
-            ))}
-          </div>
-        )}
+      <section class="gathering">
+        <Roster you={you} state={state} send={send} />
         <div class="actions">
           {host ? (
             <button class="button main" onClick={() => send({ t: "start" })}>Start the game</button>
@@ -140,7 +156,7 @@ const FORM_RULES: Record<FormRule, string> = {
   unrestricted: "BAKE can become BAKED, BAKES or BAKER.",
 };
 
-function Settings({ config, editable, change }: { config: Config; editable: boolean; change(c: Config): void }) {
+export function Settings({ config, editable, change }: { config: Config; editable: boolean; change(c: Config): void }) {
   const set = (part: Partial<Config>) => change({ ...config, ...part });
   const most = config.replacement ? 300 : BAG_SIZE[config.tile_set];
 
