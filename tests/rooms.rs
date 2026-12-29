@@ -8,14 +8,14 @@ use word_pirates::board::{PlayerId, WordId};
 use word_pirates::bot::Level;
 use word_pirates::config::Config;
 use word_pirates::crew::Crew;
-use word_pirates::dict::Dictionary;
+use word_pirates::dict::{Dictionary, WordList};
 use word_pirates::letters::Counts;
 use word_pirates::protocol::{ClientMsg, ErrorKind};
 use word_pirates::room::*;
 
 fn harbor() -> Arc<Harbor> {
-    static D: OnceLock<Arc<Dictionary>> = OnceLock::new();
-    Harbor::new(D.get_or_init(|| Arc::new(Dictionary::embedded())).clone())
+    static D: OnceLock<Arc<WordList>> = OnceLock::new();
+    Harbor::new(D.get_or_init(|| Arc::new(WordList::embedded())).clone())
 }
 
 struct Client {

@@ -21,6 +21,13 @@ export interface Config {
   tools: Tool[];
 }
 
+/** Words that the host adds for a match. */
+export interface AddedWords {
+  words: string[];
+  /** What was pasted but can't be a word in this game. */
+  left_out: string[];
+}
+
 /** A crew goes by the id of its captain (see `crewUnder`). */
 export type Crew = number & { readonly kind: "crew" };
 
@@ -251,6 +258,8 @@ export interface State {
   host: number;
   stage: "lobby" | "playing" | "over";
   config: Config;
+  /** For the next game. Null while one is being played. */
+  added_words: AddedWords | null;
   players: Player[];
   game: Game | null;
   coach: Coach | null;
@@ -294,6 +303,7 @@ export type ClientMsg =
   | { t: "choose"; way: number }
   | { t: "steals"; word: number }
   | { t: "config"; config: Config }
+  | { t: "added_words"; text: string }
   | { t: "add_bot"; level: Level }
   | { t: "remove"; player: number }
   | { t: "enlist"; player: number; crew: Crew }

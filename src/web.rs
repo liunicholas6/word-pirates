@@ -6,6 +6,7 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use crate::added_words::MAX_TEXT;
 use crate::protocol::{ClientMsg, ErrorKind, ServerMsg};
 use crate::room::{send, Address, Cmd, Harbor, RoomHandle, Seat};
 use futures_util::{SinkExt, StreamExt};
@@ -74,12 +75,14 @@ async fn file(uri: Uri) -> Response {
 
 // ---------------------------------------------------------------------------- sockets
 
+/// In bytes. Enough for a list of `MAX_TEXT` characters, however they're written in JSON.
+const MAX_MESSAGE: usize = 6 * MAX_TEXT + 1024;
 const PING_EVERY: Duration = Duration::from_secs(10);
 const SILENT_FOR: Duration = Duration::from_secs(30);
 
 async fn socket(ws: WebSocketUpgrade, headers: HeaderMap, State(app): State<Arc<App>>) -> Response {
     let address = address(&headers);
-    ws.max_message_size(8 * 1024).on_upgrade(move |ws| connection(ws, app, address))
+    ws.max_message_size(MAX_MESSAGE).on_upgrade(move |ws| connection(ws, app, address))
 }
 
 /// The address a request came from, according to Cloudflare. It stands in front of both Render and the

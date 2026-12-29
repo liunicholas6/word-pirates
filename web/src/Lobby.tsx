@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { crewColor, crewName, CrewNamer, crewsOf, crewUnder, standsOut, membersOf, RolePicker } from "./crew";
 import { Bunting, PlayerFlag } from "./flags";
 import type { Table } from "./main";
+import { AddedWordsSetting } from "./addedWords";
 import { CURSES, TOOLS } from "./party";
 import { BAG_SIZE, type Config, type Curse, type FormRule, type Level, type Player, type Tool } from "./protocol";
 
@@ -157,7 +158,7 @@ const FORM_RULES: Record<FormRule, string> = {
 };
 
 export function Settings({ state, editable, send }: Pick<Table, "state" | "send"> & { editable: boolean }) {
-  const { config } = state;
+  const { config, added_words } = state;
   const set = (part: Partial<Config>) => send({ t: "config", config: { ...config, ...part } });
   const most = config.replacement ? 300 : BAG_SIZE[config.tile_set];
 
@@ -207,6 +208,7 @@ export function Settings({ state, editable, send }: Pick<Table, "state" | "send"
         ["unrestricted", "None, anything goes"],
       ])}
       <p class="hint">{FORM_RULES[config.form_rule]}</p>
+      {added_words && <AddedWordsSetting added={added_words} editable={editable} save={(text) => send({ t: "added_words", text })} />}
       <PartySettings config={config} set={set} amount={config.party && choice("Cursed tiles", "party_amount", [["few", "A few"], ["some", "Some"], ["many", "Lots"]])} />
     </fieldset>
   );

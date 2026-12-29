@@ -85,7 +85,7 @@ fn run(dict: &Dictionary, setups: &[Setup]) -> Vec<Tally> {
     // Common short words. They need no planning, only loose tiles.
     let easy: Vec<Counts> =
         dict.entries().filter(|e| e.frequency >= 48 && e.text.len() <= 4).map(|e| e.counts).collect();
-    let bait = Bait::new(dict);
+    let bait = Bait::new(dict.entries());
     let games: Vec<(usize, u64)> =
         setups.iter().enumerate().flat_map(|(i, s)| (0..s.games).map(move |seed| (i, seed))).collect();
     let played = on_all_cores(games.len(), |i| {

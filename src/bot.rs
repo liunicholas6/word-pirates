@@ -18,7 +18,7 @@
 use crate::board::{Board, PlayerId};
 use crate::config::Config;
 use crate::crew::Crew;
-use crate::dict::{Dictionary, FormRule};
+use crate::dict::{Dictionary, Entry, FormRule};
 use crate::letters::{Counts, Letter};
 use crate::party::Sight;
 use crate::tools::HeldTool;
@@ -185,17 +185,17 @@ fn similarity(old: &str, new: &str) -> f64 {
 /// Words at least this common are ones a beginner might steal with (see `Entry::frequency`).
 const WELL_KNOWN: u8 = 45;
 
-/// Tells a generous bot which words are easy to steal. Depends only on the word list, so one is
-/// enough for every game.
+/// Tells a generous bot which words are easy to steal. Knows only the words that all
+/// games share. Generous bots play only in lessons, where nobody can add any, so one is enough for every game.
 pub struct Bait {
     /// Well-known words by their letters with any one taken out.
     one_more: HashMap<Counts, Vec<Box<str>>>,
 }
 
 impl Bait {
-    pub fn new(dict: &Dictionary) -> Self {
+    pub fn new<'a>(words: impl Iterator<Item = &'a Entry>) -> Self {
         let mut one_more: HashMap<Counts, Vec<Box<str>>> = HashMap::new();
-        for e in dict.entries().filter(|e| e.frequency >= WELL_KNOWN) {
+        for e in words.filter(|e| e.frequency >= WELL_KNOWN) {
             for letter in Letter::all() {
                 let mut rest = e.counts;
                 if rest.take(letter) {
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn ways_to_steal_agrees_with_a_full_search() {
         let dict = Dictionary::embedded();
-        let bait = Bait::new(&dict);
+        let bait = Bait::new(dict.entries());
         for form_rule in [FormRule::Root, FormRule::Inflections, FormRule::SHook, FormRule::Unrestricted] {
             // Everyday words, which have the most ways, and a spread of the rest.
             let some = dict.entries().enumerate().filter(|(i, e)| e.text.len() <= 6 && (i % 40 == 0 || e.frequency >= 52));

@@ -2,7 +2,7 @@ use std::net::{Ipv4Addr, UdpSocket};
 use std::process::Stdio;
 use std::sync::{Arc, RwLock};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use word_pirates::dict::{Dictionary, WordList};
+use word_pirates::dict::WordList;
 use word_pirates::room::Harbor;
 use word_pirates::web::{router, App};
 
@@ -109,7 +109,7 @@ async fn run() -> Result<(), String> {
         None => println!("  No network found, so only this computer can play.\n"),
     }
 
-    let app = Arc::new(App { harbor: Harbor::new(Arc::new(Dictionary::new(words))), lan_url, public_url: RwLock::new(None) });
+    let app = Arc::new(App { harbor: Harbor::new(Arc::new(words)), lan_url, public_url: RwLock::new(None) });
     if o.tunnel {
         tokio::spawn(tunnel(app.clone(), o.port));
     }

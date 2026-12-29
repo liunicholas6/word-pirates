@@ -2,13 +2,17 @@
 //!
 //! `data/words.tsv` is built ahead of time by `tools/build_word_forms.py`.
 
+use crate::added_words::AddedWords;
 use crate::letters::Counts;
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// No game has shorter words than this.
 pub const SHORTEST_WORD: usize = 3;
+/// How common the words are that players add for a match (see `Entry::frequency`). High enough for every bot
+/// and tool to know them.
+const EVERYDAY: u8 = 50;
 
 /// A word's letter counts and then its length, padded so that the compiler can compare them all at once.
 struct Row([u8; 32]);
@@ -42,6 +46,7 @@ pub enum FormRule {
     Unrestricted,
 }
 
+#[derive(Clone)]
 pub struct Entry {
     pub text: Box<str>,
     pub counts: Counts,
@@ -51,6 +56,7 @@ pub struct Entry {
 }
 
 /// What a word is a form of.
+#[derive(Clone)]
 enum Forms {
     Listed { inflections: Box<[Box<str>]>, relatives: Box<[Box<str>]> },
     /// The prepared data says nothing about this word, so it depends on how it ends.
@@ -185,6 +191,10 @@ impl WordList {
         rows.map(move |(r, &i)| (i, least.fits_in(r) & r.fits_in(&most)))
     }
 
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -196,20 +206,30 @@ impl WordList {
 
 /// The words that count in a game.
 pub struct Dictionary {
-    words: WordList,
+    /// Every game shares these.
+    shared: Arc<WordList>,
+    /// The ones added for this game. If a word is in both lists, this is the entry that counts.
+    added: WordList,
 }
 
 impl Dictionary {
-    pub fn new(words: WordList) -> Self {
-        Self { words }
+    /// The added words all count as everyday words.
+    pub fn new(shared: Arc<WordList>, added: &AddedWords) -> Self {
+        let entry = |word| match shared.get(word) {
+            Some(known) => Entry { frequency: known.frequency.max(EVERYDAY), ..known.clone() },
+            None => Entry::unlisted(word, EVERYDAY),
+        };
+        let added = WordList::from_entries(added.iter().map(entry).collect());
+        Self { shared, added }
     }
 
+    /// With nothing added.
     pub fn embedded() -> Self {
-        Self::new(WordList::embedded())
+        Self::new(Arc::new(WordList::embedded()), &AddedWords::default())
     }
 
     pub fn get(&self, word: &str) -> Option<&Entry> {
-        self.words.get(word)
+        self.added.get(word).or_else(|| self.shared.get(word))
     }
 
     pub fn contains(&self, word: &str) -> bool {
@@ -217,18 +237,30 @@ impl Dictionary {
     }
 
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
-        self.words.entries.iter()
+        self.unless_replaced(self.shared.entries.iter()).chain(&self.added.entries)
     }
 
     /// Words of these lengths and at least this common that contain all of `least` and nothing beyond
-    /// `most`, in the order of the list.
+    /// `most`, in the order of `entries`.
     pub fn between(&self, least: &Counts, most: &Counts, len: RangeInclusive<usize>, frequency: u8) -> impl Iterator<Item = &Entry> {
-        self.words.between(least, most, len, frequency)
+        let shared = self.shared.between(least, most, len.clone(), frequency);
+        self.unless_replaced(shared).chain(self.added.between(least, most, len, frequency))
     }
 
-    /// The same words, most common first. Equally common ones are in the order of the list.
+    /// The same words, most common first. Equally common ones are in the order of `entries`.
     pub fn commonest_between(&self, least: &Counts, most: &Counts, len: RangeInclusive<usize>, frequency: u8) -> impl Iterator<Item = &Entry> {
-        self.words.commonest_between(least, most, len, frequency)
+        let shared = self.shared.commonest_between(least, most, len.clone(), frequency);
+        let mut shared = self.unless_replaced(shared).peekable();
+        let mut added = self.added.commonest_between(least, most, len, frequency).peekable();
+        std::iter::from_fn(move || {
+            let commonest_added = added.peek().map(|e| e.frequency);
+            shared.next_if(|e| Some(e.frequency) >= commonest_added).or_else(|| added.next())
+        })
+    }
+
+    /// Without the shared entries that one added for this game counts instead of.
+    fn unless_replaced<'a>(&'a self, shared: impl Iterator<Item = &'a Entry>) -> impl Iterator<Item = &'a Entry> {
+        shared.filter(|e| self.added.get(&e.text).is_none())
     }
 
     /// Does `rule` stop `new` from stealing `old`?
@@ -271,7 +303,7 @@ mod tests {
 
     #[test]
     fn searches_agree_with_going_through_the_whole_list() {
-        let dict = Dictionary::embedded();
+        let dict = Dictionary::new(Arc::new(WordList::embedded()), &AddedWords::parse("tern, stearin, crwthed, lintear").unwrap());
         for (least, most) in [
             ("", "aeinrstl"),
             ("", "aaabbbcccdddeeefffggghhhiiilllmmmnnnooopppqrrrssssttttuuuvwxyz"),
@@ -291,5 +323,17 @@ mod tests {
                 assert_eq!(fast, slow);
             }
         }
+    }
+
+    #[test]
+    fn added_words_come_on_top_of_the_shared_ones() {
+        let shared = Arc::new(WordList::embedded());
+        let dict = Dictionary::new(shared.clone(), &AddedWords::parse("yeet yeeted aa bakes aalii").unwrap());
+        assert!(dict.contains("yeet") && dict.contains("bake") && !dict.contains("aa"));
+        assert_eq!(dict.entries().count(), shared.len() + 2);
+        assert!(["yeet", "bakes", "aalii"].iter().all(|w| dict.get(w).unwrap().frequency >= EVERYDAY));
+
+        assert!(dict.is_blocked("yeeted", "yeet", FormRule::Root), "judged by its ending");
+        assert!(dict.is_blocked("bakes", "bake", FormRule::Root), "still judged by what we know");
     }
 }
