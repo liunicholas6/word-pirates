@@ -149,7 +149,7 @@ export function Results({ you, code, state, steals, send, leave }: Table) {
         <section class="next" id="next">
           <h2>Next game</h2>
           <Roster you={you} state={state} send={send} />
-          <Settings config={state.config} editable={host?.id === you} change={(config) => send({ t: "config", config })} />
+          <Settings state={state} editable={host?.id === you} send={send} />
           <Invitation code={code} />
           {again}
         </section>

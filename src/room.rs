@@ -1,6 +1,7 @@
 //! One task per room. It owns the game, so calls are judged strictly in the order they arrive.
 
 use axum::extract::ws::Utf8Bytes;
+use crate::added_words::AddedWords;
 use crate::advice::{self, Bounty, Hint, Map};
 use crate::board::{Place, PlayerId, TileId, Word, WordId};
 use crate::bot::{self, Bait, Idea, Level, Play};
@@ -9,7 +10,7 @@ use crate::clock::{ms, PauseReason};
 use crate::config::Config;
 use crate::crew::{Crew, Role};
 use crate::curses::Curse;
-use crate::dict::Dictionary;
+use crate::dict::{Dictionary, WordList};
 use crate::game::{Event, Game, Phase, Reject};
 use crate::hindsight::{self, Steal};
 use crate::lesson::{Coach, Lesson, Note, Step};
@@ -132,15 +133,27 @@ struct OpenRoom {
 }
 
 pub struct Harbor {
-    dict: Arc<Dictionary>,
+    words: Arc<WordList>,
     bait: Arc<Bait>,
     rooms: Mutex<HashMap<String, OpenRoom>>,
+    /// Picks the room codes, and everything that's left to chance in each room.
+    rng: Mutex<StdRng>,
 }
 
 impl Harbor {
-    pub fn new(dict: Arc<Dictionary>) -> Arc<Self> {
-        let bait = Arc::new(Bait::new(&dict));
-        Arc::new(Self { dict, bait, rooms: Mutex::default() })
+    pub fn new(words: Arc<WordList>) -> Arc<Self> {
+        Self::with_rng(words, StdRng::from_entropy())
+    }
+
+    /// For tests: the same seed always leads to the same games, as long as people do the same things.
+    #[doc(hidden)]
+    pub fn seeded(words: Arc<WordList>, seed: u64) -> Arc<Self> {
+        Self::with_rng(words, StdRng::seed_from_u64(seed))
+    }
+
+    fn with_rng(words: Arc<WordList>, rng: StdRng) -> Arc<Self> {
+        let bait = Arc::new(Bait::new(words.entries().iter()));
+        Arc::new(Self { words, bait, rooms: Mutex::default(), rng: Mutex::new(rng) })
     }
 
     pub fn find(&self, code: &str) -> Option<RoomHandle> {
@@ -158,9 +171,9 @@ impl Harbor {
         if from_here >= MAX_ROOMS_PER_ADDRESS {
             return Err(ErrorKind::TooManyRoomsFromAddress);
         }
-        let mut rng = rand::thread_rng();
+        let mut rng = self.rng.lock().unwrap();
         let code = loop {
-            let code: String = (0..4).map(|_| *LETTERS.choose(&mut rng).unwrap() as char).collect();
+            let code: String = (0..4).map(|_| *LETTERS.choose(&mut *rng).unwrap() as char).collect();
             if !rooms.contains_key(&code) {
                 break code;
             }
@@ -169,7 +182,7 @@ impl Harbor {
         let handle = RoomHandle { code: code.clone(), tx: tx.clone() };
         rooms.insert(code.clone(), OpenRoom { handle: handle.clone(), opened_by: address });
         let harbor = self.clone();
-        let room = Room::new(code.clone(), self.dict.clone(), self.bait.clone(), tx);
+        let room = Room::new(code.clone(), self.words.clone(), self.bait.clone(), tx, split(&mut rng));
         tokio::spawn(async move {
             // Run inside its own task so that even a panic removes the room from the list.
             let _ = tokio::spawn(room.run(rx)).await;
@@ -177,6 +190,11 @@ impl Harbor {
         });
         Ok(handle)
     }
+}
+
+/// A new source of chance for something that runs on its own, so that its timing changes nothing for the rest.
+fn split(rng: &mut StdRng) -> StdRng {
+    StdRng::from_seed(rng.gen())
 }
 
 // ---------------------------------------------------------------------------- the room
@@ -246,12 +264,16 @@ struct Aftermath {
 
 struct Room {
     code: String,
+    /// The words that every game has.
+    words: Arc<WordList>,
+    /// For `game`, with the words that were added for it. `added_words` is for the next one.
     dict: Arc<Dictionary>,
     bait: Arc<Bait>,
     tx: mpsc::Sender<Cmd>,
     started: Instant,
     rng: StdRng,
     config: Config,
+    added_words: AddedWords,
     players: Vec<Player>,
     host: PlayerId,
     host_away_since: Option<u64>,
@@ -272,15 +294,17 @@ struct Room {
 }
 
 impl Room {
-    fn new(code: String, dict: Arc<Dictionary>, bait: Arc<Bait>, tx: mpsc::Sender<Cmd>) -> Self {
+    fn new(code: String, words: Arc<WordList>, bait: Arc<Bait>, tx: mpsc::Sender<Cmd>, rng: StdRng) -> Self {
         Self {
             code,
-            dict,
+            dict: Arc::new(Dictionary::new(words.clone(), &AddedWords::default())),
+            words,
             bait,
             tx,
             started: Instant::now(),
-            rng: StdRng::from_entropy(),
+            rng,
             config: Config::default(),
+            added_words: AddedWords::default(),
             players: vec![],
             host: PlayerId(0), // Nobody yet.
             host_away_since: None,
@@ -570,7 +594,7 @@ impl Room {
             ClientMsg::Claim { word } if step.is_some_and(|s| !matches!(s, Some(Step::Call(..)))) => {
                 self.refuse(id, &word, Reject::Paused, false);
             }
-            ClientMsg::Config { .. } | ClientMsg::Enlist { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::NameCrew { .. }
+            ClientMsg::Config { .. } | ClientMsg::AddedWords { .. } | ClientMsg::Enlist { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::NameCrew { .. }
                 if self.coach.is_some() => {}
             ClientMsg::Fish => {
                 if let Some(events) = self.game.as_mut().and_then(|g| g.fish(id, now)) {
@@ -606,6 +630,12 @@ impl Room {
             ClientMsg::Config { config } if is_host && !playing => {
                 self.config = config.clamped();
                 self.dirty = true;
+            }
+            ClientMsg::AddedWords { text } if is_host && !playing => {
+                if let Some(added) = AddedWords::parse(&text) {
+                    self.added_words = added;
+                    self.dirty = true;
+                }
             }
             ClientMsg::AddBot { level } if is_host => {
                 const NAMES: [&str; 8] = [
@@ -643,6 +673,7 @@ impl Room {
 
     fn start(&mut self) {
         let now = self.now();
+        self.dict = Arc::new(Dictionary::new(self.words.clone(), &self.added_words));
         self.game = Some(match &mut self.coach {
             Some(c) => {
                 *c = Coach::new(c.lesson, c.player, c.bot);
@@ -1037,14 +1068,14 @@ impl Room {
             return;
         }
         let (dict, bait) = (self.dict.clone(), self.bait.clone());
-        let (tx, version) = (self.tx.clone(), self.version);
+        let (tx, version, mut rng) = (self.tx.clone(), self.version, split(&mut self.rng));
         tokio::task::spawn_blocking(move || {
             for survey in surveys {
                 let (crew, finds) = (survey.crew, survey.look(&dict));
                 let _ = tx.blocking_send(Cmd::Finds { crew, version, finds });
             }
             for (player, level, sight) in thinkers {
-                let idea = bot::look(&dict, &bait, &sight, player, level, &mut rand::thread_rng());
+                let idea = bot::look(&dict, &bait, &sight, player, level, &mut rng);
                 let _ = tx.blocking_send(Cmd::BotIdea { player, version, idea });
             }
         });
@@ -1310,15 +1341,17 @@ impl Room {
             RoomEvent::Game(e) => self.game.as_ref().map(|g| RoomEventView::Game(event_view(e, g))),
             &RoomEvent::People { kind, player } => Some(RoomEventView::People { kind, player }),
         };
+        let stage = match &self.game {
+            None => Stage::Lobby,
+            Some(g) if g.phase == Phase::Over => Stage::Over,
+            Some(_) => Stage::Playing,
+        };
         State {
             coach: self.coach.as_ref().map(|c| self.coach_view(c)),
             host: self.host,
-            stage: match &self.game {
-                None => Stage::Lobby,
-                Some(g) if g.phase == Phase::Over => Stage::Over,
-                Some(_) => Stage::Playing,
-            },
+            stage,
             config: &self.config,
+            added_words: (stage != Stage::Playing).then_some(&self.added_words),
             players: self
                 .players
                 .iter()
@@ -1526,9 +1559,34 @@ mod tests {
     use super::*;
 
     fn test_room(tx: mpsc::Sender<Cmd>) -> Room {
-        let dict = Arc::new(Dictionary::embedded());
-        let bait = Arc::new(Bait::new(&dict));
-        Room::new("TEST".into(), dict, bait, tx)
+        let words = Arc::new(WordList::embedded());
+        let bait = Arc::new(Bait::new(words.entries().iter()));
+        Room::new("TEST".into(), words, bait, tx, StdRng::seed_from_u64(1))
+    }
+
+    #[tokio::test]
+    async fn added_words_count_in_the_next_game_and_leave_the_last_one_alone() {
+        let (tx, _rx) = mpsc::channel(64);
+        let mut room = test_room(tx);
+        let (out, _states) = mpsc::channel(64);
+        let ann = room.join("Ann", None, out.clone()).unwrap().player;
+        let bob = room.join("Bob", None, out).unwrap().player;
+        let add = |room: &mut Room, player, text: &str| room.message(player, ClientMsg::AddedWords { text: text.into() });
+        add(&mut room, bob, "blorp");
+        add(&mut room, ann, "yeet, yeety");
+        room.start();
+        room.game.as_mut().unwrap().put_in_pot("yeetyblorp");
+        assert!(matches!(room.claim(bob, "blorp"), Err(Reject::NotAWord)), "only the host adds words");
+        add(&mut room, ann, "blorp");
+        assert!(room.claim(bob, "yeet").is_ok(), "the list can't change during a game");
+        assert!(room.state(None).added_words.is_none());
+
+        let now = room.now();
+        room.game.as_mut().unwrap().finish(now);
+        add(&mut room, ann, "blorp");
+        assert!(room.dict.contains("yeet") && !room.dict.contains("blorp"), "the results are about the last game");
+        room.start();
+        assert!(!room.dict.contains("yeet") && room.dict.contains("blorp"));
     }
 
     /// Ann gets every tool, and Bob a curse.

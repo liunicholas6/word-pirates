@@ -1,7 +1,7 @@
 //! The settings of a game.
 
 use crate::curses::{Amount, Curse};
-use crate::dict::FormRule;
+use crate::dict::{FormRule, SHORTEST_WORD};
 use crate::letters::Counts;
 use crate::party::known;
 use crate::tools::Tool;
@@ -76,7 +76,7 @@ impl Config {
         self.tiles = self.tiles.clamp(SHORTEST_GAME as u16, longest as u16);
         self.fish_secs = self.fish_secs.clamp(2, 60);
         self.last_call_secs = self.last_call_secs.clamp(3, 60);
-        self.min_len = self.min_len.clamp(3, 6);
+        self.min_len = self.min_len.clamp(SHORTEST_WORD as u8, 6);
         self.curses = Curse::ALL.into_iter().filter(|c| self.curses.contains(c)).collect();
         self.tools = Tool::ALL.into_iter().filter(|t| self.tools.contains(t)).collect();
         self

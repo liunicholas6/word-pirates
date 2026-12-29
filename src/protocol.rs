@@ -1,6 +1,7 @@
 //! Messages between browser and server, as JSON over a WebSocket.
 //! `web/src/protocol.ts` mirrors this file.
 
+use crate::added_words::AddedWords;
 use crate::board::{Board, PlayerId, TileId, Word, WordId};
 use crate::bot::{Level, Play};
 use crate::config::Config;
@@ -43,6 +44,8 @@ pub enum ClientMsg {
     // Host only:
     Start,
     Config { config: Config },
+    /// Add the words in this text to the next game's dictionary, instead of the ones added before.
+    AddedWords { text: String },
     AddBot { level: Level },
     Remove { player: PlayerId },
     EndGame,
@@ -87,6 +90,8 @@ pub struct State<'a> {
     pub host: PlayerId,
     pub stage: Stage,
     pub config: &'a Config,
+    /// The words added for the next game. Left out while one is being played, because the list can be long.
+    pub added_words: Option<&'a AddedWords>,
     pub players: Vec<PlayerView>,
     pub game: Option<GameView<'a>>,
     pub coach: Option<CoachView>,

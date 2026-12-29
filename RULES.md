@@ -37,6 +37,11 @@ The word-form rule sets what a steal can't be:
 "The same word plus an S" goes by spelling alone, so it also stops PRINCES from becoming PRINCESS. BOX can
 still become BOXES.
 
+The host can also paste a list of words, which are added to the dictionary for that match. Everyone can read the
+list before the game and call the words on it. Bots and pirate tools treat them as everyday words. The word-form rule
+covers them too: a word that the dictionary doesn't know counts as a form of another if it's that word with a common
+ending, such as YEETED or YEETER after YEET.
+
 When the game ends, the results and the setup of the next game are on one screen. Whatever changes there,
 from settings to crews, leaves the results as they are. Click any word to see the best known words that could
 have stolen it, and for how long each was possible.
