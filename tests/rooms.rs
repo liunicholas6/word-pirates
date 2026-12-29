@@ -526,6 +526,7 @@ impl Secrets {
         assert!(fog > 0 || !rest.to_string().contains('?'), "nothing is hidden without Fog");
         // Somebody may well call FOG or MAP.
         rest["game"]["log"].take();
+        rest["game"]["queued"]["word"].take();
         let rest = rest.to_string();
         for secret in ["ballast", "fog", "rum", "stacks", "bounties", "map"] {
             assert!(!rest.contains(&format!("\"{secret}")), "{secret} in {rest}");
