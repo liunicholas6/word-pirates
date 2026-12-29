@@ -237,9 +237,18 @@ async fn crews_are_made_in_the_lobby() {
     let s = ann.until("over", |s| s["stage"] == "over").await;
     assert_eq!(captains(&s), [a, b, b]);
     assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 2);
-    ann.say(ClientMsg::ToLobby).await;
+    // The next game's crews can change at once, but the results keep the ones that played.
     ann.say(enlist(bot, bot)).await;
-    ann.until("the bot is its own captain again", |s| captains(s) == [a, b, bot]).await;
+    bob.say(ClientMsg::NameCrew { name: "Bob's Buccaneers".into() }).await;
+    ann.say(ClientMsg::Config { config: Config { tiles: 50, ..Config::default() } }).await;
+    let s = ann.until("a different setup", |s| s["config"]["tiles"] == 50).await;
+    assert_eq!((captains(&s), &s["players"][1]["crew_name"]), (vec![a, b, bot], &json!("Bob's Buccaneers")));
+    let cast = &s["game"]["cast"];
+    assert_eq!((&cast[1]["crew_name"], &cast[2]["crew"]), (&json!("Bob's Bandits"), &json!(b)));
+    // Whoever leaves now is gone from the next game, not from the results.
+    bob.say(ClientMsg::Leave).await;
+    let s = ann.until("bob leaves", |s| captains(s) == [a, bot]).await;
+    assert_eq!((&s["stage"], s["game"]["cast"].as_array().unwrap().len()), (&json!("over"), 3));
 }
 
 #[tokio::test(start_paused = true)]
@@ -265,7 +274,6 @@ async fn a_lackey_takes_over_when_the_captain_goes() {
     let s = ann.until("cat left", |s| s["players"][2]["left"] == true).await;
     assert_eq!((captains(&s), &s["players"][2]["crew_name"]), (vec![a, a, c, c], &json!("Bandits")));
     ann.say(ClientMsg::EndGame).await;
-    ann.say(ClientMsg::ToLobby).await;
     let s = ann.until("dan takes over", |s| captains(s) == [a, a, d]).await;
     assert_eq!(s["players"][2]["crew_name"], "Bandits");
 }
@@ -318,8 +326,7 @@ async fn leaving_mid_game_keeps_words_in_play() {
     ann.say(ClientMsg::EndGame).await;
     let s = ann.until("over", |s| s["stage"] == "over").await;
     assert_eq!(s["game"]["standings"].as_array().unwrap().len(), 3);
-    ann.say(ClientMsg::ToLobby).await;
-    let s = ann.until("lobby", |s| s["stage"] == "lobby").await;
+    assert_eq!(s["game"]["cast"].as_array().unwrap().len(), 3);
     assert_eq!(s["players"].as_array().unwrap().len(), 2);
 }
 
@@ -672,8 +679,6 @@ async fn bots_play_whole_games_and_better_bots_win() {
             claims.len(), s["game"]["pot"].as_array().unwrap().len(), t.elapsed().as_secs(), s["game"]["missed"]
         );
         assert!(claims.len() > 10 && steals > 0);
-        ann.say(ClientMsg::ToLobby).await;
-        ann.until("lobby", |s| s["stage"] == "lobby").await;
     }
     assert!(totals[2] > totals[1] && totals[1] > totals[0], "{totals:?}");
 }

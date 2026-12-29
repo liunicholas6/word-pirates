@@ -96,15 +96,16 @@ The word-form rule sets what a steal can't be:
 "The same word plus an S" goes by spelling alone, so it also stops PRINCES from becoming PRINCESS. BOX can
 still become BOXES.
 
-When the game ends, click any word to see the best known words that could have stolen it, and for how
-long each was possible.
+When the game ends, the results and the setup of the next game are on one screen. Whatever changes there,
+from settings to crews, leaves the results as they are. Click any word to see the best known words that could
+have stolen it, and for how long each was possible.
 
 If you lose your connection, reopen the page to get your seat back. Your words can be stolen while
 you're away. People can also join a game that has already started.
 
 ## Pirate crews
 
-Everyone is in a crew, and starts as the captain of a crew of one. In the room, before a game, you can name
+Everyone is in a crew, and starts as the captain of a crew of one. Between games you can name
 your crew, or give it up and become somebody else's lackey. The host can choose for anyone, bots too. Crews can
 be of any size. If a captain leaves, their first lackey takes over. Somebody who joins during a game picks a crew
 on their way in, or starts their own, and keeps to it until the game is over. It's a way for somebody who

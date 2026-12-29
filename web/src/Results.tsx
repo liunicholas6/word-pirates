@@ -3,25 +3,27 @@ import { crewColor, crewName, membersOf, standsOut, together, winLine } from "./
 import { PlayerFlag } from "./flags";
 import { CurseIcon } from "./icons";
 import { LESSONS } from "./lesson";
+import { Invitation, Roster, Settings } from "./Lobby";
 import type { Table } from "./main";
 import { CURSES } from "./party";
 import type { Claim, Curse, Sailor, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
-export function Results({ you, state, steals, send, leave }: Table) {
+/** How the last game went, and what the next one will be like. */
+export function Results({ you, code, state, steals, send, leave }: Table) {
   const game = state.game!;
   const [asked, setAsked] = useState<number | null>(null);
-  const who = (id: number) => state.players.find((p) => p.id === id);
-  const name = (id: number) => (id === you ? "You" : (who(id)?.name ?? "Someone"));
+  const cast = game.cast;
+  const name = (id: number) => (id === you ? "You" : (cast.find((p) => p.id === id)?.name ?? "Someone"));
   const standings = game.standings ?? [];
   const winners = standings.filter((s) => s.rank === 1 && s.score > 0);
-  const host = state.host === you;
+  const host = state.players.find((p) => p.id === state.host);
   const marks = new Map(game.marks);
 
-  const stolen = (c: Claim) => c.took.filter((t) => !together(state.players, t.owner, c.player)).reduce((n, t) => n + t.word.length, 0);
+  const stolen = (c: Claim) => c.took.filter((t) => !together(cast, t.owner, c.player)).reduce((n, t) => n + t.word.length, 0);
   const heist = game.claims.reduce<Claim | null>((best, c) => (stolen(c) > (best ? stolen(best) : 0) ? c : best), null);
   const thefts = (id: number) => game.claims.filter((c) => c.player === id && stolen(c) > 0).length;
-  const [thief] = [...state.players].sort((a, b) => thefts(b.id) - thefts(a.id));
+  const [thief] = [...cast].sort((a, b) => thefts(b.id) - thefts(a.id));
 
   const ask = (id: number) => {
     setAsked(asked === id ? null : id);
@@ -72,12 +74,17 @@ export function Results({ you, state, steals, send, leave }: Table) {
     ? "Nobody called a word"
     : winners.length > 1
       ? "It's a tie"
-      : winLine(winner.crew, you, state.players);
+      : winLine(winner.crew, you, cast);
+
+  /** At the top, and again below the setup, which is long. */
+  const again = host?.id === you
+    ? <button class="button main" onClick={() => send({ t: "start" })}>Play again</button>
+    : <p>{host?.name} can start another game.</p>;
 
   return (
-    <main class="results">
+    <main class={`results ${state.coach ? "" : "ready"}`}>
       <header>
-        <div class="flags">{winners.flatMap((w) => membersOf(w.crew, state.players)).map((p) => <PlayerFlag key={p.id} flag={p.flag} size={72} />)}</div>
+        <div class="flags">{winners.flatMap((w) => membersOf(w.crew, cast)).map((p) => <PlayerFlag key={p.id} flag={p.flag} size={72} />)}</div>
         <h1>{title}</h1>
         <div class="actions">
           {state.coach ? (
@@ -85,30 +92,24 @@ export function Results({ you, state, steals, send, leave }: Table) {
               {state.coach.lesson === "basics" && <button class="button main" onClick={() => send({ t: "learn", name: "", lesson: "party" })}>{LESSONS.party.name}</button>}
               <button class={`button ${state.coach.lesson === "party" ? "main" : ""}`} onClick={() => send({ t: "start" })}>Take this lesson again</button>
             </>
-          ) : host ? (
-            <>
-              <button class="button main" onClick={() => send({ t: "start" })}>Play again</button>
-              <button class="button" onClick={() => send({ t: "to_lobby" })}>Change settings</button>
-            </>
-          ) : (
-            <p>{who(state.host)?.name} can start another game.</p>
-          )}
+          ) : again}
+          {!state.coach && <a class="button" href="#next">Set up the next game</a>}
           <button class="button" onClick={leave}>{state.coach ? "Finish" : "Leave room"}</button>
         </div>
       </header>
 
-      <section>
+      <section class="hands">
         {game.words.length > 0 && <p class="tip">{matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a word to see how it could have been stolen.</p>}
         <ol class="standings">
           {standings.map((s) => (
             <li key={s.crew}>
-              {standsOut(s.crew, state.players) && (
-                <div class={`row crewrow ${crewColor(s.crew, state.players)}`}>
-                  <span class="name">{crewName(s.crew, state.players)}</span>
+              {standsOut(s.crew, cast) && (
+                <div class={`row crewrow ${crewColor(s.crew, cast)}`}>
+                  <span class="name">{crewName(s.crew, cast)}</span>
                   <span class="score">{s.score}</span>
                 </div>
               )}
-              {membersOf(s.crew, state.players).map(hand)}
+              {membersOf(s.crew, cast).map(hand)}
             </li>
           ))}
         </ol>
@@ -151,6 +152,16 @@ export function Results({ you, state, steals, send, leave }: Table) {
           </div>
         )}
       </section>
+
+      {!state.coach && (
+        <section class="next" id="next">
+          <h2>Next game</h2>
+          <Roster you={you} state={state} send={send} />
+          <Settings config={state.config} editable={host?.id === you} change={(config) => send({ t: "config", config })} />
+          <Invitation code={code} />
+          {again}
+        </section>
+      )}
     </main>
   );
 }

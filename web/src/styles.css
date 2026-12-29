@@ -398,7 +398,22 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .story > div { display: grid; gap: .5rem; justify-items: start; }
 .missed { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
 .missed .letters { --tile: 1.5rem; }
-@media (max-width: 760px) { .results { grid-template-columns: minmax(0, 1fr); gap: 2rem; } }
+/* The next game's setup stands beside the results. */
+.results.ready { max-width: 84rem; grid-template: "head next" auto "hands next" auto "story next" 1fr / minmax(0, 1.2fr) minmax(0, 1fr); }
+.results.ready > header { grid-area: head; }
+.results.ready h1 { font-size: clamp(3rem, 6vw, 5rem); }
+.ready .hands { grid-area: hands; }
+.ready .story { grid-area: story; }
+.next { grid-area: next; align-self: start; display: grid; gap: 1.75rem; padding: 1.4rem; border-radius: 14px; background: var(--shoal); }
+.next .roster select { flex-basis: 9rem; }
+.next > h2 { font: 800 2.4rem/1 var(--stencil); }
+/* Only a way down to it, for where it doesn't fit beside them. */
+.results a.button { display: none; color: inherit; text-decoration: none; }
+@media (max-width: 760px) {
+  .results { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .results.ready { grid-template: "head" "hands" "story" "next" / minmax(0, 1fr); }
+  .results a.button { display: block; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pot .tile.newest, .pot .tile.newest::before, .pot .tile.newest::after, .shake, .sunk .body, .sunk b, .bubble { animation: none; }

@@ -201,7 +201,7 @@ export interface Game {
   words: Word[];
   log: LogEntry[];
   claims: Claim[];
-  /** Cursed tiles I know about: mine and my crewmates'. */
+  /** Cursed tiles I know about: mine and my crewmates', or all of them once the game is over. */
   marks: [number, Curse][];
   /** The curses I have. */
   curses: HeldCurse[];
@@ -211,6 +211,8 @@ export interface Game {
   holders: { player: number; tool: Tool; tiles: number }[];
   /** What the game is standing still for. */
   pause: Pause | null;
+  /** Everyone who played, as they were when the game ended. */
+  cast: Sailor[];
   standings: Standing[] | null;
   missed: { word: string; swing: number; took: string[] }[];
 }
@@ -264,7 +266,7 @@ export type ClientMsg =
   | { t: "create"; name: string }
   | { t: "learn"; name: string; lesson: Lesson }
   | { t: "join"; code: string; name: string; token?: string }
-  | { t: "fish" | "leave" | "start" | "end_game" | "to_lobby" }
+  | { t: "fish" | "leave" | "start" | "end_game" }
   | { t: "claim"; word: string }
   | { t: "choose"; way: number }
   | { t: "steals"; word: number }

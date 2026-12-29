@@ -35,10 +35,10 @@ pub enum ClientMsg {
     Leave,
     /// After the game: how could this word have been stolen?
     Steals { word: WordId },
-    /// In the lobby: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
+    /// Between games: make a player a lackey in somebody's crew, or the captain of their own. For oneself,
     /// or anyone if it's the host who asks. Somebody who joins during a game picks their crew once.
     Enlist { player: PlayerId, crew: Crew },
-    /// In the lobby: a captain names their crew.
+    /// Between games: a captain names their crew.
     NameCrew { name: String },
     // Host only:
     Start,
@@ -46,7 +46,6 @@ pub enum ClientMsg {
     AddBot { level: Level },
     Remove { player: PlayerId },
     EndGame,
-    ToLobby,
 }
 
 #[derive(Debug, Serialize)]
@@ -148,6 +147,8 @@ pub struct GameView<'a> {
     pub holders: Vec<HolderView>,
     /// What the game is standing still for.
     pub pause: Option<PauseView<'a>>,
+    /// Everyone who played, as they were when the game ended. The room moves on, but the results don't.
+    pub cast: &'a [SailorView],
     pub standings: Option<Vec<Standing>>,
     pub missed: &'a [Play],
 }

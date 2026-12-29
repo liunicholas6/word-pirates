@@ -224,6 +224,8 @@ enum RoomEvent {
 
 /// What there is to tell about a game once it's over.
 struct Aftermath {
+    /// Everyone who played, as they were when it ended. After that, people go and crews change.
+    cast: Vec<SailorView>,
     /// Words that nobody spotted.
     missed: Vec<Play>,
     /// Answers to "how could this have been stolen?", worked out once each.
@@ -397,7 +399,7 @@ impl Room {
     fn vacate(&mut self, id: PlayerId) {
         let now = self.now();
         match self.game.as_mut() {
-            Some(g) if g.has_place(id) => {
+            Some(g) if g.phase != Phase::Over && g.has_place(id) => {
                 g.remove_player(id, now);
                 if let Some(p) = self.player(id) {
                     p.left = true;
@@ -551,7 +553,7 @@ impl Room {
             ClientMsg::Claim { word } if step.is_some_and(|s| !matches!(s, Some(Step::Call(..)))) => {
                 self.refuse(id, &word, Reject::Paused, false);
             }
-            ClientMsg::Config { .. } | ClientMsg::Enlist { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::ToLobby
+            ClientMsg::Config { .. } | ClientMsg::Enlist { .. } | ClientMsg::AddBot { .. } | ClientMsg::Remove { .. } | ClientMsg::NameCrew { .. }
                 if self.coach.is_some() => {}
             ClientMsg::Fish => {
                 if let Some(events) = self.game.as_mut().and_then(|g| g.fish(id, now)) {
@@ -573,11 +575,11 @@ impl Room {
             ClientMsg::Ready => self.ready(id),
             ClientMsg::Leave => self.vacate(id),
             ClientMsg::Steals { word } => self.explain(id, word),
-            ClientMsg::Enlist { player, crew } if (is_host || player == id) && self.game.is_none() => {
+            ClientMsg::Enlist { player, crew } if (is_host || player == id) && !playing => {
                 self.enlist(player, crew);
             }
             ClientMsg::Enlist { player, crew } if player == id && self.is_boarding(id) => self.come_aboard(id, crew),
-            ClientMsg::NameCrew { name } if self.game.is_none() => {
+            ClientMsg::NameCrew { name } if !playing => {
                 if let Some(Player { role: Role::Captain { crew_name }, .. }) = self.player(id) {
                     *crew_name = tidy_name(&name, 20);
                     self.dirty = true;
@@ -618,19 +620,12 @@ impl Room {
                     self.game_events(events);
                 }
             }
-            ClientMsg::ToLobby if is_host && self.game.is_some() && !playing => {
-                self.game = None;
-                self.aftermath = None;
-                self.forget(|p| p.left);
-                self.dirty = true;
-            }
             _ => {}
         }
     }
 
     fn start(&mut self) {
         let now = self.now();
-        self.forget(|p| p.left);
         self.game = Some(match &mut self.coach {
             Some(c) => {
                 *c = Coach::new(c.lesson, c.player, c.bot);
@@ -962,12 +957,17 @@ impl Room {
         self.board_changed();
     }
 
-    /// The game has just ended.
+    /// The game has just ended. Keep what the results show, and get the room ready for the next one.
     fn wrap_up(&mut self) {
         let Some(game) = &self.game else { return };
-        self.aftermath = Some(Aftermath { missed: bot::missed(&self.dict, &game.board, &game.config), steals: HashMap::new() });
+        self.aftermath = Some(Aftermath {
+            cast: self.players.iter().filter(|p| game.has_place(p.id)).map(|p| self.sailor(p)).collect(),
+            missed: bot::missed(&self.dict, &game.board, &game.config),
+            steals: HashMap::new(),
+        });
         let winners: Vec<Crew> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.crew).collect();
         self.players.iter_mut().filter(|p| winners.contains(&game.board.crew_of(p.id))).for_each(|p| p.wins += 1);
+        self.forget(|p| p.left);
     }
 
     /// Tiles moved: tell everyone and let the bots take another look.
@@ -1229,6 +1229,7 @@ impl Room {
                     .collect(),
                 pause: g.clock.current_pause().map(|p| PauseView { ms_left: ms(g.clock.paused_for(now)), why: pause_view(&p.why, g, viewer) }),
                 standings: over.then(|| g.standings()),
+                cast: self.aftermath.as_ref().map_or(&[], |a| &a.cast),
                 missed: self.aftermath.as_ref().map_or(&[], |a| &a.missed),
             }
         });
@@ -2343,7 +2344,7 @@ mod tests {
         let mut c = Class::new(Lesson::Basics);
         let (out, _states) = mpsc::channel(64);
         assert_eq!(c.room.join("Bob", None, out).unwrap_err(), ErrorKind::RoomFull);
-        for msg in [ClientMsg::AddBot { level: Level::Hard }, ClientMsg::ToLobby, ClientMsg::Config { config: Config::default() }] {
+        for msg in [ClientMsg::AddBot { level: Level::Hard }, ClientMsg::Config { config: Config::default() }] {
             c.say(msg);
         }
         assert_eq!((c.room.players.len(), c.game().config.tiles), (2, 60));
