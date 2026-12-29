@@ -98,20 +98,25 @@ export interface Tile {
   letter: string;
 }
 
-export interface Player {
+/** Who somebody is, and how they're doing. */
+export interface Sailor {
   id: number;
   name: string;
   flag: number;
-  bot: Level | null;
   /** Everyone is in one. Those who play for themselves are its captain and only member. */
   crew: Crew;
   /** What they named the crew they're the captain of. */
   crew_name: string | null;
+  score: number;
+}
+
+/** Somebody in the room. */
+export interface Player extends Sailor {
+  bot: Level | null;
   online: boolean;
   left: boolean;
   /** They joined during the game and still have to pick a crew. */
   boarding: boolean;
-  score: number;
   wins: number;
 }
 

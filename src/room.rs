@@ -222,6 +222,14 @@ enum RoomEvent {
     People { kind: PeopleKind, player: PlayerId },
 }
 
+/// What there is to tell about a game once it's over.
+struct Aftermath {
+    /// Words that nobody spotted.
+    missed: Vec<Play>,
+    /// Answers to "how could this have been stolen?", worked out once each.
+    steals: HashMap<WordId, Vec<Steal>>,
+}
+
 struct Room {
     code: String,
     dict: Arc<Dictionary>,
@@ -235,9 +243,8 @@ struct Room {
     host_away_since: Option<u64>,
     empty_since: Option<u64>,
     game: Option<Game>,
-    missed: Vec<Play>,
-    /// Answers to "how could this have been stolen?", worked out once each.
-    steals: HashMap<WordId, Vec<Steal>>,
+    /// Only while `game` is over.
+    aftermath: Option<Aftermath>,
     finds: HashMap<Crew, Finds>,
     /// This room is a lesson.
     coach: Option<Coach>,
@@ -263,8 +270,7 @@ impl Room {
             host_away_since: None,
             empty_since: Some(0),
             game: None,
-            missed: vec![],
-            steals: HashMap::new(),
+            aftermath: None,
             finds: HashMap::new(),
             coach: None,
             next_id: 1,
@@ -614,6 +620,7 @@ impl Room {
             }
             ClientMsg::ToLobby if is_host && self.game.is_some() && !playing => {
                 self.game = None;
+                self.aftermath = None;
                 self.forget(|p| p.left);
                 self.dirty = true;
             }
@@ -634,8 +641,7 @@ impl Room {
                 Game::with_crews(self.config.clone(), &places, self.rng.gen(), now)
             }
         });
-        self.missed.clear();
-        self.steals.clear();
+        self.aftermath = None;
         self.finds.clear();
         // Any events of the last game were about tiles that are gone now.
         self.events.retain(|e| matches!(e, RoomEvent::People { .. }));
@@ -915,9 +921,9 @@ impl Room {
     }
 
     fn explain(&mut self, id: PlayerId, word: WordId) {
-        let Some(game) = self.game.as_ref().filter(|g| g.phase == Phase::Over) else { return };
+        let (Some(game), Some(aftermath)) = (&self.game, &mut self.aftermath) else { return };
         let dict = &self.dict;
-        let steals = self.steals.entry(word).or_insert_with(|| hindsight::steals(game, dict, word, 3));
+        let steals = aftermath.steals.entry(word).or_insert_with(|| hindsight::steals(game, dict, word, 3));
         if let Some((_, out)) = self.players.iter().find(|p| p.id == id).and_then(|p| p.conn.as_ref()) {
             send(out, &ServerMsg::Steals { word, steals });
         }
@@ -940,10 +946,7 @@ impl Room {
         self.teach(&events);
         self.events.extend(events.into_iter().map(RoomEvent::Game));
         if over {
-            let game = self.game.as_ref().unwrap();
-            self.missed = bot::missed(&self.dict, &game.board, &game.config);
-            let winners: Vec<Crew> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.crew).collect();
-            self.players.iter_mut().filter(|p| winners.contains(&game.board.crew_of(p.id))).for_each(|p| p.wins += 1);
+            self.wrap_up();
         }
         let caller = claim.zip(self.game.as_ref()).map(|(word, g)| g.board.words[word].owner);
         if let (Some(word), Some(player), Some(game)) = (claim, caller, &self.game) {
@@ -957,6 +960,14 @@ impl Room {
         }
         self.check_queue(fished, caller);
         self.board_changed();
+    }
+
+    /// The game has just ended.
+    fn wrap_up(&mut self) {
+        let Some(game) = &self.game else { return };
+        self.aftermath = Some(Aftermath { missed: bot::missed(&self.dict, &game.board, &game.config), steals: HashMap::new() });
+        let winners: Vec<Crew> = game.standings().iter().filter(|s| s.rank == 1 && s.score > 0).map(|s| s.crew).collect();
+        self.players.iter_mut().filter(|p| winners.contains(&game.board.crew_of(p.id))).for_each(|p| p.wins += 1);
     }
 
     /// Tiles moved: tell everyone and let the bots take another look.
@@ -1218,7 +1229,7 @@ impl Room {
                     .collect(),
                 pause: g.clock.current_pause().map(|p| PauseView { ms_left: ms(g.clock.paused_for(now)), why: pause_view(&p.why, g, viewer) }),
                 standings: over.then(|| g.standings()),
-                missed: &self.missed,
+                missed: self.aftermath.as_ref().map_or(&[], |a| &a.missed),
             }
         });
         let seen = |e: &RoomEvent| match e {
@@ -1238,21 +1249,27 @@ impl Room {
                 .players
                 .iter()
                 .map(|p| PlayerView {
-                    id: p.id,
-                    name: &p.name,
-                    flag: p.flag,
+                    sailor: self.sailor(p),
                     bot: p.bot.as_ref().map(|b| b.level),
-                    crew: p.crew(),
-                    crew_name: p.crew_name(),
                     online: p.online(),
                     left: p.left,
                     boarding: self.is_boarding(p.id),
-                    score: self.game.as_ref().map_or(0, |g| g.board.score(p.id)),
                     wins: p.wins,
                 })
                 .collect(),
             game,
             events: self.events.iter().filter_map(seen).collect(),
+        }
+    }
+
+    fn sailor(&self, p: &Player) -> SailorView {
+        SailorView {
+            id: p.id,
+            name: p.name.clone(),
+            flag: p.flag,
+            crew: p.crew(),
+            crew_name: p.crew_name().map(str::to_string),
+            score: self.game.as_ref().map_or(0, |g| g.board.score(p.id)),
         }
     }
 

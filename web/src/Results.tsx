@@ -5,7 +5,7 @@ import { CurseIcon } from "./icons";
 import { LESSONS } from "./lesson";
 import type { Table } from "./main";
 import { CURSES } from "./party";
-import type { Claim, Curse, Player, Steal } from "./protocol";
+import type { Claim, Curse, Sailor, Steal } from "./protocol";
 import { Letters, TileFace } from "./tiles";
 
 export function Results({ you, state, steals, send, leave }: Table) {
@@ -29,7 +29,7 @@ export function Results({ you, state, steals, send, leave }: Table) {
   };
 
   /** What a player ended up with. */
-  const hand = (p: Player) => {
+  const hand = (p: Sailor) => {
     const words = game.words.filter((w) => w.owner === p.id);
     const curses = words.flatMap((w) => w.tiles.map((t) => marks.get(t.id)));
     const stacks = (curse: Curse) => curses.filter((c) => c === curse).length;

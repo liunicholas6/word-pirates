@@ -88,28 +88,36 @@ pub struct State<'a> {
     pub host: PlayerId,
     pub stage: Stage,
     pub config: &'a Config,
-    pub players: Vec<PlayerView<'a>>,
+    pub players: Vec<PlayerView>,
     pub game: Option<GameView<'a>>,
     pub coach: Option<CoachView>,
     /// What just happened, for animation and sound.
     pub events: Vec<RoomEventView>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct PlayerView<'a> {
+/// Who somebody is, and how they're doing.
+#[derive(Clone, Debug, Serialize)]
+pub struct SailorView {
     pub id: PlayerId,
-    pub name: &'a str,
+    pub name: String,
     /// Which signal flag they fly, 0 to 7.
     pub flag: u8,
-    pub bot: Option<Level>,
     pub crew: Crew,
     /// What they named the crew they're the captain of.
-    pub crew_name: Option<&'a str>,
+    pub crew_name: Option<String>,
+    pub score: usize,
+}
+
+/// Somebody in the room.
+#[derive(Debug, Serialize)]
+pub struct PlayerView {
+    #[serde(flatten)]
+    pub sailor: SailorView,
+    pub bot: Option<Level>,
     pub online: bool,
     pub left: bool,
     /// They joined during the game and still have to pick a crew.
     pub boarding: bool,
-    pub score: usize,
     pub wins: u32,
 }
 

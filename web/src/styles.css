@@ -134,7 +134,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 .link img { background: #fff; border-radius: 8px; flex: none; }
 .link p { display: grid; gap: .5rem; justify-items: start; }
 .url { font-weight: 750; color: var(--bone); overflow-wrap: anywhere; user-select: all; }
-.roster { display: grid; gap: 1.25rem; align-content: start; }
+.gathering, .roster { display: grid; gap: 1.25rem; align-content: start; }
 .roster ul { display: grid; }
 .roster > ul { gap: .8rem; }
 .roster .standout { border-left: 6px solid var(--crew); border-radius: 6px; padding-left: .8rem; }
