@@ -136,6 +136,8 @@ pub struct GameView<'a> {
     /// The tools this player and their crew have, and what those show. No other crew is told what they
     /// show.
     pub tools: Vec<ToolView>,
+    /// The word this player will take as soon as its letters are there. Nobody else is told.
+    pub queued: Option<QueuedView>,
     /// Who can use which tools: a crew's are listed for each of its members.
     pub holders: Vec<HolderView>,
     /// What the game is standing still for.
@@ -231,13 +233,9 @@ pub enum Shows {
     Spyglass {
         /// The next tile.
         next: Option<Letter>,
-        /// The word that will be taken with it.
-        queued: Option<QueuedView>,
     },
     BountyLicense {
         bounties: Vec<BountyView>,
-        /// The word that will be taken as soon as its letters are there.
-        queued: Option<QueuedView>,
     },
     TreasureMap {
         /// How many more treasures it's good for.
@@ -252,6 +250,8 @@ pub struct QueuedView {
     pub word: String,
     /// The letters it's waiting for.
     pub letters: Vec<Letter>,
+    /// The tool it was called with.
+    pub tool: Tool,
 }
 
 /// Where the Treasure Map says to look.

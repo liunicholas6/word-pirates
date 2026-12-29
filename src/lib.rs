@@ -15,6 +15,7 @@ pub mod letters;
 pub mod party;
 pub mod plan;
 pub mod protocol;
+pub mod queue;
 pub mod room;
 pub mod tools;
 pub mod web;

@@ -38,9 +38,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
   const mark = toolIn(game, "treasure_map")?.map;
   /** What my Spyglass shows. */
   const spied = toolIn(game, "spyglass")?.next ?? null;
-  /** The tool through which I've called a word that can't be made yet. */
-  const ahead = game.tools.find((t) => t.tool !== "treasure_map" && t.queued);
-  const queued = ahead && "queued" in ahead ? ahead.queued : null;
+  const queued = game.queued;
   const fresh = useFresh(game, you);
   const memory = useLearned();
   const taps = useTaps();
@@ -256,7 +254,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
           {draft ? [...draft].map((c, i) => <span class="tile" key={i} aria-hidden="true">{c}</span>) : (
             !queued && <Prompt asleep={asleep} />
           )}
-          {queued && <Waiting {...queued} tool={ahead!.tool} cancel={unqueue} />}
+          {queued && <Waiting {...queued} cancel={unqueue} />}
           {touch && <TypingBox draft={draft} setDraft={setDraft} fish={fish} />}
         </div>
         <button class="button main" disabled={!draft} onClick={(e) => (e.currentTarget.blur(), call())}>Call it</button>
@@ -388,7 +386,7 @@ function useSlots(loose: Tile[], sunk: number | null): [(Tile | null)[], () => v
 }
 
 /** The word that will be taken once its letters are there. Makes way for a word being typed where there's no room for both. */
-function Waiting({ word, letters, tool, cancel }: Queued & { tool: Tool; cancel(): void }) {
+function Waiting({ word, letters, tool, cancel }: Queued & { cancel(): void }) {
   // Where the letters it's waiting for go. If the word has more of those, any will do.
   const awaited = new Set<number>();
   for (const c of letters) {

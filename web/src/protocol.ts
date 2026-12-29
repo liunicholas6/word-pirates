@@ -47,8 +47,8 @@ export type HeldTool = {
   /** How many tiles until it's gone. */
   tiles: number;
 } & (
-  | { tool: "spyglass"; /** The next tile. */ next: string | null; /** The word I'll take with it. */ queued: Queued | null }
-  | { tool: "bounty_license"; bounties: Bounty[]; /** The word I'll take as soon as its letters are there. */ queued: Queued | null }
+  | { tool: "spyglass"; /** The next tile. */ next: string | null }
+  | { tool: "bounty_license"; bounties: Bounty[] }
   | { tool: "treasure_map"; /** How many treasures it's still good for. */ left: number; map: TreasureMap | null }
 );
 
@@ -57,6 +57,8 @@ export interface Queued {
   word: string;
   /** The letters it's waiting for. */
   letters: string[];
+  /** The tool I called it with. */
+  tool: Tool;
 }
 
 export interface TreasureMap {
@@ -202,6 +204,8 @@ export interface Game {
   curses: HeldCurse[];
   /** The tools that my crew has, and what they show. */
   tools: HeldTool[];
+  /** The word I'll take as soon as its letters are there. */
+  queued: Queued | null;
   /** Who can use which tools. A crew's are listed for each of its members. */
   holders: { player: number; tool: Tool; tiles: number }[];
   /** What the game is standing still for. */

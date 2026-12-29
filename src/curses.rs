@@ -5,7 +5,7 @@
 //! tile when the word is taken, and that's the only way to be rid of it. A crewmate can take it too.
 
 use crate::board::{PlayerId, Tile, TileId, WordId};
-use crate::game::{Game, Phase};
+use crate::game::{Game, Phase, Reject};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -170,6 +170,14 @@ impl Game {
     /// The shortest word Ballast lets `player` call, if they have any.
     pub fn ballast(&self, player: PlayerId) -> Option<u8> {
         ballast_min(self.stacks(player, Curse::Ballast)).map(|min| min.max(self.config.min_len))
+    }
+
+    /// Whether Ballast lets `player` call `word`.
+    pub(crate) fn long_enough(&self, player: PlayerId, word: &str) -> Result<(), Reject> {
+        match self.ballast(player) {
+            Some(min) if word.len() < min as usize => Err(Reject::Ballast { min }),
+            _ => Ok(()),
+        }
     }
 
     /// Words hidden from `player` by Fog: the oldest of the opponents', whoever holds them.

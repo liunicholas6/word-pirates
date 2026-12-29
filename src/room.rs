@@ -16,7 +16,8 @@ use crate::lesson::{Coach, Lesson, Note, Step};
 use crate::letters::{Counts, Letter};
 use crate::party::{how_known, Sight};
 use crate::protocol::*;
-use crate::tools::{Dropped, HeldTool, Tool, WaitsFor};
+use crate::queue::{Dropped, WaitsFor};
+use crate::tools::{HeldTool, Tool};
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -1211,6 +1212,7 @@ impl Room {
                 marks: known.chain(loose).filter_map(mark).collect(),
                 curses: viewer.map_or(vec![], |v| curses(g, v)),
                 tools: viewer.map_or(vec![], |v| self.tools(g, v)),
+                queued: viewer.and_then(|v| queued(g, v)),
                 holders: g
                     .turn_order()
                     .flat_map(|player| g.tools(player).iter().map(move |t| (player, t)))
@@ -1286,27 +1288,11 @@ impl Room {
     fn tools(&self, g: &Game, player: PlayerId) -> Vec<ToolView> {
         let crew = g.board.crew_of(player);
         let found = self.finds.get(&crew);
-        let queued = |waits: fn(&WaitsFor) -> bool| {
-            let q = g.queued(player).filter(|q| waits(&q.waits_for))?;
-            let letters = match q.waits_for {
-                WaitsFor::NextTile => g.next_tile().into_iter().collect(),
-                WaitsFor::LettersFor(target) => g.board.letters_added(&q.word, target)?.letters().collect(),
-            };
-            Some(QueuedView { word: q.word.clone(), letters })
-        };
         let view = |t: &HeldTool| ToolView {
             tiles: t.until - g.drawn(),
             shows: match t.tool {
-                Tool::Spyglass => Shows::Spyglass {
-                    next: g.next_tile(),
-                    queued: queued(|w| matches!(w, WaitsFor::NextTile)),
-                },
-                Tool::BountyLicense => {
-                    Shows::BountyLicense {
-                        bounties: found.map_or(vec![], |f| bounties(g, crew, &f.bounties)),
-                        queued: queued(|w| matches!(w, WaitsFor::LettersFor(_))),
-                    }
-                }
+                Tool::Spyglass => Shows::Spyglass { next: g.next_tile() },
+                Tool::BountyLicense => Shows::BountyLicense { bounties: found.map_or(vec![], |f| bounties(g, crew, &f.bounties)) },
                 Tool::TreasureMap => Shows::TreasureMap {
                     left: t.treasures.unwrap_or(0),
                     map: found.and_then(|f| self.map(g, crew, &f.map)),
@@ -1352,6 +1338,16 @@ fn curses(g: &Game, player: PlayerId) -> Vec<CurseView> {
         asleep: g.asleep(player).filter(|_| curse == Curse::Rum),
     };
     Curse::ALL.into_iter().map(view).filter(|c| c.stacks > 0).collect()
+}
+
+/// The word `player` has waiting, and the letters it still needs.
+fn queued(g: &Game, player: PlayerId) -> Option<QueuedView> {
+    let q = g.queued(player)?;
+    let letters = match q.waits_for {
+        WaitsFor::NextTile => g.next_tile().into_iter().collect(),
+        WaitsFor::LettersFor(target) => g.board.letters_added(&q.word, target)?.letters().collect(),
+    };
+    Some(QueuedView { word: q.word.clone(), letters, tool: q.waits_for.tool() })
 }
 
 /// A name that people typed, without odd characters and cut to size, if there's anything left of it.
@@ -1948,7 +1944,7 @@ mod tests {
         t.room.claim(ann, "cares").unwrap_err();
         assert_eq!(t.queued(), None);
         t.room.claim(ann, "races").unwrap();
-        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains(r#""queued":{"word":"races","letters":["s"]}"#);
+        let sees = |t: &Lookout, p| serde_json::to_string(&t.room.state(Some(p))).unwrap().contains(r#""queued":{"word":"races","letters":["s"],"tool":"bounty_license"}"#);
         assert_eq!((sees(&t, ann), sees(&t, bob)), (true, false), "it's a secret");
         t.fish();
         t.fish();

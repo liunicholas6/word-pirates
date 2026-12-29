@@ -1,6 +1,6 @@
 //! Party mode: curses for whoever holds them (`curses.rs`), and pirate tools for whoever is behind
 //! (`tools.rs`). The two have nothing to do with each other, except that both change what a player
-//! gets to see.
+//! gets to see. Words that wait for something are in `queue.rs`.
 
 use crate::board::{Board, PlayerId, TileId, Word, WordId};
 use crate::config::Config;
@@ -10,6 +10,7 @@ use crate::dict::{Dictionary, FormRule};
 use crate::game::Game;
 use crate::letters::{Counts, Letter};
 use crate::plan::{Plan, Planner};
+use crate::queue::Queue;
 use crate::tools::Tools;
 use rand::rngs::StdRng;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -17,6 +18,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 pub struct Party {
     pub naps: Naps,
     pub tools: Tools,
+    pub queue: Queue,
 }
 
 impl Party {
@@ -24,12 +26,12 @@ impl Party {
         if !config.party || config.curses.is_empty() && config.tools.is_empty() {
             return None;
         }
-        Some(Self { naps: Naps::default(), tools: Tools::new(config, rng) })
+        Some(Self { naps: Naps::default(), tools: Tools::new(config, rng), queue: Queue::default() })
     }
 
     /// Nothing is left to chance in a lesson: each tool comes in turn.
     pub(crate) fn for_lesson(student: PlayerId, tiles: u16) -> Self {
-        Self { naps: Naps::default(), tools: Tools::for_lesson(student, tiles) }
+        Self { naps: Naps::default(), tools: Tools::for_lesson(student, tiles), queue: Queue::default() }
     }
 }
 
