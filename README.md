@@ -9,8 +9,7 @@ link. If nobody has played for a while, the page takes about a minute to wake up
 
 ## Why play this instead of Pilfer?
 
-- **Everyone can play.** A room holds 8 players, where Pilfer stops at 4. If you're short of people, add bots, from
-  easy to hard.
+- **Everyone can play.** A room holds up to 8 players. If you're short of people, add bots, from easy to hard.
 - **You can team up.** Join a friend's pirate crew and win or lose together. Someone who would never win alone can be
   the sidekick of someone who might.
 - **You have to earn a steal.** Pilfer lets you turn TILE into TILED. Here, a steal has to be a really different word:
