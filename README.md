@@ -11,7 +11,7 @@ link. If nobody has played for a while, the page takes about a minute to wake up
 
 - **Everyone can play.** A room holds up to 8 players. If you're short of people, add bots, from easy to hard.
 - **Build your own bag.** Pick the tiles of Bananagrams or Scrabble, or a bag that matches how often each letter turns
-  up in English. Or set how many there are of each letter yourself, and see who copes with 20 Vs.
+  up in English. Or set how many there are of each letter yourself, and see who copes with no Es.
 - **Add your own words.** Paste in a list, and everyone can play those words for the match: your friends' names, your
   team's jargon, or the word you always say should be in the dictionary. The bots learn them too, and will use them
   against you.
