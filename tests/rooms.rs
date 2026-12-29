@@ -8,7 +8,7 @@ use word_pirates::board::{PlayerId, WordId};
 use word_pirates::bot::Level;
 use word_pirates::config::Config;
 use word_pirates::crew::Crew;
-use word_pirates::dict::Dictionary;
+use word_pirates::dict::{Dictionary, WordList};
 use word_pirates::letters::Counts;
 use word_pirates::protocol::{ClientMsg, ErrorKind};
 use word_pirates::room::*;
@@ -19,8 +19,8 @@ fn harbor() -> Arc<Harbor> {
 
 /// The same seed always leads to the same games.
 fn seeded_harbor(seed: u64) -> Arc<Harbor> {
-    static D: OnceLock<Arc<Dictionary>> = OnceLock::new();
-    Harbor::seeded(D.get_or_init(|| Arc::new(Dictionary::embedded())).clone(), seed)
+    static D: OnceLock<Arc<WordList>> = OnceLock::new();
+    Harbor::seeded(D.get_or_init(|| Arc::new(WordList::embedded())).clone(), seed)
 }
 
 struct Client {
@@ -568,7 +568,7 @@ fn party_secrets_stay_with_their_holder_in_many_games() {
 async fn play_cursed_games(seed: u64) {
     use word_pirates::curses::Amount;
     let dict = Dictionary::embedded();
-    let common: Vec<_> = dict.entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
+    let common: Vec<_> = dict.entries().filter(|e| e.frequency >= 40 && e.text.len() <= 7).collect();
     let room = seeded_harbor(seed).open(None).unwrap();
     let mut ann = Client::join(&room, "Ann").await;
     let mut bob = Client::join(&room, "Bob").await;

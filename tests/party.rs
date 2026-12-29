@@ -541,7 +541,7 @@ fn hindsight_follows_the_form_rule_but_lists_each_root_once() {
 fn party_games_hold_together() {
     use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
     let common: Vec<&str> =
-        dict().entries().iter().filter(|e| e.frequency >= 40 && e.text.len() <= 7).map(|e| &*e.text).collect();
+        dict().entries().filter(|e| e.frequency >= 40 && e.text.len() <= 7).map(|e| &*e.text).collect();
     let mut seen = HashSet::new();
     let mut refused = HashSet::new();
     let mut bot_calls = 0;

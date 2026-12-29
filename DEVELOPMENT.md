@@ -79,6 +79,7 @@ Deleting `bake` there would let BAKER steal BAKE. For lasting corrections, add a
 | `src/bag.rs` | The tiles that are still to be fished |
 | `src/letters.rs` | Letters, and how many there are of each |
 | `src/dict.rs` | Word list and word forms |
+| `src/added_words.rs` | The words that the host adds for a match |
 | `src/crew.rs` | Pirate crews: who wins or loses with whom |
 | `src/party.rs` | Party mode: what a player gets to see |
 | `src/curses.rs` | The curses |

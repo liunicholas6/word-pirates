@@ -150,7 +150,7 @@ fn play(dict: &Dictionary, tiles: &str, lesson: Lesson, learner: Level, laps: u6
 
 /// The same for each order of the tiles.
 fn play_all(dict: &Dictionary, orders: &[&str], lesson: Lesson, learner: Level, laps: u64) -> Vec<Lap> {
-    let bait = Bait::new(dict);
+    let bait = Bait::new(dict.entries());
     let n = laps as usize;
     let all = on_all_cores(orders.len() * n, |i| lap(dict, &bait, orders[i / n], lesson, learner, (i % n) as u64));
     all.chunks(n).map(mean).collect()
