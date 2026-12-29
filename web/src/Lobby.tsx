@@ -144,7 +144,7 @@ export function Lobby({ you, code, state, send, leave }: Table) {
         </div>
       </section>
 
-      <Settings config={state.config} editable={host} change={(config) => send({ t: "config", config })} />
+      <Settings state={state} editable={host} send={send} />
     </main>
   );
 }
@@ -156,8 +156,9 @@ const FORM_RULES: Record<FormRule, string> = {
   unrestricted: "BAKE can become BAKED, BAKES or BAKER.",
 };
 
-export function Settings({ config, editable, change }: { config: Config; editable: boolean; change(c: Config): void }) {
-  const set = (part: Partial<Config>) => change({ ...config, ...part });
+export function Settings({ state, editable, send }: Pick<Table, "state" | "send"> & { editable: boolean }) {
+  const { config } = state;
+  const set = (part: Partial<Config>) => send({ t: "config", config: { ...config, ...part } });
   const most = config.replacement ? 300 : BAG_SIZE[config.tile_set];
 
   const number = (label: string, key: "tiles" | "fish_secs" | "last_call_secs" | "min_len", min: number, max: number, unit: string, step = 1) => (

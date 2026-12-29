@@ -7,6 +7,9 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
+/// No game has shorter words than this.
+pub const SHORTEST_WORD: usize = 3;
+
 /// A word's letter counts and then its length, padded so that the compiler can compare them all at once.
 struct Row([u8; 32]);
 
@@ -55,6 +58,11 @@ enum Forms {
 }
 
 impl Entry {
+    /// A word that the prepared data doesn't have.
+    fn unlisted(word: &str, frequency: u8) -> Self {
+        Self { text: word.into(), counts: Counts::of(word), frequency, forms: Forms::Guessed }
+    }
+
     /// Every word that the prepared data gives as a root of this one.
     fn listed_roots(&self) -> impl Iterator<Item = &Box<str>> {
         let (inflections, relatives): (&[_], &[_]) = match &self.forms {
@@ -127,16 +135,11 @@ impl WordList {
         let mut wanted: std::collections::BTreeSet<String> = list
             .lines()
             .map(|l| l.trim().to_ascii_lowercase())
-            .filter(|w| w.len() >= 3 && w.bytes().all(|b| b.is_ascii_lowercase()))
+            .filter(|w| w.len() >= SHORTEST_WORD && w.bytes().all(|b| b.is_ascii_lowercase()))
             .collect();
         let mut entries: Vec<Entry> =
             self.entries.into_iter().filter(|e| wanted.remove(&*e.text)).collect();
-        entries.extend(wanted.into_iter().map(|w| Entry {
-            counts: Counts::of(&w),
-            text: w.into(),
-            frequency: 0,
-            forms: Forms::Guessed,
-        }));
+        entries.extend(wanted.iter().map(|w| Entry::unlisted(w, 0)));
         Self::from_entries(entries)
     }
 
