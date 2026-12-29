@@ -124,12 +124,24 @@ pub struct Harbor {
     dict: Arc<Dictionary>,
     bait: Arc<Bait>,
     rooms: Mutex<HashMap<String, OpenRoom>>,
+    /// Picks the room codes, and everything that's left to chance in each room.
+    rng: Mutex<StdRng>,
 }
 
 impl Harbor {
     pub fn new(dict: Arc<Dictionary>) -> Arc<Self> {
+        Self::with_rng(dict, StdRng::from_entropy())
+    }
+
+    /// For tests: the same seed always leads to the same games, as long as people do the same things.
+    #[doc(hidden)]
+    pub fn seeded(dict: Arc<Dictionary>, seed: u64) -> Arc<Self> {
+        Self::with_rng(dict, StdRng::seed_from_u64(seed))
+    }
+
+    fn with_rng(dict: Arc<Dictionary>, rng: StdRng) -> Arc<Self> {
         let bait = Arc::new(Bait::new(&dict));
-        Arc::new(Self { dict, bait, rooms: Mutex::default() })
+        Arc::new(Self { dict, bait, rooms: Mutex::default(), rng: Mutex::new(rng) })
     }
 
     pub fn find(&self, code: &str) -> Option<RoomHandle> {
@@ -147,9 +159,9 @@ impl Harbor {
         if from_here >= MAX_ROOMS_PER_ADDRESS {
             return Err(ErrorKind::TooManyRoomsFromAddress);
         }
-        let mut rng = rand::thread_rng();
+        let mut rng = self.rng.lock().unwrap();
         let code = loop {
-            let code: String = (0..4).map(|_| *LETTERS.choose(&mut rng).unwrap() as char).collect();
+            let code: String = (0..4).map(|_| *LETTERS.choose(&mut *rng).unwrap() as char).collect();
             if !rooms.contains_key(&code) {
                 break code;
             }
@@ -158,7 +170,7 @@ impl Harbor {
         let handle = RoomHandle { code: code.clone(), tx: tx.clone() };
         rooms.insert(code.clone(), OpenRoom { handle: handle.clone(), opened_by: address });
         let harbor = self.clone();
-        let room = Room::new(code.clone(), self.dict.clone(), self.bait.clone(), tx);
+        let room = Room::new(code.clone(), self.dict.clone(), self.bait.clone(), tx, split(&mut rng));
         tokio::spawn(async move {
             // Run inside its own task so that even a panic removes the room from the list.
             let _ = tokio::spawn(room.run(rx)).await;
@@ -166,6 +178,11 @@ impl Harbor {
         });
         Ok(handle)
     }
+}
+
+/// A new source of chance for something that runs on its own, so that its timing changes nothing for the rest.
+fn split(rng: &mut StdRng) -> StdRng {
+    StdRng::from_seed(rng.gen())
 }
 
 // ---------------------------------------------------------------------------- the room
@@ -249,14 +266,14 @@ struct Room {
 }
 
 impl Room {
-    fn new(code: String, dict: Arc<Dictionary>, bait: Arc<Bait>, tx: mpsc::Sender<Cmd>) -> Self {
+    fn new(code: String, dict: Arc<Dictionary>, bait: Arc<Bait>, tx: mpsc::Sender<Cmd>, rng: StdRng) -> Self {
         Self {
             code,
             dict,
             bait,
             tx,
             started: Instant::now(),
-            rng: StdRng::from_entropy(),
+            rng,
             config: Config::default(),
             players: vec![],
             host: PlayerId(0), // Nobody yet.
@@ -986,14 +1003,14 @@ impl Room {
             return;
         }
         let (dict, bait) = (self.dict.clone(), self.bait.clone());
-        let (tx, version) = (self.tx.clone(), self.version);
+        let (tx, version, mut rng) = (self.tx.clone(), self.version, split(&mut self.rng));
         tokio::task::spawn_blocking(move || {
             for survey in surveys {
                 let (crew, finds) = (survey.crew, survey.look(&dict));
                 let _ = tx.blocking_send(Cmd::Finds { crew, version, finds });
             }
             for (player, level, sight) in thinkers {
-                let idea = bot::look(&dict, &bait, &sight, player, level, &mut rand::thread_rng());
+                let idea = bot::look(&dict, &bait, &sight, player, level, &mut rng);
                 let _ = tx.blocking_send(Cmd::BotIdea { player, version, idea });
             }
         });
@@ -1441,7 +1458,7 @@ mod tests {
     fn test_room(tx: mpsc::Sender<Cmd>) -> Room {
         let dict = Arc::new(Dictionary::embedded());
         let bait = Arc::new(Bait::new(&dict));
-        Room::new("TEST".into(), dict, bait, tx)
+        Room::new("TEST".into(), dict, bait, tx, StdRng::seed_from_u64(1))
     }
 
     /// Ann gets every tool, and Bob a curse.
