@@ -61,17 +61,38 @@ impl Map {
     }
 }
 
+/// Which of the words that would change the scores most to lead to. Later is better.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Appraisal<'a> {
+    risk: Reverse<u64>,
+    frequency: u8,
+    word: Reverse<&'a str>,
+}
+
+/// How easily somebody could take `play` once it's made: the chances of every well-known word that
+/// takes it with 1 or 2 loose letters, added up.
+fn risk(dict: &Dictionary, sight: &Sight, to_come: &Counts, play: &Play) -> u64 {
+    let left = Supply { pot: sight.pot_counts() - play.loose(), to_come: *to_come };
+    takers(dict, sight, &left, &play.word).iter().map(|t| left.chance(&t.letters)).sum()
+}
+
 /// The well-known word that would change the scores most, or the one the map shows `now` if that's
-/// still about as good.
-pub fn treasure(dict: &Dictionary, sight: &Sight, crew: Crew, now: Option<&str>) -> Option<String> {
+/// still about as good. If several would change them as much, the one that's hardest to steal afterwards.
+pub fn treasure(dict: &Dictionary, sight: &Sight, to_come: &Counts, crew: Crew, now: Option<&str>) -> Option<String> {
     let mut found = plays(dict, sight, crew, KNOWN, 9);
     if found.is_empty() {
         found = plays(dict, sight, crew, 30, 9);
     }
-    let known = |p: &Play| dict.get(&p.word).map_or(0, |e| e.frequency);
-    let best = found.iter().max_by_key(|p| (p.swing, known(p), Reverse(&p.word)))?;
-    let same = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > best.swing);
-    Some(same.unwrap_or(best).word.clone())
+    let most = found.iter().map(|p| p.swing).max()?;
+    if let Some(same) = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > most) {
+        return Some(same.word.clone());
+    }
+    let best = found.iter().filter(|p| p.swing == most).max_by_key(|p| Appraisal {
+        risk: Reverse(risk(dict, sight, to_come, p)),
+        frequency: dict.get(&p.word).map_or(0, |e| e.frequency),
+        word: Reverse(&p.word),
+    })?;
+    Some(best.word.clone())
 }
 
 /// A word worth stealing, or extending if the player or a crewmate has it, and what it would become.
@@ -129,7 +150,8 @@ impl Supply {
     /// How likely the letters that aren't there yet are to turn up, on no particular scale. `need` has to be
     /// covered by what's there and what's still to come.
     fn chance(&self, need: &Counts) -> u64 {
-        let total = self.to_come.total() as u64;
+        // With nothing left to fish, everything that's needed is there, and that's still worth something.
+        let total = self.to_come.total().max(1) as u64;
         let missing = need.missing_from(&self.pot);
         // The first E to turn up leaves one fewer for the second.
         let left = Letter::all().flat_map(|l| (0..missing.at(l)).map(move |n| (self.to_come.at(l) - n) as u64));
