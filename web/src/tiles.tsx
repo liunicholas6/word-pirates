@@ -98,6 +98,11 @@ export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: (number | n
   </span>
 );
 
+/** A tile on the path to a treasure, not tied to anything in play. */
+export const TrailTile = ({ letter, trail }: { letter: string; trail: Trail }) => (
+  <span class="tile treasure" aria-hidden="true">{letter}<TrailMark trail={trail} /></span>
+);
+
 /** Plain letters drawn as tiles, not tied to anything in play. */
 export const Letters = ({ text }: { text: string }) => (
   <span class="letters" aria-label={text.toUpperCase()}>

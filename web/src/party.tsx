@@ -8,6 +8,8 @@ import { useFit } from "./layout";
 import { local } from "./net";
 import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
+import { Ghosts, Letters, type Trail, TrailTile } from "./tiles";
+import { SpiedTile } from "./water";
 
 interface CurseText<C extends Curse> {
   name: string;
@@ -60,10 +62,22 @@ export const textOf = (c: HeldCurse) => {
   return { now: now(c), strength: strength(c) };
 };
 
+/** Tiles in the middle of a sentence, to show what it's about. They stay on one line. */
+const Sample = ({ children }: { children: ComponentChildren }) => <span class="sample">{children}</span>;
+
+/** A tile that a Treasure Map leads through. */
+const onTrail = (letter: string, mark: Trail["mark"], place: number | null) => <TrailTile letter={letter} trail={{ mark, place }} />;
+
+/** The S that turns TEAR into STARE. */
+const bountyS = (ready: boolean, place: 1 | null) => (
+  <Ghosts bounty={{ word: 0, letters: ["s"], opening: place ? "s" : "", ready }} places={[place]} />
+);
+
 const SPYGLASS = (
   <p>
-    The spyglass shows the letter on the next tile while it's still under water. Your opponents can't see it! If it
-    completes a word or a steal, call that now, and you'll take it the moment the tile comes up.
+    The spyglass shows the letter on the next tile <Sample><SpiedTile letter="g" /></Sample> while it's still under water.
+    Your opponents can't see it! If it completes a word or a steal, call that now, and you'll take it the moment the
+    tile comes up.
   </p>
 );
 
@@ -71,18 +85,22 @@ const LICENSE = (
   <>
     <p>
       The bounty license shows which letters would steal a word, in dashed boxes next to it. Rearrange the word and the
-      letters into a new word: TEAR + S makes STARE. If the letters aren't gold yet, call it early, and you'll take it
-      once they're all in the middle!
+      letters into a new word: <Sample><Letters text="tear" />{bountyS(true, null)}</Sample> makes{" "}
+      <Sample><Letters text="stare" /></Sample>. If the letters aren't gold yet <Sample>{bountyS(false, null)}</Sample>,
+      call it early, and you'll take it once they're all in the middle!
     </p>
-    <p>If a rival uses up those letters, a number shows one letter's position in the new word.</p>
+    <p>If a rival uses up those letters, a number <Sample>{bountyS(false, 1)}</Sample> shows one letter's position in the new word.</p>
   </>
 );
 
 const MAP = (
   <p>
-    The treasure map traces the path to the longest acquirable common word, starting at the anchor tile, through the
-    dotted-line tiles (in some order), and ending at the X. A number on a tile shows the position in the word. Every
-    time someone takes a word, another number gets revealed!
+    The treasure map traces the path to the longest acquirable common word, starting at the anchor
+    tile <Sample>{onTrail("s", "anchor", 1)}</Sample>, through the dotted-line
+    tiles <Sample>{onTrail("r", "dots", null)}{onTrail("t", "dots", null)}{onTrail("a", "dots", null)}</Sample> (in some
+    order), and ending at the X <Sample>{onTrail("e", "x", 5)}</Sample>. A number on a
+    tile <Sample>{onTrail("t", "dots", 2)}</Sample> shows the position in the word. Every time someone takes a word,
+    another number gets revealed!
   </p>
 );
 
