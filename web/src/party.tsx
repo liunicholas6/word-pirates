@@ -73,66 +73,64 @@ export const textOf = (c: HeldCurse) => {
   return { now: now(c), strength: strength(c) };
 };
 
+const SPYGLASS_DETAILS = [
+  "It's the tile in the middle that's still under water. Your opponents can't see its letter.",
+  "If its letter completes a word or a steal, call that right now, and you'll take it the moment the tile comes up.",
+];
+
+const LICENSE_DETAILS = [
+  "The letters you need are in dashed boxes after the word. Rearrange the word and those letters into a new word: TEAR + S makes STARE.",
+  "Gold letters are all in the middle, so you can steal the word now. If they aren't gold, call the new word anyway, and you'll take it once they're all there.",
+  "If a rival uses up letters you needed, a small number shows one letter's place in the new word.",
+  "Your own words can be marked too. Make them longer before a rival steals them.",
+];
+
+const MAP_DETAILS = [
+  "Use every yellow tile, loose or in a word. They're out of order, and so is the dotted line.",
+  "The anchor is on the new word's first letter, and the X on its last. A small number is a letter's place in the word.",
+  "Each time anybody takes a word, one more letter gets its number, up to half of them.",
+];
+
 export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
     about: "Tile ahoy! See the next tile before anyone else does, and call a word with it before it's even there.",
-    now: (t) => 
+    now: (t) =>
       t.next
-        ? { gist: `Tile ahoy! The next one is ${t.next.toUpperCase()}.`, details: ["Call a word with it right away, and it's yours the moment that tile comes up."] }
-        : { gist: "The bag is empty. Nothing left to see.", details: [] },
-    mine: {
-      gist: "Tile ahoy! You can see which letter is on the next tile while it's still under water.",
-      details: ["Call a word with it right away, and you'll take it the moment the tile comes up."],
-    },
+        ? { gist: `The next tile is ${t.next.toUpperCase()}.`, details: SPYGLASS_DETAILS }
+        : { gist: "The bag is empty, so there's no next tile to see.", details: [] },
+    mine: { gist: "You can see which letter comes next, before it's fished.", details: SPYGLASS_DETAILS },
     theirs: "They can see the next tile before anyone else does, and take a word the moment it comes up.",
   },
   bounty_license: {
     name: "Bounty License",
-    about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included, and call the steal before they're even there.",
+    about: "Know what to hunt for. See which 1 or 2 letters would steal each of the three best words on the table, your own included, and call the new word before they're even there.",
     now: (t) =>
       t.bounties.length
-        ? {
-            gist: "Know what to hunt for! Add the outlined letters to the word they're next to and you can take it with a word you know.",
-            details: [
-              "They turn gold once they're all in the middle. You can call that word right away: if letters are missing, you'll take it the moment they come up.",
-              "If the letters were all there and a rival uses them up, one more tile gets a number, which is its place in the new word, up to half of them.",
-              "If the word is yours, make it longer before somebody steals it.",
-            ],
-          }
-        : { gist: "Know what to hunt for! There's no bounty on any word right now.", details: [] },
-    mine: {
-      gist: "Know what to hunt for! Up to three words show the letters that would steal them.",
-      details: [
-        "Call the new word early, and you'll take it once they're all in the middle.",
-        "If a rival uses those up first, numbers show how it begins.",
-      ],
-    },
-    theirs: "They can see which letters would steal the best words, and call the steal before those come up.",
+        ? { gist: "You can see which letters to add to a word to steal it.", details: LICENSE_DETAILS }
+        : { gist: "There's no bounty on any word right now. When there is, you'll see the letters that would steal it right after the word.", details: [] },
+    mine: { gist: "Up to three words on the table now show which letters to add to steal them.", details: LICENSE_DETAILS },
+    theirs: "They can see which 1 or 2 letters would steal each of the best words, and call the steal before those come up.",
   },
   treasure_map: {
     name: "Treasure Map",
-    about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
+    about: "X marks the spot. See which tiles and words make up a valuable new word, and work out what it is. Good for three treasures.",
     now: (t) =>
       t.map
         ? {
-            gist: `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X.`,
+            gist: `The yellow tiles make one new word with ${t.map.length} letters. It starts with ${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} and ends with ${t.map.end.letter.toUpperCase()}. Work out what it is, and call it to take them all.`,
             details: [
-              "Each time anybody takes a word, you see one more letter, up to half of the word. If the map finds something better, it shows as many letters of that.",
-              "Use all of the tiles.",
-              `The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`,
+              ...MAP_DETAILS,
+              "If a better word turns up, other tiles turn yellow instead.",
+              `The map is good for ${t.left === 1 ? "this last word" : `${t.left} more words`}.`,
             ],
           }
-        : { gist: "X marks the spot! But there's no treasure on the table right now.", details: [] },
+        : { gist: "There's no treasure on the table right now. When there is, the tiles that make it turn yellow.", details: [] },
     mine: {
-      gist: "X marks the spot! Use all the yellow tiles and words to dig up a treasure.",
-      details: [
-        "An anchor marks the first letter, an X the last.",
-        "Every word anybody takes shows you one more letter.",
-        "Good for three treasures.",
-      ],
+      gist: "The yellow tiles on the table make one valuable new word. Work out what it is, and call it to take them all.",
+      details: [...MAP_DETAILS, "The map is good for three words."],
     },
-    theirs: "They can see which tiles hide a valuable word, three times.",
+    theirs: "They can see which tiles make up a valuable word, but still have to work out what it is. It's good for three words.",
   },
 };
 
