@@ -11,7 +11,7 @@ use std::cmp::Reverse;
 
 /// Words at least this common are fair to expect of anyone (see `Entry::frequency`).
 const KNOWN: u8 = 40;
-/// A map keeps pointing at the same word until another is worth this many letters more.
+/// A map keeps pointing at the same word until another is this many letters longer.
 const WORTH_MOVING: usize = 3;
 /// How many bounties are up at once.
 const BOUNTIES: usize = 3;
@@ -61,7 +61,7 @@ impl Map {
     }
 }
 
-/// Which of the words that would change the scores most to lead to. Later is better.
+/// Which of the longest words to lead to. Later is better.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Appraisal<'a> {
     risk: Reverse<u64>,
@@ -76,18 +76,18 @@ fn risk(dict: &Dictionary, sight: &Sight, to_come: &Counts, play: &Play) -> u64 
     takers(dict, sight, &left, &play.word).iter().map(|t| left.chance(&t.letters)).sum()
 }
 
-/// The well-known word that would change the scores most, or the one the map shows `now` if that's
-/// still about as good. If several would change them as much, the one that's hardest to steal afterwards.
+/// The longest well-known word, counting the letters of any words it takes, or the one the map shows `now`
+/// if that's still about as long. If several are as long, the one that's hardest to steal afterwards.
 pub fn treasure(dict: &Dictionary, sight: &Sight, to_come: &Counts, crew: Crew, now: Option<&str>) -> Option<String> {
     let mut found = plays(dict, sight, crew, KNOWN, 9);
     if found.is_empty() {
         found = plays(dict, sight, crew, 30, 9);
     }
-    let most = found.iter().map(|p| p.swing).max()?;
-    if let Some(same) = found.iter().find(|p| Some(&*p.word) == now && p.swing + WORTH_MOVING > most) {
+    let longest = found.iter().map(|p| p.word.len()).max()?;
+    if let Some(same) = found.iter().find(|p| Some(&*p.word) == now && p.word.len() + WORTH_MOVING > longest) {
         return Some(same.word.clone());
     }
-    let best = found.iter().filter(|p| p.swing == most).max_by_key(|p| Appraisal {
+    let best = found.iter().filter(|p| p.word.len() == longest).max_by_key(|p| Appraisal {
         risk: Reverse(risk(dict, sight, to_come, p)),
         frequency: dict.get(&p.word).map_or(0, |e| e.frequency),
         word: Reverse(&p.word),
