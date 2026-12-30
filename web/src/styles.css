@@ -495,11 +495,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .trail circle { opacity: .5; }
 /* A letter's place in the word, once the map has given it away. */
 .place { position: absolute; top: calc(var(--s) * .04); right: calc(var(--s) * .07); color: #8a3a00; font: 800 max(.55rem, var(--s) * .34)/1 var(--text); }
-/* What the anchor and the X stand for, below the letter, which moves up to make room. */
-.tile:has(.caption) { padding-bottom: calc(var(--s) * .21); }
-.caption { position: absolute; right: calc(var(--s) * .07); bottom: calc(var(--s) * .1); color: #6b2c00; font: 750 calc(var(--s) * .26)/.8 var(--text); text-transform: none; }
-/* Clear of a bounty's number, which has the same corner. */
-.caption:has(~ .order) { right: calc(var(--s) * .3); }
 .trail path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .42; }
 /* Both ends are light, so that the letter on top stands out. The group fades as one, or overlaps would show. */
 .trail .anchor { opacity: .7; }

@@ -39,11 +39,11 @@ export function moveTiles() {
 }
 
 /** Where a tile is on the path to a treasure: at one of the ends, or in between, where a number is its place in the word if that's known. */
-export type Trail = "first" | "middle" | "last" | number;
+export type Trail = "start" | "middle" | "end" | number;
 export const trailAt = (map: TreasureMap, tile: number): Trail => {
-  if (tile === map.end.id) return "last";
+  if (tile === map.end.id) return "end";
   const place = map.opening.findIndex((t) => t.id === tile);
-  return place < 0 ? "middle" : place === 0 ? "first" : place + 1;
+  return place < 0 ? "middle" : place === 0 ? "start" : place + 1;
 };
 
 /**
@@ -60,22 +60,21 @@ export function placesIn(tiles: Tile[], bounty: Bounty) {
   return { own: places.slice(0, tiles.length), added: places.slice(tiles.length) };
 }
 
-/** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. The anchor and the X say which letter they mark. */
+/** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. */
 export const TrailMark = ({ at }: { at: Trail }) => (<>
   <svg class="trail" viewBox="0 0 24 24" aria-hidden="true">
     {[3, 9, 15, 21]
-      .filter((x) => (at === "first" ? x > 20 : at === "last" ? x < 4 : true))
+      .filter((x) => (at === "start" ? x > 20 : at === "end" ? x < 4 : true))
       .map((x) => <circle key={x} cx={x} cy={x % 12 === 3 ? 10.6 : 11.8} r="1.5" />)}
     {/* Both ends are 16 wide and high with their line widths, so they leave the same margins. */}
-    {at === "first" && (
+    {at === "start" && (
       <g class="anchor">
         <path d="m4.9 4.6 11.27 11.27M10.44 4.6 4.9 10.14M8.2 16.92a6.6 6.6 0 0 0 9.02-9.02" />
         <path class="fluke" d="M19.03 6.85 15.62 5.13 15.4 8.95ZM7.15 18.73 5.43 15.32 9.25 15.1Z" />
       </g>
     )}
-    {at === "last" && <path d="m6.5 5.2 12 12M18.5 5.2l-12 12" />}
+    {at === "end" && <path d="m6.5 5.2 12 12M18.5 5.2l-12 12" />}
   </svg>
-  {(at === "first" || at === "last") && <b class="caption" aria-label={`, ${at} letter`}>{at}</b>}
   {typeof at === "number" && <b class="place" aria-label={`, letter ${at}`}>{at}</b>}
 </>);
 
