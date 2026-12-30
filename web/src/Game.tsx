@@ -460,7 +460,7 @@ function Deck({ player, players, words, turn, tools, map, bounties, picking, lan
               onClick={offered ? (e) => (e.detail && e.currentTarget.blur(), picking?.toggle(w.id)) : undefined}
               onPointerEnter={offered ? (e) => e.pointerType === "mouse" && picking?.point(w.id) : undefined}
               onPointerLeave={offered ? () => picking?.point(null) : undefined}
-              class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${bounty?.ready ? "ready" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
+              class={`word ${landing.has(w.id) ? "landing" : ""} ${w.hidden ? "fogged" : ""} ${treasure ? "treasure" : ""} ${bounty ? "bounty" : ""} ${offered ? "offered" : ""} ${picked ? "picked" : ""}`}
             >
               {w.tiles.map((t, i) => {
                 const curse = marks?.get(t.id);

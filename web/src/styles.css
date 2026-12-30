@@ -485,7 +485,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tile.cursed { background: #0d0d0d; color: #ff4b3e; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
 
 /* Where the Treasure Map says to dig. */
-.pot .tile.treasure { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
+.tile.treasure { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .word.treasure .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .pot .tile.treasure.newest { box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00, 0 0 0 3px var(--bone); }
 
@@ -505,13 +505,19 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* What the Bounty License says: the letters to add to a word, as tiles that aren't there yet. Gold once
    they're all in the middle. */
 .ghosts { display: inline-flex; gap: inherit; margin-left: 1px; color: #a3b5b6; }
-.ready .ghosts { color: var(--yellow); animation: pulse .5s ease-in-out 3; }
-.word .ghosts .tile { background: none; box-shadow: none; outline: 1.5px dashed; outline-offset: -1.5px; color: inherit; }
+.ghosts.ready { color: var(--yellow); animation: pulse .5s ease-in-out 3; }
+:is(.word, .sample) .ghosts .tile { background: none; box-shadow: none; outline: 1.5px dashed; outline-offset: -1.5px; color: inherit; }
 /* Small enough not to pass for one more tile. */
 .ghosts .plus { display: inline-flex; align-items: center; gap: 1px; margin: 0 2px 0 1px; height: var(--tile); font: 800 calc(var(--tile) * .55)/1 var(--text); }
 .ghosts .icon { width: calc(var(--tile) * .5); height: calc(var(--tile) * .5); }
 /* Clear of the outline. */
 .ghosts .place.bounty { top: calc(var(--s) * .08); right: calc(var(--s) * .13); color: inherit; }
+
+/* Tiles in the middle of a sentence about a tool. */
+.sample { display: inline-flex; gap: 1px; margin: 1px .1em; vertical-align: middle; --tile: 1.25rem; }
+.sample .letters { --tile: inherit; }
+.announcement .sample { --tile: 1.7rem; }
+.keyboard .announcement .sample { --tile: 1.1rem; }
 
 /* Everyone can see who has a tool. */
 .carried { flex: none; line-height: 0; animation: pulse .6s ease-in-out 4; }
@@ -601,7 +607,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* A new tool, in the middle of its own screen. */
 .announcement { display: grid; justify-items: center; gap: 1.5rem; max-height: 100%; animation: unveil .45s cubic-bezier(.2, 1.5, .4, 1); }
 .announcement > div { position: relative; display: grid; gap: .8rem; justify-items: center; text-align: center; max-width: 36rem; padding: 0 .6rem; }
-.announcement h2 { font: 800 clamp(3rem, 12vw, 6rem)/1 var(--stencil); color: var(--yellow); }
+.announcement h2 { font: 800 clamp(3rem, 12vw, 5rem)/1 var(--stencil); white-space: nowrap; color: var(--yellow); }
 .announcement .who { font-size: 1.5rem; font-weight: 750; color: var(--bone); }
 .announcement p { font-size: 1.25rem; line-height: 1.4; }
 .announcement .button, .announcement .waiting { min-height: 3rem; min-width: 9rem; margin-top: .4rem; }
@@ -613,15 +619,16 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .small .announcement { gap: 1rem; }
 .small .announcement > div { gap: .6rem; }
 .small .announcement p { font-size: 1.1rem; line-height: 1.3; }
-.small .announcement .prize .icon { width: min(7rem, 16vh); height: min(7.4rem, 17vh); }
+.small .announcement .aside { font-size: .88rem; }
+.small .announcement .prize .icon { width: min(7rem, 11vh); height: min(7.4rem, 11.6vh); }
 /* Next to each other where there's no height for more. */
 @media (max-height: 700px) and (min-width: 600px) { .announcement { grid-auto-flow: column; align-items: center; } }
 .keyboard .announcement { grid-auto-flow: column; align-items: center; gap: .6rem; }
 .keyboard .announcement > div { gap: .3rem; }
 .keyboard .announcement h2 { font-size: 2rem; }
-.keyboard .announcement p { font-size: .98rem; line-height: 1.25; }
+.keyboard .announcement p { font-size: .88rem; line-height: 1.2; }
 .keyboard .announcement .aside { font-size: .85rem; }
-.keyboard .announcement .prize .icon { width: 4rem; height: 4.2rem; }
+.keyboard .announcement .prize .icon { width: 3rem; height: 3.16rem; }
 .keyboard .announcement .button, .keyboard .announcement .waiting { min-height: 2.3rem; margin-top: .1rem; }
 
 .scroll { position: relative; overflow: hidden; width: min(100%, 38rem); max-height: 100%; display: flex; align-items: center; gap: 2rem; padding: 2rem 2.2rem 2.3rem; border-radius: 14px; background: var(--ink); border: 4px solid var(--yellow); animation: unveil .45s cubic-bezier(.2, 1.5, .4, 1); }
@@ -680,7 +687,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .ghosts, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
+  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ghosts.ready, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
   .fresh .face, .buttons .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }
 

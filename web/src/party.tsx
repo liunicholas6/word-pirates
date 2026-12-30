@@ -8,6 +8,8 @@ import { useFit } from "./layout";
 import { local } from "./net";
 import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
+import { Ghosts, Letters, placesIn, type Trail, TrailTile } from "./tiles";
+import { SpiedTile } from "./water";
 
 interface CurseText<C extends Curse> {
   name: string;
@@ -23,10 +25,10 @@ interface ToolText<T extends Tool> {
   name: string;
   /** For the lobby. */
   about: string;
-  /** While I have it. */
-  now(t: Extract<HeldTool, { tool: T }>): string;
-  /** When it's announced: what I get, and what someone else gets. */
-  mine: string;
+  /** While I have it, in paragraphs. */
+  now(t: Extract<HeldTool, { tool: T }>): ComponentChildren;
+  /** When it's announced: what I get, in paragraphs, and what someone else gets. */
+  mine: ComponentChildren;
   theirs: string;
 }
 
@@ -60,33 +62,75 @@ export const textOf = (c: HeldCurse) => {
   return { now: now(c), strength: strength(c) };
 };
 
+/** Tiles in the middle of a sentence, to show what it's about. They stay on one line. */
+const Sample = ({ children }: { children: ComponentChildren }) => <span class="sample">{children}</span>;
+
+/** A tile that a Treasure Map leads through. */
+const onTrail = (letter: string, mark: Trail["mark"], place: number | null) => <TrailTile letter={letter} trail={{ mark, place }} />;
+
+/** The S that turns TEAR into STARE. */
+const bountyS = (ready: boolean, opening: "" | "s") => {
+  const bounty = { letters: ["s"], opening, ready };
+  return <Ghosts bounty={bounty} places={placesIn([], bounty).added} />;
+};
+
+const SPYGLASS = (
+  <p>
+    The spyglass shows the letter on the next tile <Sample><SpiedTile letter="g" /></Sample> while it's still under water.
+    Your opponents can't see it! If it completes a word or a steal, call that now, and you'll take it the moment the
+    tile comes up.
+  </p>
+);
+
+const LICENSE = (
+  <>
+    <p>
+      The bounty license shows which letters would steal a word, in dashed boxes next to it. Rearrange the word and the
+      letters into a new word: <Sample><Letters text="tear" />{bountyS(true, "")}</Sample> makes{" "}
+      <Sample><Letters text="stare" /></Sample>. If the letters aren't gold yet <Sample>{bountyS(false, "")}</Sample>,
+      call it early, and you'll take it once they're all in the middle!
+    </p>
+    <p>If a rival uses up those letters, a number <Sample>{bountyS(false, "s")}</Sample> shows one letter's position in the new word.</p>
+  </>
+);
+
+const MAP = (
+  <p>
+    The treasure map traces the path to the longest acquirable common word, starting at the anchor
+    tile <Sample>{onTrail("s", "anchor", 1)}</Sample>, through the dotted-line
+    tiles <Sample>{onTrail("r", "dots", null)}{onTrail("t", "dots", null)}{onTrail("a", "dots", null)}</Sample> (in some
+    order), and ending at the X <Sample>{onTrail("e", "x", 5)}</Sample>. A number on a
+    tile <Sample>{onTrail("t", "dots", 2)}</Sample> shows the position in the word. Every time someone takes a word,
+    another number gets revealed!
+  </p>
+);
+
 export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
     about: "Tile ahoy! See the next tile before anyone else does, and call a word with it before it's even there.",
-    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Call a word with it right away, and it's yours the moment that tile comes up.` : "The bag is empty. Nothing left to see."),
-    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Call a word with it right away, and you'll take it the moment the tile comes up.",
+    now: (t) => (t.next ? SPYGLASS : <p>The bag is empty, so there's no next tile to see.</p>),
+    mine: SPYGLASS,
     theirs: "They can see the next tile before anyone else does, and take a word the moment it comes up.",
   },
   bounty_license: {
     name: "Bounty License",
-    about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included, and call the steal before they're even there.",
-    now: (t) =>
-      t.bounties.length
-        ? "Know what to hunt for! Add the outlined letters to the word they're next to and you can take it with a word you know. They turn gold once they're all in the middle. You can call that word right away: if letters are missing, you'll take it the moment they come up. If the letters were all there and a rival uses them up, one more tile gets a number, which is its place in the new word, up to half of them. If the word is yours, make it longer before somebody steals it."
-        : "Know what to hunt for! There's no bounty on any word right now.",
-    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. If a rival uses those up first, numbers show how it begins.",
-    theirs: "They can see which letters would steal the best words, and call the steal before those come up.",
+    about: "Know what to hunt for. See which 1 or 2 letters would steal each of the three best words on the table, your own included, and call the new word before they're even there.",
+    now: (t) => (t.bounties.length ? LICENSE : <p>There's no bounty on any word right now.</p>),
+    mine: LICENSE,
+    theirs: "They can see which 1 or 2 letters would steal each of the best words, and call the steal before those come up.",
   },
   treasure_map: {
     name: "Treasure Map",
-    about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
-    now: (t) =>
-      t.map
-        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X. Each time anybody takes a word, you see one more letter, up to half of the word. If the map finds something better, it shows as many letters of that. Use all of the tiles. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
-        : "X marks the spot! But there's no treasure on the table right now.",
-    mine: "X marks the spot! Use all the yellow tiles and words to dig up a treasure. An anchor marks the first letter, an X the last. Every word anybody takes shows you one more letter. Good for three treasures.",
-    theirs: "They can see which tiles hide a valuable word, three times.",
+    about: "X marks the spot. See which tiles and words make up a valuable new word, and work out what it is. Good for three treasures.",
+    now: (t) => (
+      <>
+        {t.map ? MAP : <p>There's no treasure on the table right now.</p>}
+        <p>The treasure map is good for {t.left === 1 ? "one more word" : `${t.left} more words`}.</p>
+      </>
+    ),
+    mine: <>{MAP}<p>The treasure map is good for three words.</p></>,
+    theirs: "They can see which tiles make up a valuable word, but still have to work out what it is. It's good for three words.",
   },
 };
 
@@ -161,7 +205,8 @@ export function AwardScreen({ award, you, players, ends, done }: {
   const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
   return (
     <ToolScreen tool={award.tool} who={callCrew(award.crew, you, players)}>
-      <p>{forMe ? mine : theirs}{forMe && membersOf(award.crew, players).length > 1 && " Everyone in your crew has it."}</p>
+      {forMe ? mine : <p>{theirs}</p>}
+      {forMe && membersOf(award.crew, players).length > 1 && <p>Everyone in your crew has it.</p>}
       {award.ready.includes(you)
         ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
         : <button class="button main" onClick={done}>Got it</button>}
@@ -189,7 +234,7 @@ interface Item {
   icon: ComponentChildren;
   /** The number that matters most, small enough for the corner of the icon. */
   corner?: string | number | null;
-  now: string;
+  now: ComponentChildren;
   /** More about what it's doing now. */
   more?: ComponentChildren;
   /** True of every curse or every tool, so it's said once and not in each description. */
@@ -202,7 +247,7 @@ const curseItem = (c: HeldCurse, crewed: boolean): Item => ({
   name: CURSES[c.curse].name,
   icon: <CurseIcon curse={c.curse} />,
   corner: textOf(c).strength,
-  now: textOf(c).now,
+  now: <p>{textOf(c).now}</p>,
   about: (
     <>
       <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.
@@ -218,7 +263,7 @@ const toolItem = (t: HeldTool, crewed: boolean): Item => ({
   name: TOOLS[t.tool].name,
   icon: <ToolIcon tool={t.tool} />,
   corner: t.tool === "treasure_map" ? t.left : null,
-  now: (TOOLS[t.tool].now as (t: HeldTool) => string)(t),
+  now: (TOOLS[t.tool].now as (t: HeldTool) => ComponentChildren)(t),
   more: t.tool === "treasure_map" && t.map && <p class="known" style={hue(t.map.known)}>{familiarity(t.map.known)}</p>,
   about: (
     <>
@@ -288,7 +333,7 @@ export function Holdings({ curses, tools, crewed, fresh, learned, learn }: {
       {reading && (
         <div ref={text} class={`reading ${reading.kind}`} role="status">
           <h3>{reading.name}</h3>
-          <p>{reading.now}</p>
+          {reading.now}
           {reading.more}
           <p class="about">{reading.about}</p>
         </div>

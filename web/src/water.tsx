@@ -29,6 +29,14 @@ export function submerged(metres: number) {
   return `rgb(${seen.join(" ")})`;
 }
 
+/** The next tile as a Spyglass shows it, halfway up and not tied to anything in play. */
+export const SpiedTile = ({ letter }: { letter: string }) => (
+  <span class="sunk" aria-hidden="true">
+    <i class="body" style={{ background: submerged((DEEPEST + SHALLOWEST) / 2) }} />
+    <b>{letter}</b>
+  </span>
+);
+
 /** From the deepest to the shallowest, in steps small enough to blend evenly. */
 const RISE: Keyframe[] = Array.from({ length: 9 }, (_, i) => {
   const metres = DEEPEST + ((SHALLOWEST - DEEPEST) * i) / 8;
