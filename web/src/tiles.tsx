@@ -60,7 +60,7 @@ export function placesIn(tiles: Tile[], bounty: Bounty) {
   return { own: places.slice(0, tiles.length), added: places.slice(tiles.length) };
 }
 
-/** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. */
+/** A dotted line behind a tile's letter: from an anchor, straight through, or to an X. The anchor and the X say which letter they mark. */
 export const TrailMark = ({ at }: { at: Trail }) => (<>
   <svg class="trail" viewBox="0 0 24 24" aria-hidden="true">
     {[3, 9, 15, 21]
@@ -75,6 +75,7 @@ export const TrailMark = ({ at }: { at: Trail }) => (<>
     )}
     {at === "last" && <path d="m6.5 5.2 12 12M18.5 5.2l-12 12" />}
   </svg>
+  {(at === "first" || at === "last") && <b class="caption" aria-label={`, ${at} letter`}>{at}</b>}
   {typeof at === "number" && <b class="place" aria-label={`, letter ${at}`}>{at}</b>}
 </>);
 
