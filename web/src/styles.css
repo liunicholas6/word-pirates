@@ -485,7 +485,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tile.cursed { background: #0d0d0d; color: #ff4b3e; box-shadow: inset 0 calc(var(--s) * -.09) 0 #7d1610; }
 
 /* Where the Treasure Map says to dig. */
-.pot .tile.treasure { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
+.tile.treasure { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .word.treasure .tile { background: var(--yellow); box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00; }
 .pot .tile.treasure.newest { box-shadow: inset 0 calc(var(--s) * -.09) 0 #c08a00, 0 0 0 3px var(--bone); }
 
@@ -505,7 +505,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* What the Bounty License says: the letters to add to a word, as tiles that aren't there yet. Gold once
    they're all in the middle. */
 .ghosts { display: inline-flex; gap: inherit; margin-left: 1px; color: #a3b5b6; }
-.ready .ghosts { color: var(--yellow); animation: pulse .5s ease-in-out 3; }
+.ghosts.ready { color: var(--yellow); animation: pulse .5s ease-in-out 3; }
 .word .ghosts .tile { background: none; box-shadow: none; outline: 1.5px dashed; outline-offset: -1.5px; color: inherit; }
 /* Small enough not to pass for one more tile. */
 .ghosts .plus { display: inline-flex; align-items: center; gap: 1px; margin: 0 2px 0 1px; height: var(--tile); font: 800 calc(var(--tile) * .55)/1 var(--text); }
@@ -680,7 +680,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 @media (prefers-reduced-motion: reduce) {
   /* Still points out what's new, without moving. */
-  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ready .ghosts, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
+  .outlines .tile, .fresh .face, .buttons .fresh .icon, .fold.fresh b, .carried, .ghosts.ready, .scroll, .overlay, .announcement, .prize::before, .coachline { animation: none; }
   .fresh .face, .buttons .fresh .icon, .fold.fresh b { outline: 3px solid var(--yellow); border-radius: 5px; }
 }
 

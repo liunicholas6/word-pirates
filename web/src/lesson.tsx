@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { CurseIcon } from "./icons";
 import { touch } from "./layout";
-import { CURSES, Explained, textOf, TOOLS, ToolScreen } from "./party";
+import { CURSES, textOf, TOOLS, ToolScreen } from "./party";
 import type { Coach, Game, Lesson, Player } from "./protocol";
 import { Letters } from "./tiles";
 
@@ -149,7 +149,7 @@ export function CoachCard({ coach, next, ...place }: Place & { coach: Coach; nex
   if (tool) {
     return (
       <ToolScreen tool={tool} who="You">
-        <Explained text={TOOLS[tool].mine} />
+        {TOOLS[tool].mine}
         <p class="aside">Pirate tools last for a quarter of the game. Normally they go to the crew in last place. In this lesson they're all yours.</p>
         <button class="button main" onClick={next}>Got it</button>
       </ToolScreen>
