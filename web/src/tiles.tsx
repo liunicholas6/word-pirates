@@ -50,11 +50,14 @@ export const trailAt = (map: TreasureMap, tile: number): Trail => {
   return { mark: at === 0 ? "anchor" : "dots", place: at < 0 ? null : at + 1 };
 };
 
+/** What a bounty asks for, whichever word it is on. */
+type Price = Omit<Bounty, "word">;
+
 /**
  * Where the letters that a bounty has given away are: the place in the new word of each of the word's
  * own `tiles`, and of each letter to add, or null if it isn't known. If there are several of a letter, any will do.
  */
-export function placesIn(tiles: Tile[], bounty: Bounty) {
+export function placesIn(tiles: Tile[], bounty: Price) {
   const all = [...tiles.map((t) => t.letter), ...bounty.letters];
   const places = all.map((): number | null => null);
   [...bounty.opening].forEach((c, i) => {
@@ -91,7 +94,7 @@ export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; sta
 );
 
 /** The letters that would take a word with a bounty on it, as tiles that aren't there yet, and the tool that shows them. */
-export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: (number | null)[] }) => (
+export const Ghosts = ({ bounty, places }: { bounty: Price; places: (number | null)[] }) => (
   <span class={`ghosts ${bounty.ready ? "ready" : ""}`} role="img" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.opening && `, for a word that starts with ${bounty.opening.toUpperCase()}`}${bounty.ready ? ", ready" : ""}`}>
     <span class="plus">+<ToolStencil tool="bounty_license" /></span>
     {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{places[i] && <b class="place bounty">{places[i]}</b>}</span>)}

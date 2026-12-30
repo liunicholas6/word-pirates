@@ -8,7 +8,7 @@ import { useFit } from "./layout";
 import { local } from "./net";
 import type { Award, Curse, Game, HeldCurse, HeldTool, Player, Tool } from "./protocol";
 import { play } from "./sound";
-import { Ghosts, Letters, type Trail, TrailTile } from "./tiles";
+import { Ghosts, Letters, placesIn, type Trail, TrailTile } from "./tiles";
 import { SpiedTile } from "./water";
 
 interface CurseText<C extends Curse> {
@@ -25,9 +25,9 @@ interface ToolText<T extends Tool> {
   name: string;
   /** For the lobby. */
   about: string;
-  /** While I have it. */
+  /** While I have it, in paragraphs. */
   now(t: Extract<HeldTool, { tool: T }>): ComponentChildren;
-  /** When it's announced: what I get, and what someone else gets. */
+  /** When it's announced: what I get, in paragraphs, and what someone else gets. */
   mine: ComponentChildren;
   theirs: string;
 }
@@ -69,9 +69,10 @@ const Sample = ({ children }: { children: ComponentChildren }) => <span class="s
 const onTrail = (letter: string, mark: Trail["mark"], place: number | null) => <TrailTile letter={letter} trail={{ mark, place }} />;
 
 /** The S that turns TEAR into STARE. */
-const bountyS = (ready: boolean, place: 1 | null) => (
-  <Ghosts bounty={{ word: 0, letters: ["s"], opening: place ? "s" : "", ready }} places={[place]} />
-);
+const bountyS = (ready: boolean, opening: "" | "s") => {
+  const bounty = { letters: ["s"], opening, ready };
+  return <Ghosts bounty={bounty} places={placesIn([], bounty).added} />;
+};
 
 const SPYGLASS = (
   <p>
@@ -85,11 +86,11 @@ const LICENSE = (
   <>
     <p>
       The bounty license shows which letters would steal a word, in dashed boxes next to it. Rearrange the word and the
-      letters into a new word: <Sample><Letters text="tear" />{bountyS(true, null)}</Sample> makes{" "}
-      <Sample><Letters text="stare" /></Sample>. If the letters aren't gold yet <Sample>{bountyS(false, null)}</Sample>,
+      letters into a new word: <Sample><Letters text="tear" />{bountyS(true, "")}</Sample> makes{" "}
+      <Sample><Letters text="stare" /></Sample>. If the letters aren't gold yet <Sample>{bountyS(false, "")}</Sample>,
       call it early, and you'll take it once they're all in the middle!
     </p>
-    <p>If a rival uses up those letters, a number <Sample>{bountyS(false, 1)}</Sample> shows one letter's position in the new word.</p>
+    <p>If a rival uses up those letters, a number <Sample>{bountyS(false, "s")}</Sample> shows one letter's position in the new word.</p>
   </>
 );
 
