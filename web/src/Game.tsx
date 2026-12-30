@@ -203,7 +203,7 @@ export function Game({ you, code, state, deadline, received, refusal, send, leav
                 onClick={(e) => (e.currentTarget.blur(), add(t.letter))}
               >
                 {t.letter}
-                {mark?.tiles.includes(t.id) && <TrailMark at={trailAt(mark, t.id)} />}
+                {mark?.tiles.includes(t.id) && <TrailMark trail={trailAt(mark, t.id)} />}
               </button>
             ) : (
               <i key={`gap${i}`} />
