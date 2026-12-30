@@ -349,16 +349,24 @@ fn a_treasure_map_leads_to_something_big_and_stays_put() {
     let mut g = party(&[A, B]);
     own(&mut g, B, "tea", None, 0);
     own(&mut g, B, "ring", None, 0);
-    g.put_in_pot("dogs");
+    g.put_in_pot("dogsrn");
     let look = |g: &Game, now: Option<&str>| treasure(dict(), &g.sight(A), &g.undrawn(), Crew::under(A), now).unwrap();
-    let worth = |g: &Game, w: &str| bot::plays(dict(), &g.sight(A), Crew::under(A), 0, 15).iter().find(|p| p.word == w).unwrap().swing;
+    let known: Vec<String> = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).into_iter().map(|p| p.word).collect();
     let best = look(&g, None);
-    let most = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).iter().map(|p| p.swing).max().unwrap();
-    assert!(worth(&g, &best) == most && most > worth(&g, "dog") + 3, "{best}");
+    let longest = known.iter().map(String::len).max().unwrap();
+    assert!(best.len() == longest && longest > "dog".len() + 3, "{best}");
     assert_eq!(look(&g, Some("dog")), best, "worth moving for");
-    let near = bot::plays(dict(), &g.sight(A), Crew::under(A), 40, 9).into_iter().find(|p| p.word != best && p.swing + 3 > worth(&g, &best)).unwrap();
-    assert_eq!(look(&g, Some(&near.word)), near.word, "not worth moving for");
+    let near = known.iter().find(|w| **w != best && w.len() + 3 > longest).unwrap();
+    assert_eq!(look(&g, Some(near)), *near, "not worth moving for");
     assert!(how_known(dict().get(&best).unwrap().frequency) > 40);
+}
+
+#[test]
+fn a_treasure_map_prefers_a_longer_word_to_a_steal() {
+    let mut g = party(&[A, B]);
+    own(&mut g, B, "tea", None, 0);
+    g.put_in_pot("kitchen");
+    assert_eq!(treasure(dict(), &g.sight(A), &Counts::NONE, Crew::under(A), None).unwrap(), "kitchen", "though INTAKE would cost B TEA");
 }
 
 #[test]
