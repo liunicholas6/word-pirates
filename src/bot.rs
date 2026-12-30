@@ -147,8 +147,6 @@ pub struct Idea {
 #[derive(Clone, Debug, Serialize)]
 pub struct Play {
     pub word: String,
-    /// Letters gained plus letters taken off opponents.
-    pub swing: usize,
     pub took: Vec<String>,
 }
 
@@ -169,7 +167,6 @@ pub fn plays(dict: &Dictionary, sight: &Sight, crew: Crew, vocabulary: u8, longe
             let plan = planner.plan(&e.text, &e.counts).ok()?;
             Some(Play {
                 word: e.text.to_string(),
-                swing: e.text.len() - plan.letters_from_own_crew + plan.letters_from_opponents,
                 took: sight.taken(&plan).map(|w| w.text.clone()).collect(),
             })
         })
