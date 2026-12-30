@@ -86,7 +86,7 @@ export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; sta
   <span class={`tile ${state ?? ""}`} data-tile={tile.id} title={title}>
     {tile.letter}
     {trail && <TrailMark trail={trail} />}
-    {place && <b class="order" aria-hidden="true">{place}</b>}
+    {place && <b class="place bounty" aria-hidden="true">{place}</b>}
   </span>
 );
 
@@ -94,7 +94,7 @@ export const TileFace = ({ tile, state, title, trail, place }: { tile: Tile; sta
 export const Ghosts = ({ bounty, places }: { bounty: Bounty; places: (number | null)[] }) => (
   <span class="ghosts" role="img" aria-label={`, bounty: ${bounty.letters.join(" and ")}${bounty.opening && `, for a word that starts with ${bounty.opening.toUpperCase()}`}${bounty.ready ? ", ready" : ""}`}>
     <span class="plus">+<ToolStencil tool="bounty_license" /></span>
-    {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{places[i] && <b class="order">{places[i]}</b>}</span>)}
+    {bounty.letters.map((c, i) => <span class="tile" key={i}>{c}{places[i] && <b class="place bounty">{places[i]}</b>}</span>)}
   </span>
 );
 
