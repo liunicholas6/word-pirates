@@ -41,14 +41,13 @@ export function moveTiles() {
 /** What to draw on a tile that's on the path to a treasure. */
 export interface Trail {
   mark: "anchor" | "dots" | "x";
-  /** Its place in the word, if that's to be shown. */
+  /** Its place in the word, if that's known. */
   place: number | null;
 }
 export const trailAt = (map: TreasureMap, tile: number): Trail => {
-  if (tile === map.end.id) return { mark: "x", place: null };
+  if (tile === map.end.id) return { mark: "x", place: map.length };
   const at = map.opening.findIndex((t) => t.id === tile);
-  if (at === 0) return { mark: "anchor", place: null };
-  return { mark: "dots", place: at < 0 ? null : at + 1 };
+  return { mark: at === 0 ? "anchor" : "dots", place: at < 0 ? null : at + 1 };
 };
 
 /**
