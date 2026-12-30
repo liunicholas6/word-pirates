@@ -19,14 +19,27 @@ interface CurseText<C extends Curse> {
   strength(c: Extract<HeldCurse, { curse: C }>): string | number;
 }
 
+/** What a tool does for me: first what matters most, then the rest, one thing at a time. */
+interface Explanation {
+  gist: string;
+  details: string[];
+}
+
+export const Explained = ({ gist, details }: Explanation) => (
+  <>
+    <p>{gist}</p>
+    <ul class="details">{details.map((d) => <li key={d}>{d}</li>)}</ul>
+  </>
+);
+
 interface ToolText<T extends Tool> {
   name: string;
   /** For the lobby. */
   about: string;
   /** While I have it. */
-  now(t: Extract<HeldTool, { tool: T }>): string;
+  now(t: Extract<HeldTool, { tool: T }>): Explanation;
   /** When it's announced: what I get, and what someone else gets. */
-  mine: string;
+  mine: Explanation;
   theirs: string;
 }
 
@@ -64,8 +77,14 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
   spyglass: {
     name: "Spyglass",
     about: "Tile ahoy! See the next tile before anyone else does, and call a word with it before it's even there.",
-    now: (t) => (t.next ? `Tile ahoy! The next one is ${t.next.toUpperCase()}. Call a word with it right away, and it's yours the moment that tile comes up.` : "The bag is empty. Nothing left to see."),
-    mine: "Tile ahoy! You can see which letter is on the next tile while it's still under water. Call a word with it right away, and you'll take it the moment the tile comes up.",
+    now: (t) => 
+      t.next
+        ? { gist: `Tile ahoy! The next one is ${t.next.toUpperCase()}.`, details: ["Call a word with it right away, and it's yours the moment that tile comes up."] }
+        : { gist: "The bag is empty. Nothing left to see.", details: [] },
+    mine: {
+      gist: "Tile ahoy! You can see which letter is on the next tile while it's still under water.",
+      details: ["Call a word with it right away, and you'll take it the moment the tile comes up."],
+    },
     theirs: "They can see the next tile before anyone else does, and take a word the moment it comes up.",
   },
   bounty_license: {
@@ -73,9 +92,22 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "Know what to hunt for. See which 1 or 2 letters would take the three best words on the table, your own included, and call the steal before they're even there.",
     now: (t) =>
       t.bounties.length
-        ? "Know what to hunt for! Add the outlined letters to the word they're next to and you can take it with a word you know. They turn gold once they're all in the middle. You can call that word right away: if letters are missing, you'll take it the moment they come up. If the letters were all there and a rival uses them up, one more tile gets a number, which is its place in the new word, up to half of them. If the word is yours, make it longer before somebody steals it."
-        : "Know what to hunt for! There's no bounty on any word right now.",
-    mine: "Know what to hunt for! Up to three words show the letters that would steal them. Call the new word early, and you'll take it once they're all in the middle. If a rival uses those up first, numbers show how it begins.",
+        ? {
+            gist: "Know what to hunt for! Add the outlined letters to the word they're next to and you can take it with a word you know.",
+            details: [
+              "They turn gold once they're all in the middle. You can call that word right away: if letters are missing, you'll take it the moment they come up.",
+              "If the letters were all there and a rival uses them up, one more tile gets a number, which is its place in the new word, up to half of them.",
+              "If the word is yours, make it longer before somebody steals it.",
+            ],
+          }
+        : { gist: "Know what to hunt for! There's no bounty on any word right now.", details: [] },
+    mine: {
+      gist: "Know what to hunt for! Up to three words show the letters that would steal them.",
+      details: [
+        "Call the new word early, and you'll take it once they're all in the middle.",
+        "If a rival uses those up first, numbers show how it begins.",
+      ],
+    },
     theirs: "They can see which letters would steal the best words, and call the steal before those come up.",
   },
   treasure_map: {
@@ -83,9 +115,23 @@ export const TOOLS: { [T in Tool]: ToolText<T> } = {
     about: "X marks the spot. See which tiles and words hide something valuable, and dig it up yourself. Good for three treasures.",
     now: (t) =>
       t.map
-        ? `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X. Each time anybody takes a word, you see one more letter, up to half of the word. If the map finds something better, it shows as many letters of that. Use all of the tiles. The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`
-        : "X marks the spot! But there's no treasure on the table right now.",
-    mine: "X marks the spot! Use all the yellow tiles and words to dig up a treasure. An anchor marks the first letter, an X the last. Every word anybody takes shows you one more letter. Good for three treasures.",
+        ? {
+            gist: `X marks the spot! There's a word with ${t.map.length} letters in the marked tiles. It starts with ${t.map.opening.length === 1 ? "the " : ""}${t.map.opening.map((l) => l.letter.toUpperCase()).join("")} at the anchor and ends with the ${t.map.end.letter.toUpperCase()} at the X.`,
+            details: [
+              "Each time anybody takes a word, you see one more letter, up to half of the word. If the map finds something better, it shows as many letters of that.",
+              "Use all of the tiles.",
+              `The map is good for ${t.left === 1 ? "this last one" : `${t.left} more`}.`,
+            ],
+          }
+        : { gist: "X marks the spot! But there's no treasure on the table right now.", details: [] },
+    mine: {
+      gist: "X marks the spot! Use all the yellow tiles and words to dig up a treasure.",
+      details: [
+        "An anchor marks the first letter, an X the last.",
+        "Every word anybody takes shows you one more letter.",
+        "Good for three treasures.",
+      ],
+    },
     theirs: "They can see which tiles hide a valuable word, three times.",
   },
 };
@@ -161,7 +207,8 @@ export function AwardScreen({ award, you, players, ends, done }: {
   const waiting = players.filter((p) => !p.bot && p.online && !award.ready.includes(p.id)).map((p) => p.name);
   return (
     <ToolScreen tool={award.tool} who={callCrew(award.crew, you, players)}>
-      <p>{forMe ? mine : theirs}{forMe && membersOf(award.crew, players).length > 1 && " Everyone in your crew has it."}</p>
+      {forMe ? <Explained {...mine} /> : <p>{theirs}</p>}
+      {forMe && membersOf(award.crew, players).length > 1 && <p>Everyone in your crew has it.</p>}
       {award.ready.includes(you)
         ? <p class="waiting">Waiting for {waiting.join(", ")}</p>
         : <button class="button main" onClick={done}>Got it</button>}
@@ -189,7 +236,7 @@ interface Item {
   icon: ComponentChildren;
   /** The number that matters most, small enough for the corner of the icon. */
   corner?: string | number | null;
-  now: string;
+  now: ComponentChildren;
   /** More about what it's doing now. */
   more?: ComponentChildren;
   /** True of every curse or every tool, so it's said once and not in each description. */
@@ -202,7 +249,7 @@ const curseItem = (c: HeldCurse, crewed: boolean): Item => ({
   name: CURSES[c.curse].name,
   icon: <CurseIcon curse={c.curse} />,
   corner: textOf(c).strength,
-  now: textOf(c).now,
+  now: <p>{textOf(c).now}</p>,
   about: (
     <>
       <em>Curses</em> are attached to a tile. Don't let anyone else know! If you're lucky, your cursed word may be stolen.
@@ -218,7 +265,7 @@ const toolItem = (t: HeldTool, crewed: boolean): Item => ({
   name: TOOLS[t.tool].name,
   icon: <ToolIcon tool={t.tool} />,
   corner: t.tool === "treasure_map" ? t.left : null,
-  now: (TOOLS[t.tool].now as (t: HeldTool) => string)(t),
+  now: <Explained {...(TOOLS[t.tool].now as (t: HeldTool) => Explanation)(t)} />,
   more: t.tool === "treasure_map" && t.map && <p class="known" style={hue(t.map.known)}>{familiarity(t.map.known)}</p>,
   about: (
     <>
@@ -288,7 +335,7 @@ export function Holdings({ curses, tools, crewed, fresh, learned, learn }: {
       {reading && (
         <div ref={text} class={`reading ${reading.kind}`} role="status">
           <h3>{reading.name}</h3>
-          <p>{reading.now}</p>
+          {reading.now}
           {reading.more}
           <p class="about">{reading.about}</p>
         </div>

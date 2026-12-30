@@ -533,6 +533,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .reading h3 { font-size: 1rem; line-height: 1.2; margin: 0; color: var(--curse); }
 .reading.tool h3 { color: var(--tool); }
 .reading .about { font-size: .82rem; opacity: .85; }
+.details { display: grid; gap: .3em; margin: 0; padding-left: 1.1em; list-style: disc; }
+.details:empty { display: none; }
 .reading .known { color: hsl(var(--hue) 75% 80%); font-weight: 700; }
 
 .fresh .face, .buttons .fresh .icon, .fold.fresh b { animation: pulse .6s ease-in-out 4; }
@@ -543,7 +545,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .fold::after { content: ""; margin: 0 .3rem 0 auto; width: .5rem; height: .5rem; border: solid; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 .fold[aria-expanded="true"]::after { transform: translateY(25%) rotate(225deg); }
 .fold .new { position: static; }
-.wide .holdings ul { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .5rem; margin-top: .3rem; }
+.wide .holdings > ul { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .5rem; margin-top: .3rem; }
 .wide .holdings .tool { grid-column: 1 / -1; }
 .wide .holdings button { width: 100%; padding: .2rem .4rem; border-radius: 8px; gap: .65rem; font-size: .92rem; line-height: 1.1; }
 .wide .holdings button[aria-expanded="true"] { background: var(--shoal); }
@@ -551,7 +553,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 
 /* Phones: a strip of icons above everyone's words. */
 .narrow .holdings { display: flex; align-items: center; gap: .5rem; padding: .15rem .3rem; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--shallow); }
-.narrow .holdings ul { display: flex; flex-wrap: wrap; gap: .2rem; }
+.narrow .holdings > ul { display: flex; flex-wrap: wrap; gap: .2rem; }
 .narrow .holdings button { min-width: 2.3rem; min-height: 2.25rem; justify-content: center; border-radius: 6px; }
 .narrow .holdings button[aria-expanded="true"] { background: var(--shallow); }
 .narrow .holdings .name { display: none; }
@@ -563,7 +565,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .keyboard .holdings button { min-height: 2.15rem; }
 .narrow .reading { display: block; padding: .5rem .65rem; font-size: .9rem; line-height: 1.25; }
 .narrow .reading h3, .narrow .reading h3 + p { display: inline; font-size: inherit; margin-right: .5em; }
-.narrow .reading .about { margin-top: .3rem; }
+.narrow .reading .about, .narrow .reading .details { margin-top: .3rem; }
 .keyboard .reading { top: calc(100% + .1rem); padding: .3rem .6rem; font-size: .88rem; line-height: 1.22; }
 
 .party { display: grid; gap: 1rem; border-top: 1px solid var(--shallow); padding-top: 1.1rem; }
@@ -604,6 +606,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .announcement h2 { font: 800 clamp(3rem, 12vw, 6rem)/1 var(--stencil); color: var(--yellow); }
 .announcement .who { font-size: 1.5rem; font-weight: 750; color: var(--bone); }
 .announcement p { font-size: 1.25rem; line-height: 1.4; }
+.announcement .details { text-align: left; font-size: 1.1rem; line-height: 1.35; }
 .announcement .button, .announcement .waiting { min-height: 3rem; min-width: 9rem; margin-top: .4rem; }
 .announcement .waiting { display: grid; align-items: center; }
 .announcement .aside { font-size: 1rem; opacity: .8; }
@@ -613,6 +616,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .small .announcement { gap: 1rem; }
 .small .announcement > div { gap: .6rem; }
 .small .announcement p { font-size: 1.1rem; line-height: 1.3; }
+.small .announcement .details { font-size: 1rem; line-height: 1.25; }
 .small .announcement .prize .icon { width: min(7rem, 16vh); height: min(7.4rem, 17vh); }
 /* Next to each other where there's no height for more. */
 @media (max-height: 700px) and (min-width: 600px) { .announcement { grid-auto-flow: column; align-items: center; } }
@@ -620,6 +624,7 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .keyboard .announcement > div { gap: .3rem; }
 .keyboard .announcement h2 { font-size: 2rem; }
 .keyboard .announcement p { font-size: .98rem; line-height: 1.25; }
+.keyboard .announcement .details { font-size: .88rem; line-height: 1.2; }
 .keyboard .announcement .aside { font-size: .85rem; }
 .keyboard .announcement .prize .icon { width: 4rem; height: 4.2rem; }
 .keyboard .announcement .button, .keyboard .announcement .waiting { min-height: 2.3rem; margin-top: .1rem; }
