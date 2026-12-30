@@ -496,8 +496,6 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* A letter's place in the word that the map leads to, or in the one a bounty is for, once it has been given away. */
 .place { position: absolute; top: calc(var(--s) * .04); right: calc(var(--s) * .07); color: #8a3a00; font: 800 max(.55rem, var(--s) * .34)/1 var(--text); }
 .place.bounty { color: #17409c; }
-/* On a tile with both, the bounty's goes below the map's. */
-.place ~ .place.bounty { top: auto; bottom: calc(var(--s) * .08); }
 .trail path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .42; }
 /* Both ends are light, so that the letter on top stands out. The group fades as one, or overlaps would show. */
 .trail .anchor { opacity: .7; }
