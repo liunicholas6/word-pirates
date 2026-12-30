@@ -493,8 +493,11 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 .tile:has(.trail) { isolation: isolate; }
 .trail { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; fill: #8a3a00; pointer-events: none; }
 .trail circle { opacity: .5; }
-/* A letter's place in the word, once the map has given it away. */
+/* A letter's place in the word that the map leads to, or in the one a bounty is for, once it has been given away. */
 .place { position: absolute; top: calc(var(--s) * .04); right: calc(var(--s) * .07); color: #8a3a00; font: 800 max(.55rem, var(--s) * .34)/1 var(--text); }
+.place.bounty { color: #17409c; }
+/* On a tile with both, the bounty's goes below the map's. */
+.place ~ .place.bounty { top: auto; bottom: calc(var(--s) * .08); }
 .trail path { fill: none; stroke: #c4160c; stroke-width: 4; stroke-linecap: round; opacity: .42; }
 /* Both ends are light, so that the letter on top stands out. The group fades as one, or overlaps would show. */
 .trail .anchor { opacity: .7; }
@@ -509,10 +512,8 @@ dialog div { display: grid; gap: .7rem; min-width: 15rem; }
 /* Small enough not to pass for one more tile. */
 .ghosts .plus { display: inline-flex; align-items: center; gap: 1px; margin: 0 2px 0 1px; height: var(--tile); font: 800 calc(var(--tile) * .55)/1 var(--text); }
 .ghosts .icon { width: calc(var(--tile) * .5); height: calc(var(--tile) * .5); }
-/* A letter's place in the new word, once the bounty has given it away. */
-.place.bounty { top: auto; right: calc(var(--s) * .06); bottom: calc(var(--s) * .12); color: #17409c; font: 800 max(.5rem, var(--s) * .3)/.8 var(--text); }
 /* Clear of the outline. */
-.ghosts .place.bounty { top: auto; right: calc(var(--s) * .13); bottom: calc(var(--s) * .13); color: inherit; }
+.ghosts .place.bounty { top: calc(var(--s) * .08); right: calc(var(--s) * .13); color: inherit; }
 
 /* Everyone can see who has a tool. */
 .carried { flex: none; line-height: 0; animation: pulse .6s ease-in-out 4; }
